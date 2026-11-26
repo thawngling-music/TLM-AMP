@@ -1,0 +1,23 @@
+name: Build macOS
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release -j 4
+      - name: Package
+        run: |
+          mkdir -p dist
+          A=build/TLMAmp_artefacts/Release
+          cp -R "$A/VST3/TLM AMP.vst3" dist/
+          cp -R "$A/AU/TLM AMP.component" dist/
+          cp -R "$A/Standalone/TLM AMP.app" dist/
+          for b in dist/*; do codesign --force --deep -s - "$b"; done
+          ditto -c -k --keepParent dist TLM_AMP_macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TLM_AMP_macOS
+          path: TLM_AMP_macOS.zip
