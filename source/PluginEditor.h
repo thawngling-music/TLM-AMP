@@ -27,6 +27,7 @@ private:
 
     void setupAmpKnob (juce::Slider& s, const char* paramId, std::unique_ptr<SliderAttachment>& att);
     void applyAmpHead (int voice);
+    void selectHead (int index);
     void updateTuner();
 
     // presets
@@ -56,6 +57,10 @@ private:
     std::unique_ptr<ButtonAttachment> powerAtt;
     JewelLamp lamp;
     int shownVoice = -1;
+
+    // amp-head chooser strip (independent of presets)
+    std::array<juce::TextButton, 6> headButtons;
+    juce::TextButton lockButton { "LOCK HEAD" };
 
     // top bar: presets, NAM, tuner, stereo/mono
     juce::TextButton prevButton { "<" }, nextButton { ">" }, saveButton { "SAVE" }, saveAsButton { "SAVE AS" }, deleteButton { "DELETE" };

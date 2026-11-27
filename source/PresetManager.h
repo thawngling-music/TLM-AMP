@@ -81,7 +81,10 @@ public:
         folder().createDirectory();
         proc.apvts.state.setProperty ("presetName", name, nullptr);
 
-        if (auto xml = proc.apvts.copyState().createXml())
+        auto state = proc.apvts.copyState();
+        state.removeProperty ("headLock", nullptr);       // the lock is a session setting, not part of a preset
+
+        if (auto xml = state.createXml())
             if (xml->writeTo (fileFor (name)))
                 return name;
 
@@ -89,6 +92,22 @@ public:
     }
 
     bool load (const Entry& e)
+    {
+        // HEAD LOCK: remember the chosen amp head and put it back after the preset has been applied
+        const bool lock = proc.isHeadLocked();
+        const float keepHead = proc.apvts.getRawParameterValue (TLMParams::voice)->load();
+
+        const bool ok = loadInternal (e);
+
+        if (ok && lock)
+        {
+            setParam (TLMParams::voice, keepHead);
+            proc.setHeadLock (true);
+        }
+        return ok;
+    }
+
+    bool loadInternal (const Entry& e)
     {
         if (e.factory)
         {

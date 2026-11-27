@@ -34,6 +34,17 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     powerAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::power, powerSwitch);
     addAndMakeVisible (lamp);
 
+    // ---- amp-head chooser strip: pick any head directly, no preset needed ------------------------
+    for (size_t i = 0; i < headButtons.size(); ++i)
+    {
+        headButtons[i].setButtonText (juce::String (TLMParams::ampModelNames[i]).toUpperCase());
+        headButtons[i].onClick = [this, i] { selectHead ((int) i); };
+        addAndMakeVisible (headButtons[i]);
+    }
+    lockButton.setClickingTogglesState (true);
+    lockButton.onClick = [this] { processor.setHeadLock (lockButton.getToggleState()); };
+    addAndMakeVisible (lockButton);
+
     // ---- pedals ---------------------------------------------------------------------------------
     using Spec = PedalComponent::Spec;
     const std::vector<Spec> specs
@@ -147,7 +158,7 @@ void TLMAmpAudioProcessorEditor::resized()
     for (auto* k : { &inputKnob, &gainKnob, &bassKnob, &midKnob, &trebleKnob, &presenceKnob, &outputKnob, &voiceKnob })
     {
         const auto c = layout.colCentre (col++, AmpLayout::knobY);
-        k->setBounds (juce::Rectangle<int> (68, 68).withCentre (c.toInt()));
+        k->setBounds (juce::Rectangle<int> (62, 62).withCentre (c.toInt()));
     }
     ampNameLabel.setBounds (juce::Rectangle<int> (102, 16).withCentre (layout.colCentre (7, AmpLayout::labelY).toInt()));
 
@@ -155,6 +166,10 @@ void TLMAmpAudioProcessorEditor::resized()
     lamp.setBounds (juce::Rectangle<int> (56, 56).withCentre (layout.colCentre (8, 34.0f).toInt()));
 
     tunerDisplay.setBounds (layout.grille);
+
+    for (size_t i = 0; i < headButtons.size(); ++i)
+        headButtons[i].setBounds (AmpLayout::headButton ((int) i));
+    lockButton.setBounds (AmpLayout::lockButton());
 
     // pedals
     for (size_t i = 0; i < pedals.size(); ++i)
@@ -187,6 +202,10 @@ void TLMAmpAudioProcessorEditor::timerCallback()
     if (voice != shownVoice)
         applyAmpHead (voice);
 
+    for (size_t i = 0; i < headButtons.size(); ++i)
+        headButtons[i].setToggleState ((int) i == voice, juce::dontSendNotification);
+    lockButton.setToggleState (processor.isHeadLocked(), juce::dontSendNotification);
+
     const bool stereo = processor.apvts.getRawParameterValue (TLMParams::stereo)->load() > 0.5f;
     const char* modeText = stereo ? "STEREO" : "MONO";
     if (modeButton.getButtonText() != modeText)
@@ -198,6 +217,16 @@ void TLMAmpAudioProcessorEditor::timerCallback()
 
     if (processor.isTunerOn() && (++tickCount % 2) == 0)
         updateTuner();
+}
+
+void TLMAmpAudioProcessorEditor::selectHead (int index)
+{
+    if (auto* prm = processor.apvts.getParameter (TLMParams::voice))
+    {
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) index));
+        prm->endChangeGesture();
+    }
 }
 
 void TLMAmpAudioProcessorEditor::applyAmpHead (int voice)

@@ -101,6 +101,10 @@ public:
 
     PresetManager& getPresets() { return *presets; }
 
+    // HEAD LOCK: while on, loading a preset keeps the amp head you chose instead of switching to the preset's head.
+    void setHeadLock (bool on) { headLock = on; }
+    bool isHeadLocked() const { return headLock.load(); }
+
     // Tuner: while on, the output is muted and the raw input is tapped into a ring buffer for the editor.
     static constexpr int tunerBufSize = 8192;
     void setTunerOn (bool on) { tunerOn = on; }
@@ -141,6 +145,7 @@ private:
     juce::File lastNamFolder;
 
     // Tuner tap
+    std::atomic<bool> headLock { false };
     std::atomic<bool> tunerOn { false };
     std::array<std::atomic<float>, tunerBufSize> tunerBuf {};
     std::atomic<int> tunerWrite { 0 };

@@ -577,6 +577,8 @@ juce::AudioProcessorEditor* TLMAmpAudioProcessor::createEditor()
 
 void TLMAmpAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
+    apvts.state.setProperty ("headLock", headLock.load(), nullptr);
+
     if (auto xml = apvts.copyState().createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -587,6 +589,7 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
         if (xml->hasTagName (apvts.state.getType()))
         {
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            headLock = (bool) apvts.state.getProperty ("headLock", false);
             restoreNamFromState();
         }
 }

@@ -1,29 +1,39 @@
 #pragma once
 #include "TLMLookAndFeel.h"
 
-// Fixed window geometry (the editor is 1040 x 700)
+// Fixed window geometry (the editor is 1040 x 740)
 struct AmpLayout
 {
-    static constexpr int W = 1040, H = 700;
-    static constexpr int numCols = 9;                      // input | gain | bass | mid | treble | presence | output | voicing | power
-    static constexpr float knobR = 30.0f, knobY = 62.0f, labelY = 126.0f;
+    static constexpr int W = 1040, H = 740;
+    static constexpr int numCols = 9;                      // input level | gain | bass | mid | treble | presence | output | amp head | power
+    static constexpr float knobR = 27.0f, knobY = 62.0f, labelY = 126.0f, jackW = 84.0f;
 
     juce::Rectangle<int> bar     { 24, 12, 992, 54 };
     juce::Rectangle<int> handle  { 400, 74, 240, 22 };
     juce::Rectangle<int> head    { 24, 90, 992, 292 };
     juce::Rectangle<int> plate   { 40, 106, 960, 152 };
     juce::Rectangle<int> grille  { 40, 266, 960, 104 };
-    juce::Rectangle<int> board   { 0, 396, 1040, 304 };
+    juce::Rectangle<int> strip   { 24, 394, 992, 38 };     // amp-head chooser
+    juce::Rectangle<int> board   { 0, 440, 1040, 300 };
 
-    static constexpr int numPedals = 6, pedalW = 160, pedalH = 276, pedalGap = 8, pedalY = 408;
+    static constexpr int numPedals = 6, pedalW = 160, pedalH = 276, pedalGap = 8, pedalY = 452;
     static int pedalX (int i) { return (W - (numPedals * pedalW + (numPedals - 1) * pedalGap)) / 2 + i * (pedalW + pedalGap); }
+
+    float colWidth() const { return ((float) plate.getWidth() - 32.0f - jackW) / (float) numCols; }
 
     juce::Point<float> colCentre (int col, float yOff) const
     {
-        const float colW = (float) (plate.getWidth() - 32) / (float) numCols;
-        return { (float) plate.getX() + 16.0f + colW * ((float) col + 0.5f), (float) plate.getY() + yOff };
+        return { (float) plate.getX() + 16.0f + jackW + colWidth() * ((float) col + 0.5f), (float) plate.getY() + yOff };
     }
-    float colWidth() const { return (float) (plate.getWidth() - 32) / (float) numCols; }
+
+    juce::Point<float> jackCentre() const
+    {
+        return { (float) plate.getX() + 16.0f + jackW * 0.5f, (float) plate.getY() + knobY };
+    }
+
+    // amp-head chooser buttons (6) and the LOCK button, inside the strip
+    static juce::Rectangle<int> headButton (int i) { return { 112 + i * 130, 400, 124, 26 }; }
+    static juce::Rectangle<int> lockButton() { return { 896, 400, 100, 26 }; }
 };
 
 // Colour scheme of each amp head (index = amp model)
@@ -38,21 +48,21 @@ struct AmpSkin
         {
             case 3:  // Pearl Clean: black tolex, silver blackface plate, blue-silver cloth
                 return { C (0xff101216), C (0xffc4ccd6), C (0xffeef1f5), C (0xffaab4c2), C (0xff16202c),
-                         C (0xff1a2736), C (0xff5d7c9c), C (0xff0b121a), C (0xffe8f0f8), C (0xff9fb6cc) };
+                         C (0xff1a2736), C (0xff7b9bbd), C (0xff0b121a), C (0xffe8f0f8), C (0xff9fb6cc) };
             case 4:  // Plexi Drive: oxblood tolex, pale gold plate
                 return { C (0xff3d1412), C (0xffe8d8a8), C (0xfff0dd9c), C (0xffc09a48), C (0xff2a1608),
-                         C (0xff1c1410), C (0xff8a6a2c), C (0xff0c0805), C (0xfff4e2a8), C (0xffd2a64e) };
+                         C (0xff1c1410), C (0xffb08a3c), C (0xff0c0805), C (0xfff4e2a8), C (0xffd2a64e) };
             case 5:  // Crimson Gain: black tolex, dark brushed plate, red trim
                 return { C (0xff0c0c0e), C (0xffc0392b), C (0xff4a4a52), C (0xff18181b), C (0xffeee6d2),
-                         C (0xff150f0f), C (0xff5a1c18), C (0xff060404), C (0xffffe6d0), C (0xffd94f3d) };
+                         C (0xff150f0f), C (0xff7a2a24), C (0xff060404), C (0xffffe6d0), C (0xffd94f3d) };
             default: // the three original heads: black tolex + brushed gold
                 return { C (0xff141210), C (0xffd9c9a0), C (0xffe2c581), C (0xffb08a47), C (0xff2a1d0c),
-                         C (0xff2c2218), C (0xff6a5238), C (0xff120d08), C (0xfff2e3b8), C (0xffc8a965) };
+                         C (0xff2c2218), C (0xff9a7c4a), C (0xff120d08), C (0xfff2e3b8), C (0xffc8a965) };
         }
     }
 };
 
-// All static artwork. It is cached as an image, so it is only drawn once.
+// All static artwork. It is cached as an image, so it is only drawn once per amp head.
 class AmpBackdrop : public juce::Component
 {
 public:
@@ -76,7 +86,10 @@ public:
     void paint (juce::Graphics& g) override
     {
         paintWindow (g);
-        paintBar (g);
+        paintWood (g, L.bar);
+        paintBarText (g);
+        paintWood (g, L.strip);
+        paintStripText (g);
         paintHead (g);
         paintBoard (g);
     }
@@ -98,6 +111,22 @@ private:
         }
     }
 
+    // Pebbled vinyl ("tolex"): thousands of tiny bumps, each with a lit and a shaded side.
+    static void pebble (juce::Graphics& g, juce::Rectangle<int> r, int seed)
+    {
+        juce::Random rng (seed);
+        for (int y = r.getY(); y < r.getBottom(); y += 4)
+            for (int x = r.getX(); x < r.getRight(); x += 4)
+            {
+                const float px = (float) x + rng.nextFloat() * 4.0f, py = (float) y + rng.nextFloat() * 4.0f;
+                const float s = 2.4f + rng.nextFloat() * 1.8f;
+                g.setColour (juce::Colours::black.withAlpha (0.30f));
+                g.fillEllipse (px - s * 0.5f + 0.8f, py - s * 0.5f + 0.8f, s, s);
+                g.setColour (juce::Colours::white.withAlpha (0.06f + rng.nextFloat() * 0.06f));
+                g.fillEllipse (px - s * 0.5f - 0.5f, py - s * 0.5f - 0.5f, s * 0.75f, s * 0.75f);
+            }
+    }
+
     static void rivet (juce::Graphics& g, juce::Point<float> c, float r = 4.0f)
     {
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff6e2a6), c.x - r * 0.6f, c.y - r * 0.6f,
@@ -114,15 +143,15 @@ private:
     }
 
     //--------------------------------------------------------------------------
-    void paintBar (juce::Graphics& g)
+    // Walnut strip (used for the top bar and the amp-head chooser)
+    void paintWood (juce::Graphics& g, juce::Rectangle<int> rect)
     {
-        const auto r = L.bar.toFloat();
+        const auto r = rect.toFloat();
 
-        // walnut
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xff53321e), 0.0f, r.getY(), juce::Colour (0xff2a190e), 0.0f, r.getBottom(), false));
         g.fillRoundedRectangle (r, 6.0f);
 
-        juce::Random rng (77);
+        juce::Random rng (77 + rect.getY());
         for (int i = 0; i < 90; ++i)
         {
             const float y = r.getY() + rng.nextFloat() * r.getHeight();
@@ -139,20 +168,32 @@ private:
 
         rivet (g, { r.getX() + 11.0f, r.getCentreY() });
         rivet (g, { r.getRight() - 11.0f, r.getCentreY() });
+    }
 
-        // engraved section captions
+    static void divider (juce::Graphics& g, int x, int y, int h)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRect (x, y, 2, h);
+        g.setColour (juce::Colour (0xffc9a85c).withAlpha (0.35f));
+        g.fillRect (x + 2, y, 1, h);
+    }
+
+    void paintBarText (juce::Graphics& g)
+    {
         g.setColour (F::cream.withAlpha (0.85f));
         g.setFont (F::makeFont (10.0f, true, 0.3f));
         g.drawText ("PRESET", juce::Rectangle<int> (38, 24, 54, 30), juce::Justification::centredLeft, false);
         g.drawText ("NAM", juce::Rectangle<int> (516, 24, 38, 30), juce::Justification::centredLeft, false);
+        divider (g, 508, 22, 34);
+        divider (g, 812, 22, 34);
+    }
 
-        for (int x : { 508, 812 })
-        {
-            g.setColour (juce::Colours::black.withAlpha (0.55f));
-            g.fillRect (x, 22, 2, 34);
-            g.setColour (juce::Colour (0xffc9a85c).withAlpha (0.35f));
-            g.fillRect (x + 2, 22, 1, 34);
-        }
+    void paintStripText (juce::Graphics& g)
+    {
+        g.setColour (F::cream.withAlpha (0.85f));
+        g.setFont (F::makeFont (10.0f, true, 0.3f));
+        g.drawText ("AMP HEAD", juce::Rectangle<int> (38, L.strip.getY() + 4, 70, 30), juce::Justification::centredLeft, false);
+        divider (g, 889, L.strip.getY() + 4, 30);
     }
 
     //--------------------------------------------------------------------------
@@ -162,7 +203,7 @@ private:
 
         juce::DropShadow (juce::Colours::black.withAlpha (0.7f), 22, { 0, 10 }).drawForRectangle (g, head);
 
-        // tolex body
+        // pebbled tolex body
         g.setColour (skin.tolex);
         g.fillRoundedRectangle (head.toFloat(), 14.0f);
         {
@@ -170,9 +211,9 @@ private:
             juce::Path clip;
             clip.addRoundedRectangle (head.toFloat(), 14.0f);
             g.reduceClipRegion (clip);
-            speckle (g, head, 9000, 11, 0.10f);
-            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.07f), 0.0f, (float) head.getY(),
-                                                     juce::Colours::transparentBlack, 0.0f, (float) head.getY() + 90.0f, false));
+            pebble (g, head, 11);
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.08f), 0.0f, (float) head.getY(),
+                                                     juce::Colours::transparentBlack, 0.0f, (float) head.getY() + 110.0f, false));
             g.fillRect (head);
         }
         g.setColour (skin.piping.withAlpha (0.9f));                         // piping
@@ -189,6 +230,8 @@ private:
                         juce::Point<float> ((float) head.getX() + 9.0f, (float) head.getBottom() - 9.0f),
                         juce::Point<float> ((float) head.getRight() - 9.0f, (float) head.getBottom() - 9.0f) })
             rivet (g, p, 3.5f);
+
+        paintJackAndCable (g);
     }
 
     void paintHandle (juce::Graphics& g)
@@ -212,7 +255,7 @@ private:
     {
         const auto pl = L.plate.toFloat();
 
-        // brushed gold
+        // brushed metal faceplate
         g.setGradientFill (juce::ColourGradient (skin.plateTop, 0.0f, pl.getY(), skin.plateBot, 0.0f, pl.getBottom(), false));
         g.fillRoundedRectangle (pl, 6.0f);
         {
@@ -236,8 +279,8 @@ private:
                         juce::Point<float> (pl.getX() + 14.0f, pl.getBottom() - 14.0f), juce::Point<float> (pl.getRight() - 14.0f, pl.getBottom() - 14.0f) })
             plateScrew (g, p);
 
-        // group dividers
-        for (int col : { 1, 7 })
+        // group dividers (after the input jack, before GAIN, before the amp-head selector)
+        for (int col : { 0, 1, 7 })
         {
             const float x = L.colCentre (col, 0.0f).x - L.colWidth() * 0.5f;
             g.setColour (skin.ink.withAlpha (0.55f));
@@ -246,8 +289,8 @@ private:
             g.fillRect (x + 1.0f, pl.getY() + 22.0f, 1.0f, pl.getHeight() - 44.0f);
         }
 
-        // ticks + numbers around the six rotary controls, labels under every column
-        static const char* names[AmpLayout::numCols] = { "INPUT", "GAIN", "BASS", "MID", "TREBLE", "PRESENCE", "OUTPUT", "AMP HEAD", "POWER" };
+        // ticks + numbers around the six rotary controls, captions under every column
+        static const char* names[AmpLayout::numCols] = { "INPUT LVL", "GAIN", "BASS", "MID", "TREBLE", "PRESENCE", "OUTPUT", "AMP HEAD", "POWER" };
 
         const float a0 = juce::degreesToRadians (225.0f), a1 = juce::degreesToRadians (495.0f);
         const float R = AmpLayout::knobR;
@@ -260,8 +303,8 @@ private:
                 const float sn = std::sin (a), cs = -std::cos (a);
                 g.setColour (skin.ink);
                 g.drawLine (c.x + sn * (R + 4.0f), c.y + cs * (R + 4.0f), c.x + sn * (R + 8.0f), c.y + cs * (R + 8.0f), i % 5 == 0 ? 1.6f : 1.0f);
-                g.setFont (F::makeFont (8.5f, true));
-                g.drawText (juce::String (i), juce::Rectangle<float> (c.x + sn * (R + 16.0f) - 8.0f, c.y + cs * (R + 16.0f) - 5.5f, 16.0f, 11.0f),
+                g.setFont (F::makeFont (8.0f, true));
+                g.drawText (juce::String (i), juce::Rectangle<float> (c.x + sn * (R + 15.0f) - 8.0f, c.y + cs * (R + 15.0f) - 5.0f, 16.0f, 10.0f),
                             juce::Justification::centred, false);
             }
         }
@@ -275,21 +318,23 @@ private:
                 const float sn = std::sin (a), cs = -std::cos (a);
                 g.setColour (skin.ink);
                 g.drawLine (c.x + sn * (R + 4.0f), c.y + cs * (R + 4.0f), c.x + sn * (R + 9.0f), c.y + cs * (R + 9.0f), 1.6f);
-                g.setFont (F::makeFont (9.5f, true));
-                g.drawText (juce::String (i + 1), juce::Rectangle<float> (c.x + sn * (R + 17.0f) - 8.0f, c.y + cs * (R + 17.0f) - 6.0f, 16.0f, 12.0f),
+                g.setFont (F::makeFont (9.0f, true));
+                g.drawText (juce::String (i + 1), juce::Rectangle<float> (c.x + sn * (R + 16.0f) - 8.0f, c.y + cs * (R + 16.0f) - 6.0f, 16.0f, 12.0f),
                             juce::Justification::centred, false);
             }
         }
 
         g.setColour (skin.ink);
-        g.setFont (F::makeFont (11.0f, true, 0.2f));
+        g.setFont (F::makeFont (10.5f, true, 0.2f));
         for (int col = 0; col < AmpLayout::numCols; ++col)
         {
             if (col == 7)
-                continue;
+                continue;       // live label (shows the selected head's name)
             const auto c = L.colCentre (col, AmpLayout::labelY);
-            g.drawText (names[col], juce::Rectangle<float> (c.x - 50.0f, c.y - 8.0f, 100.0f, 16.0f), juce::Justification::centred, false);
+            g.drawText (names[col], juce::Rectangle<float> (c.x - 46.0f, c.y - 8.0f, 92.0f, 16.0f), juce::Justification::centred, false);
         }
+        const auto jc = L.jackCentre();
+        g.drawText ("INPUT", juce::Rectangle<float> (jc.x - 30.0f, (float) L.plate.getY() + AmpLayout::labelY - 8.0f, 60.0f, 16.0f), juce::Justification::centred, false);
     }
 
     static void plateScrew (juce::Graphics& g, juce::Point<float> c)
@@ -301,6 +346,7 @@ private:
     }
 
     //--------------------------------------------------------------------------
+    // Woven speaker-cloth grille behind the logo
     void paintGrille (juce::Graphics& g)
     {
         const auto gr = L.grille;
@@ -310,18 +356,58 @@ private:
         g.fillRoundedRectangle (f, 4.0f);
         {
             juce::Graphics::ScopedSaveState ss (g);
-            g.reduceClipRegion (gr);
-            for (int y = gr.getY(); y < gr.getBottom(); y += 3)
+            juce::Path clip;
+            clip.addRoundedRectangle (f, 4.0f);
+            g.reduceClipRegion (clip);
+
+            // basket weave: alternating over/under threads, each lit like a little cylinder
+            const int cell = 5;
+            juce::Random rng (99);
+            const auto thread = [&] (float x, float y, bool horizontal, float tint, bool sparkle)
             {
-                g.setColour (skin.grilleH.withAlpha (0.45f));
-                g.drawHorizontalLine (y, f.getX(), f.getRight());
-            }
-            for (int x = gr.getX(); x < gr.getRight(); x += 3)
+                auto light = skin.grilleH.withMultipliedBrightness (tint);
+                auto dark = skin.grilleV.interpolatedWith (skin.grille, 0.4f);
+                juce::ColourGradient cg (dark, horizontal ? x : x, horizontal ? y : y,
+                                         dark, horizontal ? x : x + (float) cell, horizontal ? y + (float) cell : y, false);
+                cg.addColour (0.5, sparkle ? skin.logoSub.withMultipliedBrightness (tint) : light);
+                g.setGradientFill (cg);
+                g.fillRect (x, y, (float) cell, (float) cell);
+            };
+
+            int row = 0;
+            for (int y = gr.getY(); y < gr.getBottom(); y += cell, ++row)
             {
-                g.setColour (skin.grilleV.withAlpha (0.45f));
-                g.drawVerticalLine (x, f.getY(), f.getBottom());
+                int colIdx = 0;
+                for (int x = gr.getX(); x < gr.getRight(); x += cell, ++colIdx)
+                {
+                    const bool horizontal = ((row + colIdx) & 1) == 0;
+                    const float tint = 0.80f + rng.nextFloat() * 0.35f;
+                    const bool sparkle = (horizontal && (row % 6 == 0) && rng.nextFloat() > 0.25f);
+                    thread ((float) x, (float) y, horizontal, tint, sparkle);
+                }
             }
-            speckle (g, gr, 2500, 21, 0.07f);
+
+            // fabric slubs (uneven threads)
+            for (int i = 0; i < 260; ++i)
+            {
+                const float x = f.getX() + rng.nextFloat() * f.getWidth();
+                const float y = f.getY() + rng.nextFloat() * f.getHeight();
+                g.setColour ((rng.nextBool() ? juce::Colours::white : juce::Colours::black).withAlpha (0.10f));
+                g.drawLine (x, y, x + 6.0f + rng.nextFloat() * 14.0f, y, 1.0f);
+            }
+
+            // lighting: soft vignette + a gentle sheen from the top
+            g.setGradientFill (juce::ColourGradient (juce::Colours::transparentBlack, f.getCentreX(), f.getCentreY(),
+                                                     juce::Colours::black.withAlpha (0.60f), f.getX(), f.getY(), true));
+            g.fillRect (f);
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.07f), 0.0f, f.getY(),
+                                                     juce::Colours::transparentBlack, 0.0f, f.getY() + 46.0f, false));
+            g.fillRect (f);
+
+            // shadow pool behind the lettering so the logo pops off the cloth
+            g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.62f), f.getCentreX(), f.getY() + 44.0f,
+                                                     juce::Colours::transparentBlack, f.getCentreX() + 310.0f, f.getY() + 44.0f, true));
+            g.fillEllipse (f.getCentreX() - 310.0f, f.getY() + 8.0f, 620.0f, 82.0f);
         }
 
         g.setColour (skin.piping);
@@ -329,14 +415,15 @@ private:
         g.setColour (juce::Colours::black.withAlpha (0.7f));
         g.drawRoundedRectangle (f.reduced (1.0f), 3.0f, 1.2f);
 
-        // logo plaque
+        // logo: embossed lettering
         const auto logoArea = juce::Rectangle<int> (gr.getX() + 140, gr.getY() + 6, gr.getWidth() - 280, 66);
-        auto script = F::makeScript (60.0f);
-        g.setFont (script);
-        g.setColour (juce::Colours::black.withAlpha (0.65f));
-        g.drawText ("Archetype Thawng", logoArea.translated (3, 3), juce::Justification::centred, false);
+        g.setFont (F::makeScript (60.0f));
+        g.setColour (juce::Colours::black.withAlpha (0.75f));
+        g.drawText ("Archetype Thawng", logoArea.translated (3, 4), juce::Justification::centred, false);
         g.setColour (skin.logo);
         g.drawText ("Archetype Thawng", logoArea, juce::Justification::centred, false);
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.drawText ("Archetype Thawng", logoArea.translated (-1, -1), juce::Justification::centred, false);
 
         const float cx = (float) gr.getCentreX();
         const float ly = (float) gr.getY() + 78.0f;
@@ -345,6 +432,88 @@ private:
         g.fillRect (cx + 120.0f, ly + 6.0f, 80.0f, 1.0f);
         g.setFont (F::makeFont (9.5f, true, 0.45f));
         g.drawText ("HAND-BUILT TONE  *  R&B / NEO-SOUL", juce::Rectangle<float> (cx - 130.0f, ly, 260.0f, 13.0f), juce::Justification::centred, false);
+    }
+
+    //--------------------------------------------------------------------------
+    // Chrome 1/4" input jack with a guitar cable plugged in (cable runs off to the left)
+    void paintJackAndCable (juce::Graphics& g)
+    {
+        const auto jc = L.jackCentre();
+        const juce::Point<float> u (-0.80f, 0.60f);          // plug direction, pointing away from the jack
+        const juce::Point<float> n (-u.y, u.x);              // perpendicular
+
+        // socket: shadowed well, hex nut, chrome bushing
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.fillEllipse (jc.x - 23.0f, jc.y - 20.0f, 46.0f, 46.0f);
+
+        juce::Path hex;
+        for (int i = 0; i < 6; ++i)
+        {
+            const float a = juce::MathConstants<float>::pi / 3.0f * (float) i + 0.26f;
+            const juce::Point<float> p (jc.x + 20.0f * std::cos (a), jc.y + 20.0f * std::sin (a));
+            if (i == 0) hex.startNewSubPath (p); else hex.lineTo (p);
+        }
+        hex.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfffafafc), jc.x - 14.0f, jc.y - 16.0f, juce::Colour (0xff6c6c76), jc.x + 16.0f, jc.y + 18.0f, false));
+        g.fillPath (hex);
+        g.setColour (juce::Colour (0xff2b2b30));
+        g.strokePath (hex, juce::PathStrokeType (1.0f));
+
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe9e9ee), jc.x - 8.0f, jc.y - 9.0f, juce::Colour (0xff7c7c86), jc.x + 9.0f, jc.y + 10.0f, false));
+        g.fillEllipse (jc.x - 12.0f, jc.y - 12.0f, 24.0f, 24.0f);
+        g.setColour (juce::Colour (0xff1c1c20));
+        g.drawEllipse (jc.x - 12.0f, jc.y - 12.0f, 24.0f, 24.0f, 1.0f);
+
+        // cable path (drawn first so the plug sits on top)
+        const auto along = [&] (float d) { return juce::Point<float> (jc.x + u.x * d, jc.y + u.y * d); };
+        const auto start = along (92.0f);
+        juce::Path cable;
+        cable.startNewSubPath (start);
+        cable.cubicTo (start.x - 10.0f, start.y + 8.0f, start.x - 24.0f, start.y + 18.0f, -6.0f, start.y + 54.0f);
+
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.strokePath (cable, juce::PathStrokeType (9.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation (3.0f, 5.0f));
+        g.setColour (juce::Colour (0xff0d0d0f));
+        g.strokePath (cable, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (juce::Colours::white.withAlpha (0.20f));
+        g.strokePath (cable, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation (-1.5f, -1.5f));
+
+        // plug pieces, each a quad along the axis with a gradient across it
+        const auto segment = [&] (float d0, float d1, float w0, float w1, juce::Colour edge, juce::Colour mid)
+        {
+            const auto a = along (d0), b = along (d1);
+            juce::Path p;
+            p.startNewSubPath (a.x - n.x * w0 * 0.5f, a.y - n.y * w0 * 0.5f);
+            p.lineTo (b.x - n.x * w1 * 0.5f, b.y - n.y * w1 * 0.5f);
+            p.lineTo (b.x + n.x * w1 * 0.5f, b.y + n.y * w1 * 0.5f);
+            p.lineTo (a.x + n.x * w0 * 0.5f, a.y + n.y * w0 * 0.5f);
+            p.closeSubPath();
+            const float w = juce::jmax (w0, w1) * 0.5f;
+            juce::ColourGradient cg (edge, a.x - n.x * w, a.y - n.y * w, edge, a.x + n.x * w, a.y + n.y * w, false);
+            cg.addColour (0.35, mid);
+            cg.addColour (0.5, mid.brighter (0.35f));
+            g.setGradientFill (cg);
+            g.fillPath (p);
+            g.setColour (juce::Colours::black.withAlpha (0.55f));
+            g.strokePath (p, juce::PathStrokeType (0.8f));
+        };
+
+        segment (6.0f, 40.0f, 10.0f, 10.0f, juce::Colour (0xff5d5d67), juce::Colour (0xffe8e8ee));      // chrome barrel
+        segment (40.0f, 46.0f, 13.0f, 13.0f, juce::Colour (0xff3a3a40), juce::Colour (0xffb0b0ba));      // collar
+        for (float d : { 42.0f, 44.5f })                                                                // grooves
+        {
+            const auto a = along (d);
+            g.setColour (juce::Colours::black.withAlpha (0.5f));
+            g.drawLine (a.x - n.x * 6.5f, a.y - n.y * 6.5f, a.x + n.x * 6.5f, a.y + n.y * 6.5f, 0.8f);
+        }
+        segment (46.0f, 78.0f, 15.0f, 15.0f, juce::Colour (0xff101012), juce::Colour (0xff3b3b42));      // sleeve
+        for (float d = 52.0f; d < 76.0f; d += 4.0f)                                                     // grip ribs
+        {
+            const auto a = along (d);
+            g.setColour (juce::Colours::white.withAlpha (0.10f));
+            g.drawLine (a.x - n.x * 7.0f, a.y - n.y * 7.0f, a.x + n.x * 7.0f, a.y + n.y * 7.0f, 1.0f);
+        }
+        segment (78.0f, 94.0f, 15.0f, 8.0f, juce::Colour (0xff0b0b0d), juce::Colour (0xff2c2c32));       // strain relief
     }
 
     //--------------------------------------------------------------------------
