@@ -57,6 +57,8 @@ juce_add_plugin(TLMAmp
     PLUGIN_CODE Tlma
     FORMATS ${TLM_FORMATS}
     PRODUCT_NAME "TLM AMP"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/TLM_icon.png"
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/TLM_icon.png"
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "TLM AMP needs access to your audio interface input to process your guitar."
     COPY_PLUGIN_AFTER_BUILD TRUE)
