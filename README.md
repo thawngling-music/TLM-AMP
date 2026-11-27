@@ -1,19 +1,23 @@
-# TLM AMP  (v0.2)
+# TLM AMP  (v0.3)
 
 Vintage amp-head guitar plugin (VST3, AU on macOS, Standalone) built with JUCE 8.
 **Archetype Thawng** - R&B / neo-soul tone.
 
 ## What's inside
-- Amp head: Input, Gain, Bass, Mid, Treble, Presence, Output, 3-way Voicing (Clean / Warm / Crunch), Power switch + pilot lamp
-- Pedalboard: Overdrive (drive pedal), Sustain (comp), Chorus, Echo (delay), Reverb - each with its own footswitch + LED
-- Presets: 7 factory presets + your own. Change knobs, then SAVE (overwrite) or SAVE AS (new name). DELETE moves a user preset to the Trash.
-  User presets live in `~/Library/Application Support/TLM AMP/Presets` (macOS) as `.tlmpreset` files - copy them to share.
-- NAM: LOAD NAM (or drag a `.nam` file onto the window). When a model is loaded it replaces the built-in preamp/cab;
-  Bass/Mid/Treble/Presence, the pedals and the Output knob still apply. X clears it. The model path is saved in presets and DAW sessions.
+- **6 amp heads** (rotary AMP HEAD selector, each with its own faceplate colours): Clean Glass, Warm Velvet, Smooth Crunch,
+  **Pearl Clean**, **Plexi Drive**, **Crimson Gain**. Other controls: Input, Gain, Bass, Mid, Treble, Presence, Output, Power switch + pilot lamp.
+- **6 pedals**, each with footswitch + LED: Noise Gate, Overdrive, Compressor, Chorus, Delay, Reverb.
+- **Tuner** (TUNER button): chromatic, A4 adjustable, output is muted while it is on.
+- **STEREO / MONO** button. Mono: one channel all the way, sent to both outputs. Stereo: the guitar is mono up to the effects,
+  then true-stereo chorus, a stereo delay (L = T, R = 3/4 T) and stereo reverb create the width.
+- **Presets**: 14 "Thawng ..." R&B / neo-soul presets + the 3 original voicings. Change knobs, then SAVE (overwrite) or SAVE AS (new name);
+  DELETE moves a user preset to the Trash. User presets live in `~/Library/Application Support/TLM AMP/Presets` (`.tlmpreset` files).
+- **NAM**: LOAD NAM (or drag a `.nam` file onto the window). A loaded model replaces the built-in preamp/cab; tone stack, pedals and Output still apply.
+  X clears it. The model path is saved in presets and DAW sessions.
 
 ## Signal chain
-Input -> Drive pedal -> Comp pedal -> Amp (NAM model, or built-in tube preamp + cab filter) -> Tone stack
--> Chorus -> Delay -> Reverb -> Output
+Input -> (L+R summed to mono) -> Gate -> Drive -> Compressor -> Amp head (NAM model, or built-in tube preamp + cab filter)
+-> Tone stack -> Chorus -> Delay -> Reverb -> Output (mono or stereo)
 
 ## Build (macOS)
 Needs Xcode command-line tools and CMake (`brew install cmake`).
