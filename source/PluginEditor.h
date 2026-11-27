@@ -1,9 +1,11 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "PresetManager.h"
+#include "PitchDetector.h"
 #include "TLMLookAndFeel.h"
 #include "TLMWidgets.h"
 #include "AmpBackdrop.h"
+#include "TunerDisplay.h"
 
 class TLMAmpAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    public juce::FileDragAndDropTarget,
@@ -24,6 +26,8 @@ private:
     void timerCallback() override;
 
     void setupAmpKnob (juce::Slider& s, const char* paramId, std::unique_ptr<SliderAttachment>& att);
+    void applyAmpHead (int voice);
+    void updateTuner();
 
     // presets
     void refreshPresetList();
@@ -47,11 +51,13 @@ private:
     // amp head
     juce::Slider inputKnob, gainKnob, bassKnob, midKnob, trebleKnob, presenceKnob, outputKnob, voiceKnob;
     std::unique_ptr<SliderAttachment> inputAtt, gainAtt, bassAtt, midAtt, trebleAtt, presenceAtt, outputAtt, voiceAtt;
+    juce::Label ampNameLabel;
     PowerSwitch powerSwitch;
     std::unique_ptr<ButtonAttachment> powerAtt;
     JewelLamp lamp;
+    int shownVoice = -1;
 
-    // top bar: presets + NAM
+    // top bar: presets, NAM, tuner, stereo/mono
     juce::TextButton prevButton { "<" }, nextButton { ">" }, saveButton { "SAVE" }, saveAsButton { "SAVE AS" }, deleteButton { "DELETE" };
     juce::ComboBox presetBox;
     juce::Array<PresetManager::Entry> entries;
@@ -60,7 +66,18 @@ private:
     juce::Label namLabel;
     std::unique_ptr<juce::FileChooser> namChooser;
 
-    // pedals: drive, comp, chorus, delay, reverb
+    juce::TextButton tunerButton { "TUNER" }, modeButton { "STEREO" };
+    std::unique_ptr<ButtonAttachment> modeAtt;
+
+    // tuner
+    TunerDisplay tunerDisplay;
+    PitchDetector pitchDetector;
+    std::vector<float> tunerSamples;
+    float smoothedNote = 0.0f;
+    bool haveNote = false;
+    int silentFrames = 0, tickCount = 0;
+
+    // pedals: gate, drive, compressor, chorus, delay, reverb
     std::vector<std::unique_ptr<PedalComponent>> pedals;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TLMAmpAudioProcessorEditor)

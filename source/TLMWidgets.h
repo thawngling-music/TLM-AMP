@@ -161,9 +161,9 @@ public:
         for (size_t i = 0; i < 3; ++i)
         {
             const float cx = w * (1.0f + 2.0f * (float) i) / 6.0f;
-            knobs[i].setBounds (juce::Rectangle<int> (50, 50).withCentre ({ juce::roundToInt (cx), 88 }));
+            knobs[i].setBounds (juce::Rectangle<int> (46, 46).withCentre ({ juce::roundToInt (cx), 88 }));
         }
-        footSwitch.setBounds (juce::Rectangle<int> (58, 58).withCentre ({ getWidth() / 2, getHeight() - 52 }));
+        footSwitch.setBounds (juce::Rectangle<int> (56, 56).withCentre ({ getWidth() / 2, getHeight() - 52 }));
     }
 
     void paint (juce::Graphics& g) override
@@ -212,10 +212,10 @@ public:
                 const float a = juce::degreesToRadians (225.0f) + (float) t / 10.0f * juce::degreesToRadians (270.0f);
                 const float sn = std::sin (a), cs = -std::cos (a);
                 const float rr = (t % 5 == 0) ? 1.6f : 1.0f;
-                g.fillEllipse (cx + sn * 29.0f - rr * 0.5f, cy + cs * 29.0f - rr * 0.5f, rr, rr);
+                g.fillEllipse (cx + sn * 27.0f - rr * 0.5f, cy + cs * 27.0f - rr * 0.5f, rr, rr);
             }
-            g.setFont (TLMLookAndFeel::makeFont (9.5f, true, 0.12f));
-            g.drawText (spec.labels[i], juce::Rectangle<int> ((int) cx - 34, 124, 68, 13), juce::Justification::centred, false);
+            g.setFont (TLMLookAndFeel::makeFont (8.5f, true, 0.08f));
+            g.drawText (spec.labels[i], juce::Rectangle<int> ((int) cx - 28, 122, 56, 13), juce::Justification::centred, false);
         }
 
         // LED
@@ -238,9 +238,9 @@ public:
         g.setColour (juce::Colours::black.withAlpha (0.16f));
         g.fillRoundedRectangle (plate, 5.0f);
         g.setColour (spec.text);
-        g.setFont (TLMLookAndFeel::makeSerif (23.0f, true, true));
+        g.setFont (TLMLookAndFeel::makeSerif (20.0f, true, true));
         g.drawText (spec.name, plate.toNearestInt().withTrimmedBottom (14), juce::Justification::centred, false);
-        g.setFont (TLMLookAndFeel::makeFont (8.5f, true, 0.3f));
+        g.setFont (TLMLookAndFeel::makeFont (7.5f, true, 0.2f));
         g.setColour (spec.text.withAlpha (0.8f));
         g.drawText (spec.subtitle, plate.toNearestInt().withTrimmedTop (30), juce::Justification::centred, false);
     }

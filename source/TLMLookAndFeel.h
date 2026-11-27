@@ -158,6 +158,7 @@ public:
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
         const bool on = b.isEnabled();
         auto top = juce::Colour (0xffe6c883), bot = juce::Colour (0xff9a7430);
+        if (b.getToggleState()) { top = juce::Colour (0xffffd98a); bot = juce::Colour (0xffe08e1c); }   // lit toggle buttons (TUNER, STEREO)
         if (! on)       { top = top.withMultipliedSaturation (0.3f).darker (0.4f); bot = bot.withMultipliedSaturation (0.3f).darker (0.4f); }
         if (down)       std::swap (top, bot);
         else if (highlighted) { top = top.brighter (0.15f); bot = bot.brighter (0.1f); }
@@ -195,7 +196,7 @@ public:
 
     juce::Font getComboBoxFont (juce::ComboBox&) override
     {
-        return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::bold));
+        return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::bold));
     }
 
     void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override

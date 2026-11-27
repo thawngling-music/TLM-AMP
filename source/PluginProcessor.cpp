@@ -4,13 +4,25 @@
 
 namespace
 {
-    struct Voicing { float driveMul, bias, cabHz; };
+    // One entry per amp head (see TLMParams::ampModelNames)
+    struct Voicing
+    {
+        float driveMul;    // preamp gain scaling
+        float bias;        // asymmetry -> even harmonics
+        float stage2;      // second (cascaded) gain stage, 0 = none
+        float hpHz;        // low-end tightening before the preamp
+        float midHz, midQ; // centre / width of the MID control
+        float cabHz;       // cab-style roll-off
+        float trimDb;      // level match between heads
+    };
 
-    // 0 = Clean Glass, 1 = Warm Velvet, 2 = Smooth Crunch
-    constexpr Voicing voicings[3] = {
-        { 0.60f, 0.03f, 6800.0f },
-        { 1.00f, 0.10f, 5200.0f },
-        { 1.80f, 0.18f, 4600.0f }
+    constexpr Voicing voicings[TLMParams::numAmpModels] = {
+        { 0.60f, 0.03f, 0.00f,  85.0f, 650.0f, 0.8f, 6800.0f,  0.0f },   // Clean Glass
+        { 1.00f, 0.10f, 0.00f,  85.0f, 650.0f, 0.8f, 5200.0f,  0.0f },   // Warm Velvet
+        { 1.80f, 0.18f, 0.00f,  85.0f, 650.0f, 0.8f, 4600.0f,  0.0f },   // Smooth Crunch
+        { 0.35f, 0.01f, 0.00f,  70.0f, 500.0f, 0.7f, 7800.0f,  1.0f },   // Pearl Clean   (pristine, lots of headroom)
+        { 2.60f, 0.12f, 0.35f, 110.0f, 800.0f, 0.7f, 5000.0f, -2.0f },   // Plexi Drive   (mid-forward British crunch)
+        { 5.00f, 0.20f, 1.00f, 140.0f, 700.0f, 1.0f, 4200.0f, -3.0f }    // Crimson Gain  (tight, cascaded high gain)
     };
 
     // knob 0..10 (5 = flat) -> dB
@@ -35,6 +47,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
 
     // Amp head
     sw   (TLMParams::power,    "Power",    true);
+    sw   (TLMParams::stereo,   "Stereo",   true);
     knob (TLMParams::input,    "Input",    5.0f);
     knob (TLMParams::gain,     "Gain",     3.5f);
     knob (TLMParams::bass,     "Bass",     5.0f);
@@ -43,9 +56,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
     knob (TLMParams::presence, "Presence", 4.0f);
     knob (TLMParams::output,   "Output",   5.0f);
 
-    params.push_back (std::make_unique<AudioParameterChoice> (
-        ParameterID { TLMParams::voice, 1 }, "Voicing",
-        StringArray { "Clean Glass", "Warm Velvet", "Smooth Crunch" }, 1));
+    StringArray models;
+    for (auto* n : TLMParams::ampModelNames)
+        models.add (n);
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::voice, 1 }, "Amp Head", models, 1));
+
+    // Gate pedal
+    sw   (TLMParams::gateOn,      "Gate On",      false);
+    knob (TLMParams::gateThresh,  "Gate Thresh",  4.0f);
+    knob (TLMParams::gateRelease, "Gate Release", 4.0f);
+    knob (TLMParams::gateDepth,   "Gate Depth",   6.0f);
 
     // Drive pedal
     sw   (TLMParams::driveOn,    "Drive On",    false);
@@ -53,7 +73,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
     knob (TLMParams::driveTone,  "Drive Tone",  5.0f);
     knob (TLMParams::driveLevel, "Drive Level", 5.0f);
 
-    // Comp pedal
+    // Compressor pedal
     sw   (TLMParams::compOn,     "Comp On",     true);
     knob (TLMParams::comp,       "Comp",        3.0f);
     knob (TLMParams::compAttack, "Comp Attack", 3.0f);
@@ -90,11 +110,14 @@ TLMAmpAudioProcessor::TLMAmpAudioProcessor()
 {
     auto get = [this] (const char* id) { return apvts.getRawParameterValue (id); };
 
-    p.power    = get (TLMParams::power);    p.input    = get (TLMParams::input);
-    p.gain     = get (TLMParams::gain);     p.voice    = get (TLMParams::voice);
-    p.bass     = get (TLMParams::bass);     p.mid      = get (TLMParams::mid);
-    p.treble   = get (TLMParams::treble);   p.presence = get (TLMParams::presence);
-    p.output   = get (TLMParams::output);
+    p.power    = get (TLMParams::power);    p.stereo   = get (TLMParams::stereo);
+    p.input    = get (TLMParams::input);    p.gain     = get (TLMParams::gain);
+    p.voice    = get (TLMParams::voice);    p.bass     = get (TLMParams::bass);
+    p.mid      = get (TLMParams::mid);      p.treble   = get (TLMParams::treble);
+    p.presence = get (TLMParams::presence); p.output   = get (TLMParams::output);
+
+    p.gateOn   = get (TLMParams::gateOn);   p.gateThresh  = get (TLMParams::gateThresh);
+    p.gateRelease = get (TLMParams::gateRelease); p.gateDepth = get (TLMParams::gateDepth);
 
     p.driveOn  = get (TLMParams::driveOn);  p.drive    = get (TLMParams::drive);
     p.driveTone = get (TLMParams::driveTone); p.driveLevel = get (TLMParams::driveLevel);
@@ -129,6 +152,7 @@ bool TLMAmpAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) c
 void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
     sampleRate = sr;
+    currentSR = sr;
 
     const auto numCh = (juce::uint32) juce::jmax (1, getTotalNumOutputChannels());
     juce::dsp::ProcessSpec spec { sr, (juce::uint32) samplesPerBlock, numCh };
@@ -146,7 +170,6 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
         f->prepare (spec);
 
     *driveHP.state = *Coeffs::makeHighPass (sr, 400.0f, 0.707f);   // pedal: only the upper band gets clipped
-    *inputHP.state = *Coeffs::makeHighPass (sr, 85.0f, 0.707f);    // tightens low end before the preamp
     *dcBlock.state = *Coeffs::makeHighPass (sr, 20.0f, 0.707f);    // removes DC from the asymmetric shaper
 
     ampOS.initProcessing ((size_t) samplesPerBlock);
@@ -155,17 +178,16 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     driveOS.reset();
     setLatencySamples (juce::roundToInt (ampOS.getLatencyInSamples() + driveOS.getLatencyInSamples()));
 
-    driveScratch.setSize ((int) numCh, samplesPerBlock);
+    driveScratch.setSize (1, samplesPerBlock);
 
-    chorusFx.prepare (spec);
-    chorusFx.setCentreDelay (8.0f);
-    chorusFx.setFeedback (0.0f);
+    chorusFx.prepare (sr);
 
     delay.setMaximumDelayInSamples ((int) (sr * 2.0));
     delay.prepare (spec);
     delay.reset();
 
     reverbFx.prepare (spec);
+    reverbFx.reset();
 
     ampDriveSmooth.reset (sr * 2.0, 0.05);
     ampDriveSmooth.setCurrentAndTargetValue (1.0f);
@@ -175,7 +197,8 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     delayTimeSmooth.setCurrentAndTargetValue ((float) (sr * 0.36));
 
     delayFbState[0] = delayFbState[1] = 0.0f;
-    lastBass = lastMid = lastTreble = lastPres = lastCab = lastDriveTone = 1e9f;   // force coefficient refresh
+    gateEnv = 0.0f; gateGain = 1.0f; gateHold = 0; gateOpen = true;
+    lastBass = lastMid = lastTreble = lastPres = lastCab = lastDriveTone = lastHp = lastMidHz = 1e9f;   // force coefficient refresh
 
     nam.prepare (sr, samplesPerBlock);
     restoreNamFromState();
@@ -183,23 +206,24 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
 
 void TLMAmpAudioProcessor::updateParameters()
 {
-    const int v = juce::jlimit (0, 2, (int) p.voice->load());
+    const int v = juce::jlimit (0, TLMParams::numAmpModels - 1, (int) p.voice->load());
     const auto& vo = voicings[v];
 
     inputGain.setGainDecibels  (knobToDb (p.input->load(),  2.4f));
-    outputGain.setGainDecibels (knobToDb (p.output->load(), 2.4f));
+    outputGain.setGainDecibels (knobToDb (p.output->load(), 2.4f) + (nam.isLoaded() ? 0.0f : vo.trimDb));
     namInGain.setGainDecibels  ((p.gain->load() - 3.5f) * 2.4f);
 
-    // Comp pedal: one knob controls threshold / ratio / makeup
+    // Compressor pedal: one knob controls threshold / ratio / makeup
     compAmt = p.comp->load() / 10.0f;
     compressor.setThreshold (-6.0f - compAmt * 26.0f);
     compressor.setRatio (2.0f + compAmt * 3.0f);
     compressor.setAttack (2.0f + p.compAttack->load() * 6.0f);
     compMakeup.setGainDecibels (compAmt * 7.0f + knobToDb (p.compLevel->load(), 1.5f));
 
-    // Built-in preamp drive
+    // Built-in preamp
     ampDriveSmooth.setTargetValue (vo.driveMul * (0.6f + p.gain->load() * 0.95f));
     driveBias = vo.bias;
+    ampStage2 = vo.stage2;
 
     auto changed = [] (float a, float& b) { if (std::abs (a - b) > 1e-4f) { b = a; return true; } return false; };
     using juce::Decibels;
@@ -215,16 +239,36 @@ void TLMAmpAudioProcessor::updateParameters()
         *driveLP.state = *Coeffs::makeLowPass (sampleRate, fc, 0.707f);
     }
 
-    // Tone stack
+    // Noise gate
+    {
+        const float thrDb = -75.0f + p.gateThresh->load() * 5.0f;                 // knob 0..10 -> -75..-25 dB (peak level)
+        gateOpenThr  = Decibels::decibelsToGain (thrDb);
+        gateCloseThr = gateOpenThr * 0.63f;                                       // ~4 dB hysteresis
+        gateFloor    = Decibels::decibelsToGain (-(6.0f + p.gateDepth->load() * 7.4f));
+        const float relMs = 20.0f + p.gateRelease->load() * p.gateRelease->load() * 4.0f;   // 20..420 ms
+        const float sr = (float) sampleRate;
+        gateAtkCoef  = 1.0f - std::exp (-1.0f / (0.001f * sr));
+        gateRelCoef  = 1.0f - std::exp (-1.0f / (relMs * 0.001f * sr));
+        gateEnvDecay = std::exp (-1.0f / (0.010f * sr));
+        gateHoldSamples = (int) (0.04f * sr);
+    }
+
+    // Tone stack (MID centre and the pre-amp high-pass follow the selected head)
     const float bassDb = knobToDb (p.bass->load(), 2.4f);
     const float midDb  = knobToDb (p.mid->load(), 2.0f);
     const float trebDb = knobToDb (p.treble->load(), 2.2f);
     const float presDb = knobToDb (p.presence->load(), 2.0f);
 
+    if (changed (vo.hpHz, lastHp))
+        *inputHP.state = *Coeffs::makeHighPass (sampleRate, vo.hpHz, 0.707f);
     if (changed (bassDb, lastBass))
         *lowShelf.state = *Coeffs::makeLowShelf (sampleRate, 110.0f, 0.7f, Decibels::decibelsToGain (bassDb));
-    if (changed (midDb, lastMid))
-        *midPeak.state = *Coeffs::makePeakFilter (sampleRate, 650.0f, 0.8f, Decibels::decibelsToGain (midDb));
+    {
+        const bool a = changed (midDb, lastMid);
+        const bool b = changed (vo.midHz, lastMidHz);
+        if (a || b)
+            *midPeak.state = *Coeffs::makePeakFilter (sampleRate, vo.midHz, vo.midQ, Decibels::decibelsToGain (midDb));
+    }
     if (changed (trebDb, lastTreble))
         *highShelf.state = *Coeffs::makeHighShelf (sampleRate, 3200.0f, 0.7f, Decibels::decibelsToGain (trebDb));
     if (changed (presDb, lastPres))
@@ -234,9 +278,7 @@ void TLMAmpAudioProcessor::updateParameters()
 
     // Chorus pedal
     chorusAmt = p.chorus->load() / 10.0f;
-    chorusFx.setMix (chorusAmt * 0.6f);
-    chorusFx.setRate (0.2f + p.chorusRate->load() * 0.3f);
-    chorusFx.setDepth (juce::jlimit (0.0f, 1.0f, p.chorusDepth->load() / 10.0f * 0.6f));
+    chorusFx.setParams (0.2f + p.chorusRate->load() * 0.3f, juce::jlimit (0.0f, 1.0f, p.chorusDepth->load() / 10.0f), chorusAmt * 0.6f);
 
     // Delay pedal
     delayMix = p.dmix->load() / 10.0f;
@@ -255,6 +297,56 @@ void TLMAmpAudioProcessor::updateParameters()
     reverbFx.setParameters (rp);
 }
 
+//==============================================================================
+void TLMAmpAudioProcessor::captureTuner (const juce::AudioBuffer<float>& buffer)
+{
+    const int n = buffer.getNumSamples();
+    const float* l = buffer.getReadPointer (0);
+    const float* r = buffer.getNumChannels() > 1 ? buffer.getReadPointer (1) : nullptr;
+
+    int w = tunerWrite.load (std::memory_order_relaxed);
+    for (int i = 0; i < n; ++i)
+    {
+        const float v = r != nullptr ? 0.7071f * (l[i] + r[i]) : l[i];
+        tunerBuf[(size_t) w].store (v, std::memory_order_relaxed);
+        w = (w + 1) & (tunerBufSize - 1);
+    }
+    tunerWrite.store (w, std::memory_order_release);
+}
+
+void TLMAmpAudioProcessor::copyTunerSamples (float* dest, int n) const
+{
+    n = juce::jmin (n, tunerBufSize);
+    const int w = tunerWrite.load (std::memory_order_acquire);
+    for (int i = 0; i < n; ++i)
+        dest[i] = tunerBuf[(size_t) ((w - n + i + tunerBufSize) & (tunerBufSize - 1))].load (std::memory_order_relaxed);
+}
+
+void TLMAmpAudioProcessor::processGate (float* x, int numSamples)
+{
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const float a = std::abs (x[i]);
+        gateEnv = a > gateEnv ? a : gateEnv * gateEnvDecay;          // fast-attack peak follower
+
+        if (gateEnv > gateOpenThr)
+        {
+            gateOpen = true;
+            gateHold = gateHoldSamples;
+        }
+        else if (gateEnv < gateCloseThr)
+        {
+            if (gateHold > 0) --gateHold;
+            else              gateOpen = false;
+        }
+
+        const float target = gateOpen ? 1.0f : gateFloor;
+        gateGain += (target - gateGain) * (target > gateGain ? gateAtkCoef : gateRelCoef);
+        x[i] *= gateGain;
+    }
+}
+
+//==============================================================================
 void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -267,7 +359,15 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     if (numCh == 0 || numSamples == 0)
         return;
 
-    if (p.power->load() < 0.5f)   // amp switched off: pass the signal straight through
+    if (tunerOn.load())                       // tuner: tap the raw input, mute the output
+    {
+        captureTuner (buffer);
+        buffer.clear();
+        outLevel.store (0.0f);
+        return;
+    }
+
+    if (p.power->load() < 0.5f)               // amp switched off: pass the signal straight through
     {
         outLevel.store (buffer.getMagnitude (0, numSamples));
         return;
@@ -275,130 +375,144 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     updateParameters();
 
-    juce::dsp::AudioBlock<float> block (buffer);
-    juce::dsp::ProcessContextReplacing<float> ctx (block);
+    // The guitar is a mono source: everything up to the effects runs on ONE channel (half the CPU).
+    // Both channels summed at -3 dB, so a guitar plugged into input 1 only still comes out centred.
+    float* mono = buffer.getWritePointer (0);
+    if (numCh > 1)
+    {
+        const float* r = buffer.getReadPointer (1);
+        for (int i = 0; i < numSamples; ++i)
+            mono[i] = 0.7071f * (mono[i] + r[i]);
+    }
 
-    // 1) Input gain
-    inputGain.process (ctx);
+    juce::dsp::AudioBlock<float> monoBlock (buffer.getArrayOfWritePointers(), 1, (size_t) numSamples);
+    juce::dsp::ProcessContextReplacing<float> mctx (monoBlock);
+
+    // 1) Input gain, then noise gate
+    inputGain.process (mctx);
+
+    if (p.gateOn->load() > 0.5f)
+        processGate (mono, numSamples);
+    else
+    {
+        gateGain = 1.0f; gateOpen = true; gateEnv = 0.0f;
+    }
 
     // 2) Drive pedal (tube-screamer style: bass stays clean, upper band is clipped at 2x oversampling)
-    if (p.driveOn->load() > 0.5f && numSamples <= driveScratch.getNumSamples() && numCh <= driveScratch.getNumChannels())
+    if (p.driveOn->load() > 0.5f && numSamples <= driveScratch.getNumSamples())
     {
-        for (int ch = 0; ch < numCh; ++ch)
-            driveScratch.copyFrom (ch, 0, buffer, ch, 0, numSamples);
+        driveScratch.copyFrom (0, 0, buffer, 0, 0, numSamples);
 
-        juce::dsp::AudioBlock<float> sb (driveScratch.getArrayOfWritePointers(), (size_t) numCh, (size_t) numSamples);
+        juce::dsp::AudioBlock<float> sb (driveScratch.getArrayOfWritePointers(), 1, (size_t) numSamples);
         juce::dsp::ProcessContextReplacing<float> sctx (sb);
         driveHP.process (sctx);
 
         auto up = driveOS.processSamplesUp (sb);
-        const auto upSamples = up.getNumSamples();
-        const auto upChannels = up.getNumChannels();
-        for (size_t i = 0; i < upSamples; ++i)
+        auto* d = up.getChannelPointer (0);
+        for (size_t i = 0; i < up.getNumSamples(); ++i)
         {
             const float k = driveKSmooth.getNextValue();
-            const float makeup = 0.75f / std::sqrt (k);
-            for (size_t ch = 0; ch < upChannels; ++ch)
-            {
-                auto* d = up.getChannelPointer (ch);
-                d[i] = std::tanh (d[i] * k) * makeup;
-            }
+            d[i] = std::tanh (d[i] * k) * (0.75f / std::sqrt (k));
         }
         driveOS.processSamplesDown (sb);
 
-        for (int ch = 0; ch < numCh; ++ch)
-        {
-            auto* o = buffer.getWritePointer (ch);
-            const auto* c = driveScratch.getReadPointer (ch);
-            for (int i = 0; i < numSamples; ++i)
-                o[i] = c[i] + 0.35f * o[i];   // keep some unclipped low end
-        }
-        driveLP.process (ctx);
-        driveLevelGain.process (ctx);
+        const float* c = driveScratch.getReadPointer (0);
+        for (int i = 0; i < numSamples; ++i)
+            mono[i] = c[i] + 0.35f * mono[i];     // keep some unclipped low end
+
+        driveLP.process (mctx);
+        driveLevelGain.process (mctx);
     }
     else
     {
         driveKSmooth.skip (numSamples * 2);
     }
 
-    // 3) Comp pedal (optical-style)
+    // 3) Compressor pedal (optical-style)
     if (p.compOn->load() > 0.5f && compAmt > 0.001f)
     {
-        compressor.process (ctx);
-        compMakeup.process (ctx);
+        compressor.process (mctx);
+        compMakeup.process (mctx);
     }
 
-    // 4) Amp: NAM model if one is loaded, otherwise the built-in tube-style preamp
+    // 4) Amp head: NAM model if one is loaded, otherwise the built-in tube-style preamp
     const bool useNam = nam.isLoaded();
     if (useNam)
     {
-        auto* l = buffer.getWritePointer (0);
-        if (numCh > 1)
-        {
-            const auto* r = buffer.getReadPointer (1);
-            for (int i = 0; i < numSamples; ++i)
-                l[i] = 0.5f * (l[i] + r[i]);
-        }
-
-        auto mono = block.getSingleChannelBlock (0);
-        juce::dsp::ProcessContextReplacing<float> mctx (mono);
         namInGain.process (mctx);
-        nam.process (l, numSamples);
-
-        for (int ch = 1; ch < numCh; ++ch)
-            buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);
+        nam.process (mono, numSamples);
     }
     else
     {
-        inputHP.process (ctx);
+        inputHP.process (mctx);
 
-        auto up = ampOS.processSamplesUp (block);
+        auto up = ampOS.processSamplesUp (monoBlock);
+        auto* d = up.getChannelPointer (0);
         const float tanhBias = std::tanh (driveBias);
-        const auto upSamples = up.getNumSamples();
-        const auto upChannels = up.getNumChannels();
+        const float s2k = 1.0f + 4.0f * ampStage2;
 
-        for (size_t i = 0; i < upSamples; ++i)
+        for (size_t i = 0; i < up.getNumSamples(); ++i)
         {
             const float k = ampDriveSmooth.getNextValue();
             const float makeup = 0.9f / std::sqrt (k + 1e-4f);
 
-            for (size_t ch = 0; ch < upChannels; ++ch)
-            {
-                auto* d = up.getChannelPointer (ch);
-                d[i] = (std::tanh (d[i] * k + driveBias) - tanhBias) * makeup;   // asymmetric = even harmonics, warmth
-            }
+            float y = std::tanh (d[i] * k + driveBias) - tanhBias;   // asymmetric = even harmonics, warmth
+            if (ampStage2 > 0.0f)
+                y = std::tanh (y * s2k);                              // cascaded stage for the high-gain heads
+            d[i] = y * makeup;
         }
-        ampOS.processSamplesDown (block);
+        ampOS.processSamplesDown (monoBlock);
     }
 
     // 5) Tone stack (+ cab-style filter for the built-in amp only; NAM captures bring their own)
-    dcBlock.process (ctx);
-    lowShelf.process (ctx);
-    midPeak.process (ctx);
-    highShelf.process (ctx);
-    presenceShelf.process (ctx);
+    dcBlock.process (mctx);
+    lowShelf.process (mctx);
+    midPeak.process (mctx);
+    highShelf.process (mctx);
+    presenceShelf.process (mctx);
     if (! useNam)
-        cabLP.process (ctx);
+        cabLP.process (mctx);
 
-    // 6) Chorus pedal
+    // 6) Effects. Stereo: effects create the width. Mono: one channel all the way, copied to both outputs.
+    const bool stereoOut = p.stereo->load() > 0.5f && numCh > 1;
+    if (stereoOut)
+        buffer.copyFrom (1, 0, buffer, 0, 0, numSamples);
+
+    float* left = buffer.getWritePointer (0);
+    float* right = stereoOut ? buffer.getWritePointer (1) : nullptr;
+
+    juce::dsp::AudioBlock<float> fxBlock (buffer.getArrayOfWritePointers(), stereoOut ? 2u : 1u, (size_t) numSamples);
+    juce::dsp::ProcessContextReplacing<float> fctx (fxBlock);
+
+    // Chorus
     if (p.chorusOn->load() > 0.5f && chorusAmt > 0.001f)
-        chorusFx.process (ctx);
+        chorusFx.process (left, right, numSamples);
 
-    // 7) Delay pedal
+    // Delay (mono: single line. stereo: left = T, right = 3/4 T with a little cross-feed)
     if (p.delayOn->load() > 0.5f && delayMix > 0.001f)
     {
-        const int chs = juce::jmin (numCh, 2);
         for (int i = 0; i < numSamples; ++i)
         {
             const float dTime = delayTimeSmooth.getNextValue();
-            for (int ch = 0; ch < chs; ++ch)
+            const float in = left[i];
+
+            if (right == nullptr)
             {
-                auto* d = buffer.getWritePointer (ch);
-                const float in = d[i];
-                const float delayed = delay.popSample (ch, dTime, true);
-                delayFbState[ch] += 0.35f * (delayed - delayFbState[ch]);   // darker repeats
-                delay.pushSample (ch, in + delayFbState[ch] * delayFeedback);
-                d[i] = in + delayed * delayMix * 0.8f;
+                const float delayed = delay.popSample (0, dTime, true);
+                delayFbState[0] += 0.35f * (delayed - delayFbState[0]);   // darker repeats
+                delay.pushSample (0, in + delayFbState[0] * delayFeedback);
+                left[i] = in + delayed * delayMix * 0.8f;
+            }
+            else
+            {
+                const float dL = delay.popSample (0, dTime, true);
+                const float dR = delay.popSample (1, dTime * 0.75f, true);
+                delayFbState[0] += 0.35f * (dL - delayFbState[0]);
+                delayFbState[1] += 0.35f * (dR - delayFbState[1]);
+                delay.pushSample (0, in + (0.75f * delayFbState[0] + 0.25f * delayFbState[1]) * delayFeedback);
+                delay.pushSample (1, in + (0.75f * delayFbState[1] + 0.25f * delayFbState[0]) * delayFeedback);
+                left[i]  = in + dL * delayMix * 0.8f;
+                right[i] = in + dR * delayMix * 0.8f;
             }
         }
     }
@@ -407,12 +521,17 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         delayTimeSmooth.skip (numSamples);
     }
 
-    // 8) Reverb pedal
+    // Reverb
     if (p.reverbOn->load() > 0.5f && reverbAmt > 0.001f)
-        reverbFx.process (ctx);
+        reverbFx.process (fctx);
 
-    // 9) Output
-    outputGain.process (ctx);
+    // 7) Output
+    outputGain.process (fctx);
+
+    if (! stereoOut)
+        for (int ch = 1; ch < numCh; ++ch)
+            buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);
+
     outLevel.store (buffer.getMagnitude (0, numSamples));
 }
 

@@ -15,13 +15,20 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     setupAmpKnob (presenceKnob, TLMParams::presence, presenceAtt);
     setupAmpKnob (outputKnob,   TLMParams::output,   outputAtt);
 
-    // 3-position voicing selector (Clean / Warm / Crunch)
+    // 6-position amp-head selector
     voiceKnob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     voiceKnob.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    voiceKnob.setRotaryParameters (juce::degreesToRadians (300.0f), juce::degreesToRadians (420.0f), true);
-    voiceKnob.setMouseDragSensitivity (60);
+    voiceKnob.setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
+    voiceKnob.setMouseDragSensitivity (90);
     addAndMakeVisible (voiceKnob);
     voiceAtt = std::make_unique<SliderAttachment> (processor.apvts, TLMParams::voice, voiceKnob);
+
+    ampNameLabel.setJustificationType (juce::Justification::centred);
+    ampNameLabel.setFont (TLMLookAndFeel::makeFont (11.0f, true, 0.12f));
+    ampNameLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+    ampNameLabel.setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
+    ampNameLabel.setInterceptsMouseClicks (false, false);
+    addAndMakeVisible (ampNameLabel);
 
     addAndMakeVisible (powerSwitch);
     powerAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::power, powerSwitch);
@@ -31,16 +38,19 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     using Spec = PedalComponent::Spec;
     const std::vector<Spec> specs
     {
+        { "Noise Gate", "TLM  *  SILENCER", juce::Colour (0xff7a7f89), juce::Colour (0xff2c2f35), juce::Colour (0xfff2f0e6),
+          TLMParams::gateOn, { TLMParams::gateThresh, TLMParams::gateRelease, TLMParams::gateDepth }, { "THRESH", "RELEASE", "DEPTH" } },
+
         { "Overdrive", "TLM  *  DRIVE", juce::Colour (0xff58b585), juce::Colour (0xff1f6a47), juce::Colour (0xff0e2a1c),
           TLMParams::driveOn, { TLMParams::drive, TLMParams::driveTone, TLMParams::driveLevel }, { "DRIVE", "TONE", "LEVEL" } },
 
-        { "Sustain", "TLM  *  OPTICAL COMP", juce::Colour (0xff5b8fd6), juce::Colour (0xff1f4a8c), juce::Colour (0xfff2f6ff),
-          TLMParams::compOn, { TLMParams::comp, TLMParams::compAttack, TLMParams::compLevel }, { "SUSTAIN", "ATTACK", "LEVEL" } },
+        { "Compressor", "TLM  *  OPTICAL COMP", juce::Colour (0xff5b8fd6), juce::Colour (0xff1f4a8c), juce::Colour (0xfff2f6ff),
+          TLMParams::compOn, { TLMParams::comp, TLMParams::compAttack, TLMParams::compLevel }, { "COMP", "ATTACK", "LEVEL" } },
 
         { "Chorus", "TLM  *  ANALOG CHORUS", juce::Colour (0xff4cc0c4), juce::Colour (0xff17747a), juce::Colour (0xff062b2d),
           TLMParams::chorusOn, { TLMParams::chorus, TLMParams::chorusRate, TLMParams::chorusDepth }, { "MIX", "RATE", "DEPTH" } },
 
-        { "Echo", "TLM  *  TAPE-STYLE DELAY", juce::Colour (0xfff1e6c4), juce::Colour (0xffc9b684), juce::Colour (0xff3a2a10),
+        { "Delay", "TLM  *  ANALOG DELAY", juce::Colour (0xfff1e6c4), juce::Colour (0xffc9b684), juce::Colour (0xff3a2a10),
           TLMParams::delayOn, { TLMParams::dtime, TLMParams::dmix, TLMParams::dfb }, { "TIME", "MIX", "REPEATS" } },
 
         { "Reverb", "TLM  *  SPRING ROOM", juce::Colour (0xffcf5a4a), juce::Colour (0xff7e241a), juce::Colour (0xfffff0e0),
@@ -54,7 +64,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     }
 
     // ---- top bar: presets -----------------------------------------------------------------------
-    for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton })
+    for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &tunerButton, &modeButton })
         addAndMakeVisible (b);
     addAndMakeVisible (presetBox);
     addAndMakeVisible (namLabel);
@@ -84,10 +94,27 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     namLabel.setMinimumHorizontalScale (0.7f);
     namLabel.setBorderSize ({ 0, 8, 0, 8 });
 
+    // tuner (output is muted while it is on) and stereo/mono switch
+    tunerButton.setClickingTogglesState (true);
+    tunerButton.onClick = [this]
+    {
+        const bool on = tunerButton.getToggleState();
+        processor.setTunerOn (on);
+        tunerDisplay.setVisible (on);
+        haveNote = false;
+        silentFrames = 0;
+        tunerDisplay.setReading (false, 69, 0.0f, 0.0f);
+    };
+    addChildComponent (tunerDisplay);
+
+    modeButton.setClickingTogglesState (true);
+    modeAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::stereo, modeButton);
+
     processor.getNam().addChangeListener (this);
 
     refreshPresetList();
     updateNamDisplay();
+    applyAmpHead (juce::jlimit (0, TLMParams::numAmpModels - 1, (int) processor.apvts.getRawParameterValue (TLMParams::voice)->load()));
 
     setSize (AmpLayout::W, AmpLayout::H);
     startTimerHz (24);
@@ -96,6 +123,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
 TLMAmpAudioProcessorEditor::~TLMAmpAudioProcessorEditor()
 {
     stopTimer();
+    processor.setTunerOn (false);
     processor.getNam().removeChangeListener (this);
     setLookAndFeel (nullptr);
 }
@@ -121,9 +149,12 @@ void TLMAmpAudioProcessorEditor::resized()
         const auto c = layout.colCentre (col++, AmpLayout::knobY);
         k->setBounds (juce::Rectangle<int> (68, 68).withCentre (c.toInt()));
     }
+    ampNameLabel.setBounds (juce::Rectangle<int> (102, 16).withCentre (layout.colCentre (7, AmpLayout::labelY).toInt()));
 
     powerSwitch.setBounds (juce::Rectangle<int> (36, 48).withCentre (layout.colCentre (8, 92.0f).toInt()));
     lamp.setBounds (juce::Rectangle<int> (56, 56).withCentre (layout.colCentre (8, 34.0f).toInt()));
+
+    tunerDisplay.setBounds (layout.grille);
 
     // pedals
     for (size_t i = 0; i < pedals.size(); ++i)
@@ -131,16 +162,19 @@ void TLMAmpAudioProcessorEditor::resized()
 
     // top bar
     const int y = layout.bar.getY() + 12, h = 30;
-    prevButton.setBounds (100, y, 24, h);
-    presetBox.setBounds (128, y, 220, h);
-    nextButton.setBounds (352, y, 24, h);
-    saveButton.setBounds (384, y, 58, h);
-    saveAsButton.setBounds (446, y, 70, h);
-    deleteButton.setBounds (520, y, 58, h);
+    prevButton.setBounds (94, y, 22, h);
+    presetBox.setBounds (120, y, 176, h);
+    nextButton.setBounds (300, y, 22, h);
+    saveButton.setBounds (328, y, 50, h);
+    saveAsButton.setBounds (382, y, 62, h);
+    deleteButton.setBounds (448, y, 54, h);
 
-    namLoadButton.setBounds (668, y, 80, h);
-    namLabel.setBounds (752, y, 196, h);
-    namClearButton.setBounds (952, y, 36, h);
+    namLoadButton.setBounds (556, y, 72, h);
+    namLabel.setBounds (632, y, 144, h);
+    namClearButton.setBounds (780, y, 26, h);
+
+    tunerButton.setBounds (822, y, 64, h);
+    modeButton.setBounds (892, y, 92, h);
 }
 
 //==============================================================================
@@ -149,9 +183,67 @@ void TLMAmpAudioProcessorEditor::timerCallback()
     for (auto& p : pedals)
         p->pollLed();
 
+    const int voice = juce::jlimit (0, TLMParams::numAmpModels - 1, (int) processor.apvts.getRawParameterValue (TLMParams::voice)->load());
+    if (voice != shownVoice)
+        applyAmpHead (voice);
+
+    const bool stereo = processor.apvts.getRawParameterValue (TLMParams::stereo)->load() > 0.5f;
+    const char* modeText = stereo ? "STEREO" : "MONO";
+    if (modeButton.getButtonText() != modeText)
+        modeButton.setButtonText (modeText);
+
     const bool on = processor.apvts.getRawParameterValue (TLMParams::power)->load() > 0.5f;
     const float meter = juce::jlimit (0.0f, 1.0f, processor.outLevel.load() * 1.6f);
     lamp.setLevel (on ? 0.4f + 0.6f * meter : 0.03f);
+
+    if (processor.isTunerOn() && (++tickCount % 2) == 0)
+        updateTuner();
+}
+
+void TLMAmpAudioProcessorEditor::applyAmpHead (int voice)
+{
+    shownVoice = voice;
+    backdrop.setSkin (voice);
+
+    const auto skin = AmpSkin::forVoice (voice);
+    ampNameLabel.setColour (juce::Label::textColourId, skin.ink);
+    ampNameLabel.setText (juce::String (TLMParams::ampModelNames[voice]).toUpperCase(), juce::dontSendNotification);
+}
+
+void TLMAmpAudioProcessorEditor::updateTuner()
+{
+    const double sr = processor.getCurrentSampleRate();
+    const int n = juce::jmin (TLMAmpAudioProcessor::tunerBufSize, juce::nextPowerOfTwo ((int) (sr / 60.0 * 2.0)));
+
+    tunerSamples.resize ((size_t) n);
+    processor.copyTunerSamples (tunerSamples.data(), n);
+
+    double energy = 0.0;
+    for (float v : tunerSamples)
+        energy += (double) v * (double) v;
+    const float rms = (float) std::sqrt (energy / (double) n);
+
+    const float freq = rms > 0.002f ? pitchDetector.detect (tunerSamples.data(), n, sr) : 0.0f;
+
+    if (freq > 0.0f)
+    {
+        silentFrames = 0;
+        const float noteF = 69.0f + 12.0f * std::log2 (freq / tunerDisplay.getRef());
+
+        if (haveNote && std::abs (noteF - smoothedNote) < 0.6f)
+            smoothedNote += 0.35f * (noteF - smoothedNote);      // smooth jitter, but jump on a new note
+        else
+            smoothedNote = noteF;
+        haveNote = true;
+
+        const int note = juce::roundToInt (smoothedNote);
+        tunerDisplay.setReading (true, note, (smoothedNote - (float) note) * 100.0f, freq);
+    }
+    else if (++silentFrames > 8)                                 // ~0.7 s without a pitch -> blank
+    {
+        haveNote = false;
+        tunerDisplay.setReading (false, 69, 0.0f, 0.0f);
+    }
 }
 
 void TLMAmpAudioProcessorEditor::changeListenerCallback (juce::ChangeBroadcaster*)
