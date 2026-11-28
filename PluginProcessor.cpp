@@ -12,17 +12,21 @@ namespace
         float stage2;      // second (cascaded) gain stage, 0 = none
         float hpHz;        // low-end tightening before the preamp
         float midHz, midQ; // centre / width of the MID control
-        float cabHz;       // cab-style roll-off
+        float cabHz;       // cab-style roll-off (top end of the speaker)
         float trimDb;      // level match between heads
+        float sag;         // power-supply sag amount 0..1 (dynamic drive reduction)
+        float cabBodyDb;   // cab low-mid body resonance (~240 Hz)
+        float cabDipDb;    // cab mid dip (~850 Hz), negative
+        float cabPresDb;   // cab presence peak (below the roll-off)
     };
 
     constexpr Voicing voicings[TLMParams::numAmpModels] = {
-        { 0.60f, 0.03f, 0.00f,  85.0f, 650.0f, 0.8f, 6800.0f,  0.0f },   // Clean Glass
-        { 1.00f, 0.10f, 0.00f,  85.0f, 650.0f, 0.8f, 5200.0f,  0.0f },   // Warm Velvet
-        { 1.80f, 0.18f, 0.00f,  85.0f, 650.0f, 0.8f, 4600.0f,  0.0f },   // Smooth Crunch
-        { 0.35f, 0.01f, 0.00f,  70.0f, 500.0f, 0.7f, 7800.0f,  1.0f },   // Pearl Clean   (pristine, lots of headroom)
-        { 2.60f, 0.12f, 0.35f, 110.0f, 800.0f, 0.7f, 5000.0f, -2.0f },   // Plexi Drive   (mid-forward British crunch)
-        { 5.00f, 0.20f, 1.00f, 140.0f, 700.0f, 1.0f, 4200.0f, -3.0f }    // Crimson Gain  (tight, cascaded high gain)
+        { 0.60f, 0.03f, 0.00f,  85.0f, 650.0f, 0.8f, 6800.0f,  0.0f, 0.30f, 2.0f, -2.0f, 2.5f },   // Clean Glass
+        { 1.00f, 0.10f, 0.00f,  85.0f, 650.0f, 0.8f, 5200.0f,  0.0f, 0.50f, 3.0f, -2.5f, 1.0f },   // Warm Velvet
+        { 1.80f, 0.18f, 0.00f,  85.0f, 650.0f, 0.8f, 4600.0f,  0.0f, 0.55f, 2.5f, -3.0f, 2.0f },   // Smooth Crunch
+        { 0.35f, 0.01f, 0.00f,  70.0f, 500.0f, 0.7f, 7800.0f,  1.0f, 0.20f, 1.5f, -1.5f, 3.0f },   // Pearl Clean   (pristine, lots of headroom)
+        { 2.60f, 0.12f, 0.35f, 110.0f, 800.0f, 0.7f, 5000.0f, -2.0f, 0.65f, 2.0f, -3.5f, 3.0f },   // Plexi Drive   (mid-forward British crunch)
+        { 5.00f, 0.20f, 1.00f, 140.0f, 700.0f, 1.0f, 4200.0f, -3.0f, 0.35f, 3.0f, -4.0f, 2.5f }    // Crimson Gain  (tight, cascaded high gain)
     };
 
     // knob 0..10 (5 = flat) -> dB
@@ -166,11 +170,13 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     compressor.prepare (spec);
     compressor.setRelease (180.0f);
 
-    for (auto* f : { &driveHP, &driveLP, &inputHP, &dcBlock, &lowShelf, &midPeak, &highShelf, &presenceShelf, &cabLP })
+    for (auto* f : { &driveHP, &driveLP, &inputHP, &dcBlock, &lowShelf, &midPeak, &highShelf, &presenceShelf,
+                     &cabHP, &cabBody, &cabNotch, &cabPres, &cabLP, &cabLP2 })
         f->prepare (spec);
 
     *driveHP.state = *Coeffs::makeHighPass (sr, 400.0f, 0.707f);   // pedal: only the upper band gets clipped
     *dcBlock.state = *Coeffs::makeHighPass (sr, 20.0f, 0.707f);    // removes DC from the asymmetric shaper
+    *cabHP.state   = *Coeffs::makeHighPass (sr, 75.0f, 0.707f);    // speaker low-end cut-off (built-in cab only)
 
     ampOS.initProcessing ((size_t) samplesPerBlock);
     ampOS.reset();
@@ -189,16 +195,31 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     reverbFx.prepare (spec);
     reverbFx.reset();
 
-    ampDriveSmooth.reset (sr * 2.0, 0.05);
+    ampDriveSmooth.reset (sr * 4.0, 0.05);             // stepped once per sample of the 4x oversampled amp loop
     ampDriveSmooth.setCurrentAndTargetValue (1.0f);
     driveKSmooth.reset (sr * 2.0, 0.05);
     driveKSmooth.setCurrentAndTargetValue (1.0f);
     delayTimeSmooth.reset (sr, 0.15);
     delayTimeSmooth.setCurrentAndTargetValue ((float) (sr * 0.36));
 
+    // 3-stage preamp: one-pole inter-stage filters + sag follower, all at the oversampled rate (sr * 4)
+    {
+        const double osRate = sr * 4.0;
+        const auto onePole = [osRate] (double fc) { return (float) (1.0 - std::exp (-juce::MathConstants<double>::twoPi * fc / osRate)); };
+        stage12HpCoef = onePole (80.0);      // stage 1 -> 2: high-pass 80 Hz, low-pass 8 kHz
+        stage12LpCoef = onePole (8000.0);
+        stage23HpCoef = onePole (130.0);     // stage 2 -> 3: high-pass 130 Hz, low-pass 7 kHz
+        stage23LpCoef = onePole (7000.0);
+        sagAttackCoef  = (float) (1.0 - std::exp (-1.0 / (0.008 * osRate)));    // ~8 ms
+        sagReleaseCoef = (float) (1.0 - std::exp (-1.0 / (0.180 * osRate)));    // ~180 ms
+        stage12HpState = stage12LpState = stage23HpState = stage23LpState = 0.0f;
+        sagEnv = 0.0f;
+    }
+
     delayFbState[0] = delayFbState[1] = 0.0f;
     gateEnv = 0.0f; gateGain = 1.0f; gateHold = 0; gateOpen = true;
     lastBass = lastMid = lastTreble = lastPres = lastCab = lastDriveTone = lastHp = lastMidHz = 1e9f;   // force coefficient refresh
+    lastCabBody = lastCabDip = lastCabPres = 1e9f;
 
     nam.prepare (sr, samplesPerBlock);
     restoreNamFromState();
@@ -224,6 +245,7 @@ void TLMAmpAudioProcessor::updateParameters()
     ampDriveSmooth.setTargetValue (vo.driveMul * (0.6f + p.gain->load() * 0.95f));
     driveBias = vo.bias;
     ampStage2 = vo.stage2;
+    ampSag = vo.sag;
 
     auto changed = [] (float a, float& b) { if (std::abs (a - b) > 1e-4f) { b = a; return true; } return false; };
     using juce::Decibels;
@@ -273,8 +295,30 @@ void TLMAmpAudioProcessor::updateParameters()
         *highShelf.state = *Coeffs::makeHighShelf (sampleRate, 3200.0f, 0.7f, Decibels::decibelsToGain (trebDb));
     if (changed (presDb, lastPres))
         *presenceShelf.state = *Coeffs::makeHighShelf (sampleRate, 6000.0f, 0.7f, Decibels::decibelsToGain (presDb));
-    if (changed (vo.cabHz, lastCab))
-        *cabLP.state = *Coeffs::makeLowPass (sampleRate, vo.cabHz, 0.65f);   // simple cab-style roll-off
+
+    // Cab voicing network (built-in amp only). cabHP is fixed (set in prepareToPlay).
+    {
+        const bool bodyChanged  = changed (vo.cabBodyDb, lastCabBody);
+        const bool dipChanged   = changed (vo.cabDipDb, lastCabDip);
+        const bool presChanged  = changed (vo.cabPresDb, lastCabPres);
+        const bool cabHzChanged = changed (vo.cabHz, lastCab);
+
+        if (bodyChanged)
+            *cabBody.state = *Coeffs::makePeakFilter (sampleRate, 240.0f, 0.9f, Decibels::decibelsToGain (vo.cabBodyDb));
+        if (dipChanged)
+            *cabNotch.state = *Coeffs::makePeakFilter (sampleRate, 850.0f, 1.1f, Decibels::decibelsToGain (vo.cabDipDb));
+        if (presChanged || cabHzChanged)
+        {
+            const float presHz = juce::jmin (vo.cabHz * 0.58f, (float) (sampleRate * 0.40));
+            *cabPres.state = *Coeffs::makePeakFilter (sampleRate, presHz, 1.0f, Decibels::decibelsToGain (vo.cabPresDb));
+        }
+        if (cabHzChanged)
+        {
+            const auto lp = Coeffs::makeLowPass (sampleRate, vo.cabHz, 0.707f);
+            *cabLP.state  = *lp;     // two cascaded low-passes = ~24 dB/oct top-end roll-off
+            *cabLP2.state = *lp;
+        }
+    }
 
     // Chorus pedal
     chorusAmt = p.chorus->load() / 10.0f;
@@ -449,16 +493,41 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         auto up = ampOS.processSamplesUp (monoBlock);
         auto* d = up.getChannelPointer (0);
         const float tanhBias = std::tanh (driveBias);
-        const float s2k = 1.0f + 4.0f * ampStage2;
+        const float w2 = 0.85f + 0.60f * ampStage2;          // stage 2 weight (stage2 keeps its v0.3 meaning)
 
         for (size_t i = 0; i < up.getNumSamples(); ++i)
         {
             const float k = ampDriveSmooth.getNextValue();
+            const float g = std::cbrt (k);                    // total drive split geometrically over 3 stages
             const float makeup = 0.9f / std::sqrt (k + 1e-4f);
 
-            float y = std::tanh (d[i] * k + driveBias) - tanhBias;   // asymmetric = even harmonics, warmth
-            if (ampStage2 > 0.0f)
-                y = std::tanh (y * s2k);                              // cascaded stage for the high-gain heads
+            // stage 1: asymmetric tanh (even harmonics, warmth)
+            float y = std::tanh (d[i] * g + driveBias) - tanhBias;
+
+            // power-supply sag: level follower after stage 1 (8 ms attack / 180 ms release)
+            const float level = std::abs (y);
+            sagEnv += (level > sagEnv ? sagAttackCoef : sagReleaseCoef) * (level - sagEnv);
+            const float sagAmt = ampSag * juce::jmin (sagEnv, 1.0f);
+            const float gSag = g * (1.0f - 0.35f * sagAmt);   // harder playing -> up to 35% less drive in stages 2-3
+
+            // between stage 1 and 2: high-pass 80 Hz, low-pass 8 kHz
+            stage12HpState += stage12HpCoef * (y - stage12HpState);
+            y -= stage12HpState;
+            stage12LpState += stage12LpCoef * (y - stage12LpState);
+            y = stage12LpState;
+
+            // stage 2 (with a small dynamic bias shift under sag)
+            y = std::tanh (y * gSag * w2 + driveBias * sagAmt * 0.6f);
+
+            // between stage 2 and 3: high-pass 130 Hz, low-pass 7 kHz (also strips the DC left by the bias shift)
+            stage23HpState += stage23HpCoef * (y - stage23HpState);
+            y -= stage23HpState;
+            stage23LpState += stage23LpCoef * (y - stage23LpState);
+            y = stage23LpState;
+
+            // stage 3: gentler power-amp style
+            y = std::tanh (0.7f * gSag * y);
+
             d[i] = y * makeup;
         }
         ampOS.processSamplesDown (monoBlock);
@@ -471,7 +540,14 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     highShelf.process (mctx);
     presenceShelf.process (mctx);
     if (! useNam)
+    {
+        cabHP.process (mctx);
+        cabBody.process (mctx);
+        cabNotch.process (mctx);
+        cabPres.process (mctx);
         cabLP.process (mctx);
+        cabLP2.process (mctx);
+    }
 
     // 6) Effects. Stereo: effects create the width. Mono: one channel all the way, copied to both outputs.
     const bool stereoOut = p.stereo->load() > 0.5f && numCh > 1;
@@ -577,6 +653,8 @@ juce::AudioProcessorEditor* TLMAmpAudioProcessor::createEditor()
 
 void TLMAmpAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
+    apvts.state.setProperty ("headLock", headLock.load(), nullptr);
+
     if (auto xml = apvts.copyState().createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -587,6 +665,7 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
         if (xml->hasTagName (apvts.state.getType()))
         {
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            headLock = (bool) apvts.state.getProperty ("headLock", false);
             restoreNamFromState();
         }
 }

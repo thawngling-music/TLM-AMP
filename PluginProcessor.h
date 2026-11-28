@@ -101,6 +101,10 @@ public:
 
     PresetManager& getPresets() { return *presets; }
 
+    // HEAD LOCK: while on, loading a preset keeps the amp head you chose instead of switching to the preset's head.
+    void setHeadLock (bool on) { headLock = on; }
+    bool isHeadLocked() const { return headLock.load(); }
+
     // Tuner: while on, the output is muted and the raw input is tapped into a ring buffer for the editor.
     static constexpr int tunerBufSize = 8192;
     void setTunerOn (bool on) { tunerOn = on; }
@@ -141,6 +145,7 @@ private:
     juce::File lastNamFolder;
 
     // Tuner tap
+    std::atomic<bool> headLock { false };
     std::atomic<bool> tunerOn { false };
     std::array<std::atomic<float>, tunerBufSize> tunerBuf {};
     std::atomic<int> tunerWrite { 0 };
@@ -148,8 +153,10 @@ private:
     // Signal chain
     juce::dsp::Gain<float> inputGain, compMakeup, outputGain, namInGain, driveLevelGain;
     juce::dsp::Compressor<float> compressor;
-    Duplicator driveHP, driveLP, inputHP, dcBlock, lowShelf, midPeak, highShelf, presenceShelf, cabLP;
-    juce::dsp::Oversampling<float> ampOS   { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };
+    Duplicator driveHP, driveLP, inputHP, dcBlock, lowShelf, midPeak, highShelf, presenceShelf;
+    // built-in cab voicing network: HP -> body peak -> mid-dip -> presence peak -> 2 x LP (~24 dB/oct)
+    Duplicator cabHP, cabBody, cabNotch, cabPres, cabLP, cabLP2;
+    juce::dsp::Oversampling<float> ampOS   { 2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };   // 4x (amp only)
     juce::dsp::Oversampling<float> driveOS { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };
     ModChorus chorusFx;
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> delay { 4 };
@@ -160,7 +167,12 @@ private:
     float delayFbState[2] { 0.f, 0.f };
 
     // per-block values derived from the knobs
-    float driveBias = 0.f, ampStage2 = 0.f, voiceTrimDb = 0.f;
+    float driveBias = 0.f, ampStage2 = 0.f, ampSag = 0.f, voiceTrimDb = 0.f;
+
+    // 3-stage preamp state. All of it runs at the oversampled rate (4x host rate) inside the amp loop.
+    float stage12HpState = 0.f, stage12LpState = 0.f, stage23HpState = 0.f, stage23LpState = 0.f;
+    float stage12HpCoef = 0.f, stage12LpCoef = 0.f, stage23HpCoef = 0.f, stage23LpCoef = 0.f;
+    float sagEnv = 0.f, sagAttackCoef = 0.f, sagReleaseCoef = 0.f;
     float chorusAmt = 0.f, delayMix = 0.f, delayFeedback = 0.38f, compAmt = 0.f, reverbAmt = 0.f;
 
     // noise gate
@@ -172,7 +184,8 @@ private:
 
     // Last-applied values so filter coefficients only update when something changes
     float lastBass = 1e9f, lastMid = 1e9f, lastTreble = 1e9f, lastPres = 1e9f, lastCab = 1e9f,
-          lastDriveTone = 1e9f, lastHp = 1e9f, lastMidHz = 1e9f;
+          lastDriveTone = 1e9f, lastHp = 1e9f, lastMidHz = 1e9f,
+          lastCabBody = 1e9f, lastCabDip = 1e9f, lastCabPres = 1e9f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TLMAmpAudioProcessor)
 };
