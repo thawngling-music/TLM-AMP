@@ -47,24 +47,32 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
 
     // ---- pedals ---------------------------------------------------------------------------------
     using Spec = PedalComponent::Spec;
+    // v0.7: brushed-metal enclosure colours + a bold name band per pedal
+    // (body top, body bottom, lettering, band, band lettering)
     const std::vector<Spec> specs
     {
-        { "Noise Gate", "TLM  *  SILENCER", juce::Colour (0xff7a7f89), juce::Colour (0xff2c2f35), juce::Colour (0xfff2f0e6),
+        { "Noise Gate", "TLM  *  SILENCER", juce::Colour (0xffa7adb6), juce::Colour (0xff5b6068), juce::Colour (0xff14161a),
+          juce::Colour (0xff22252a), juce::Colour (0xfff2f0e6),
           TLMParams::gateOn, { TLMParams::gateThresh, TLMParams::gateRelease, TLMParams::gateDepth }, { "THRESH", "RELEASE", "DEPTH" } },
 
-        { "Overdrive", "TLM  *  DRIVE", juce::Colour (0xff58b585), juce::Colour (0xff1f6a47), juce::Colour (0xff0e2a1c),
+        { "Overdrive", "TLM  *  DRIVE", juce::Colour (0xff55b183), juce::Colour (0xff1a5c3b), juce::Colour (0xffeaf7ee),
+          juce::Colour (0xff0c2f1f), juce::Colour (0xffd9f2e2),
           TLMParams::driveOn, { TLMParams::drive, TLMParams::driveTone, TLMParams::driveLevel }, { "DRIVE", "TONE", "LEVEL" } },
 
-        { "Compressor", "TLM  *  OPTICAL COMP", juce::Colour (0xff5b8fd6), juce::Colour (0xff1f4a8c), juce::Colour (0xfff2f6ff),
+        { "Compressor", "TLM  *  OPTICAL COMP", juce::Colour (0xffeceef2), juce::Colour (0xffb2b8c2), juce::Colour (0xff1d2126),
+          juce::Colour (0xff1f4a8c), juce::Colour (0xffffffff),
           TLMParams::compOn, { TLMParams::comp, TLMParams::compAttack, TLMParams::compLevel }, { "COMP", "ATTACK", "LEVEL" } },
 
-        { "Chorus", "TLM  *  ANALOG CHORUS", juce::Colour (0xff4cc0c4), juce::Colour (0xff17747a), juce::Colour (0xff062b2d),
+        { "Chorus", "TLM  *  ANALOG CHORUS", juce::Colour (0xff57bcbf), juce::Colour (0xff126166), juce::Colour (0xffe8fbfb),
+          juce::Colour (0xff083638), juce::Colour (0xffcfeeef),
           TLMParams::chorusOn, { TLMParams::chorus, TLMParams::chorusRate, TLMParams::chorusDepth }, { "MIX", "RATE", "DEPTH" } },
 
-        { "Delay", "TLM  *  ANALOG DELAY", juce::Colour (0xfff1e6c4), juce::Colour (0xffc9b684), juce::Colour (0xff3a2a10),
+        { "Delay", "TLM  *  ANALOG DELAY", juce::Colour (0xfff4ead0), juce::Colour (0xffd2b786), juce::Colour (0xff33270f),
+          juce::Colour (0xff8a5a26), juce::Colour (0xfffff3da),
           TLMParams::delayOn, { TLMParams::dtime, TLMParams::dmix, TLMParams::dfb }, { "TIME", "MIX", "REPEATS" } },
 
-        { "Reverb", "TLM  *  SPRING ROOM", juce::Colour (0xffcf5a4a), juce::Colour (0xff7e241a), juce::Colour (0xfffff0e0),
+        { "Reverb", "TLM  *  SPRING ROOM", juce::Colour (0xffd96a58), juce::Colour (0xff8e2418), juce::Colour (0xffffece2),
+          juce::Colour (0xff571209), juce::Colour (0xffffe0d2),
           TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" } }
     };
 

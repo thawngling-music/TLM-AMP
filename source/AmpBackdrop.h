@@ -2,6 +2,10 @@
 #include "TLMLookAndFeel.h"
 
 // Fixed window geometry (the editor is 1040 x 740)
+// Since v0.7 the amp is drawn as a head unit SITTING in a studio scene - centred
+// with dark backdrop around it, an arched carry handle on top, the control panel
+// as a strip across the upper part of the box and the grille cloth below it -
+// instead of a faceplate filling the whole window edge to edge.
 struct AmpLayout
 {
     static constexpr int W = 1040, H = 740;
@@ -9,14 +13,18 @@ struct AmpLayout
     static constexpr float knobR = 27.0f, knobY = 62.0f, labelY = 126.0f, jackW = 84.0f;
 
     juce::Rectangle<int> bar     { 24, 12, 992, 54 };
-    juce::Rectangle<int> handle  { 400, 74, 240, 22 };
-    juce::Rectangle<int> head    { 24, 90, 992, 292 };
-    juce::Rectangle<int> plate   { 40, 106, 960, 152 };
-    juce::Rectangle<int> grille  { 40, 266, 960, 104 };
+    juce::Rectangle<int> handle  { 430, 64, 180, 36 };     // arched strap above the head box
+    juce::Rectangle<int> head    { 70, 92, 900, 276 };
+    juce::Rectangle<int> plate   { 86, 108, 868, 140 };
+    juce::Rectangle<int> grille  { 86, 256, 868, 96 };
     juce::Rectangle<int> strip   { 24, 394, 992, 38 };     // amp-head chooser
     juce::Rectangle<int> board   { 0, 440, 1040, 300 };
 
-    static constexpr int numPedals = 6, pedalW = 160, pedalH = 276, pedalGap = 8, pedalY = 452;
+    // pedals sit lower since v0.7, leaving a channel above the enclosures
+    // (y 449..468) where the patch cables between pedals are drawn
+    static constexpr int numPedals = 6, pedalW = 160, pedalH = 260, pedalGap = 8, pedalY = 468;
+    static constexpr int pedalJackIn = 30;                 // x offset of a pedal's top input jack
+    static constexpr int pedalJackOut = pedalW - 30;       // x offset of a pedal's top output jack
     static int pedalX (int i) { return (W - (numPedals * pedalW + (numPedals - 1) * pedalGap)) / 2 + i * (pedalW + pedalGap); }
 
     float colWidth() const { return ((float) plate.getWidth() - 32.0f - jackW) / (float) numCols; }
@@ -86,6 +94,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         paintWindow (g);
+        paintScene (g);
         paintWood (g, L.bar);
         paintBarText (g);
         paintWood (g, L.strip);
@@ -138,8 +147,39 @@ private:
 
     void paintWindow (juce::Graphics& g)
     {
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1a1511), 0.0f, 0.0f, juce::Colour (0xff0b0907), 0.0f, (float) getHeight(), false));
+        // dark studio wall: warm charcoal, lighter behind the amp, vignetted corners
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a231b), 0.0f, 0.0f, juce::Colour (0xff0d0b09), 0.0f, (float) getHeight(), false));
         g.fillAll();
+        g.setGradientFill (juce::ColourGradient (juce::Colours::transparentBlack, (float) getWidth() * 0.5f, (float) getHeight() * 0.42f,
+                                                 juce::Colours::black.withAlpha (0.42f), 0.0f, 0.0f, true));
+        g.fillAll();
+    }
+
+    // The scene the head unit sits in: a soft spotlight pool on the wall behind it
+    // and the top of a dark surface (stand top / floor) running under the head,
+    // so the box reads as an object in a room, not a panel glued to the window.
+    void paintScene (juce::Graphics& g)
+    {
+        const float cx = (float) L.head.getCentreX();
+
+        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.10f), cx, 225.0f,
+                                                 juce::Colours::transparentWhite, cx + 430.0f, 225.0f, true));
+        g.fillEllipse (cx - 430.0f, -60.0f, 860.0f, 570.0f);
+
+        // surface the head stands on: front edge just below the box, running
+        // behind the chooser strip down to the pedalboard
+        const float top = (float) L.head.getBottom() - 2.0f;
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff201a13), 0.0f, top, juce::Colour (0xff100d0a), 0.0f, (float) L.board.getY(), false));
+        g.fillRect (0.0f, top, (float) getWidth(), (float) L.board.getY() - top);
+        g.setColour (juce::Colours::white.withAlpha (0.10f));
+        g.fillRect (0.0f, top, (float) getWidth(), 1.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRect (0.0f, top + 1.0f, (float) getWidth(), 2.0f);
+
+        // soft contact shadow pooling under the box
+        g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.50f), cx, top + 4.0f,
+                                                 juce::Colours::transparentBlack, cx + 350.0f, top + 4.0f, true));
+        g.fillEllipse (cx - 350.0f, top - 6.0f, 700.0f, 26.0f);
     }
 
     //--------------------------------------------------------------------------
@@ -239,20 +279,71 @@ private:
         paintJackAndCable (g);
     }
 
+    // Arched leather carry handle on top of the head box, on two chrome mounts -
+    // the strap rises clear of the cabinet like the handle on a real amp head.
     void paintHandle (juce::Graphics& g)
     {
-        const auto h = L.handle.toFloat();
-        g.setColour (juce::Colours::black.withAlpha (0.5f));
-        g.fillRoundedRectangle (h.translated (0.0f, 4.0f), 10.0f);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a3426), 0.0f, h.getY(), juce::Colour (0xff1c120b), 0.0f, h.getBottom(), false));
-        g.fillRoundedRectangle (h, 10.0f);
-        g.setColour (juce::Colour (0xffc9a85c).withAlpha (0.55f));       // stitching
-        for (float x = h.getX() + 16.0f; x < h.getRight() - 14.0f; x += 8.0f)
-            g.fillRect (x, h.getCentreY() - 0.5f, 4.0f, 1.2f);
-        g.setColour (juce::Colours::black);
-        g.drawRoundedRectangle (h, 10.0f, 1.2f);
-        rivet (g, { h.getX() + 9.0f, h.getCentreY() }, 5.0f);
-        rivet (g, { h.getRight() - 9.0f, h.getCentreY() }, 5.0f);
+        const float cx = (float) L.head.getCentreX();
+        const float baseY = (float) L.head.getY() + 3.0f;
+        const juce::Point<float> p0 (cx - 78.0f, baseY), p2 (cx + 78.0f, baseY);
+        const juce::Point<float> pc (cx, baseY - 52.0f);                 // quadratic control point (peak ~26 px up)
+
+        const auto curve = [&] (juce::Point<float> ctrl, float t)
+        {
+            const float u = 1.0f - t;
+            return juce::Point<float> (u * u * p0.x + 2.0f * u * t * ctrl.x + t * t * p2.x,
+                                       u * u * p0.y + 2.0f * u * t * ctrl.y + t * t * p2.y);
+        };
+
+        // soft shadow the strap casts on the wall / box top
+        juce::Path shadowPath;
+        shadowPath.startNewSubPath (curve (pc, 0.0f) + juce::Point<float> (3.0f, 5.0f));
+        for (float t = 0.05f; t <= 1.001f; t += 0.05f)
+            shadowPath.lineTo (curve (pc, t) + juce::Point<float> (3.0f, 5.0f));
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.strokePath (shadowPath, juce::PathStrokeType (13.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        // strap body: outer curve out, inner curve back, filled with leather gradient
+        const juce::Point<float> pcIn (cx, baseY - 30.0f);
+        juce::Path strap;
+        strap.startNewSubPath (curve (pc, 0.0f));
+        for (float t = 0.05f; t <= 1.001f; t += 0.05f)
+            strap.lineTo (curve (pc, t));
+        for (float t = 1.0f; t >= -0.001f; t -= 0.05f)
+            strap.lineTo (curve (pcIn, t));
+        strap.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff54382a), 0.0f, baseY - 30.0f, juce::Colour (0xff1e130c), 0.0f, baseY + 4.0f, false));
+        g.fillPath (strap);
+        g.setColour (juce::Colours::black.withAlpha (0.8f));
+        g.strokePath (strap, juce::PathStrokeType (1.0f));
+
+        // lit centre line of the strap
+        const juce::Point<float> pcMid (cx, baseY - 41.0f);
+        juce::Path mid;
+        mid.startNewSubPath (curve (pcMid, 0.03f));
+        for (float t = 0.08f; t <= 0.971f; t += 0.05f)
+            mid.lineTo (curve (pcMid, t));
+        g.setColour (juce::Colour (0xff8a6248).withAlpha (0.65f));
+        g.strokePath (mid, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        // stitching: short dashes along the strap centre
+        g.setColour (juce::Colour (0xffd9b878).withAlpha (0.55f));
+        for (float t = 0.07f; t <= 0.931f; t += 0.055f)
+        {
+            const auto a = curve (pcMid, t), b = curve (pcMid, t + 0.028f);
+            g.drawLine (a.x, a.y, b.x, b.y, 1.2f);
+        }
+
+        // chrome mounting brackets + rivets where the strap meets the box
+        for (float mx : { p0.x, p2.x })
+        {
+            const auto mount = juce::Rectangle<float> (mx - 13.0f, baseY - 3.0f, 26.0f, 11.0f);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff2f2f5), mount.getX(), mount.getY(), juce::Colour (0xff62626c), mount.getRight(), mount.getBottom(), false));
+            g.fillRoundedRectangle (mount, 3.0f);
+            g.setColour (juce::Colour (0xff232328));
+            g.drawRoundedRectangle (mount, 3.0f, 0.8f);
+            rivet (g, { mx, baseY + 2.5f }, 3.2f);
+        }
     }
 
     //--------------------------------------------------------------------------
@@ -447,9 +538,17 @@ private:
         const juce::Point<float> u (-0.80f, 0.60f);          // plug direction, pointing away from the jack
         const juce::Point<float> n (-u.y, u.x);              // perpendicular
 
-        // socket: shadowed well, hex nut, chrome bushing
+        // socket: shadowed well, flat washer, hex nut, chrome bushing
         g.setColour (juce::Colours::black.withAlpha (0.45f));
         g.fillEllipse (jc.x - 23.0f, jc.y - 20.0f, 46.0f, 46.0f);
+
+        // flat washer the nut tightens against (with its own cast shadow)
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillEllipse (jc.x - 23.5f, jc.y - 21.5f, 47.0f, 47.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd9d9de), jc.x - 16.0f, jc.y - 18.0f, juce::Colour (0xff83838d), jc.x + 18.0f, jc.y + 20.0f, false));
+        g.fillEllipse (jc.x - 23.0f, jc.y - 23.0f, 46.0f, 46.0f);
+        g.setColour (juce::Colour (0xff33333a));
+        g.drawEllipse (jc.x - 23.0f, jc.y - 23.0f, 46.0f, 46.0f, 1.0f);
 
         juce::Path hex;
         for (int i = 0; i < 6; ++i)
@@ -463,6 +562,12 @@ private:
         g.fillPath (hex);
         g.setColour (juce::Colour (0xff2b2b30));
         g.strokePath (hex, juce::PathStrokeType (1.0f));
+        {   // specular edge along the nut's upper-left facets
+            juce::Path glint;
+            glint.addCentredArc (jc.x, jc.y, 19.0f, 19.0f, 0.0f, juce::degreesToRadians (-128.0f), juce::degreesToRadians (-38.0f), true);
+            g.setColour (juce::Colours::white.withAlpha (0.5f));
+            g.strokePath (glint, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
 
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe9e9ee), jc.x - 8.0f, jc.y - 9.0f, juce::Colour (0xff7c7c86), jc.x + 9.0f, jc.y + 10.0f, false));
         g.fillEllipse (jc.x - 12.0f, jc.y - 12.0f, 24.0f, 24.0f);
@@ -477,11 +582,13 @@ private:
         cable.cubicTo (start.x - 10.0f, start.y + 8.0f, start.x - 24.0f, start.y + 18.0f, -6.0f, start.y + 54.0f);
 
         g.setColour (juce::Colours::black.withAlpha (0.45f));
-        g.strokePath (cable, juce::PathStrokeType (9.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation (3.0f, 5.0f));
+        g.strokePath (cable, juce::PathStrokeType (10.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation (3.0f, 5.0f));
         g.setColour (juce::Colour (0xff0d0d0f));
-        g.strokePath (cable, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour (juce::Colours::white.withAlpha (0.20f));
-        g.strokePath (cable, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation (-1.5f, -1.5f));
+        g.strokePath (cable, juce::PathStrokeType (8.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (juce::Colour (0xff2e2e34));                       // braided-jacket mid tone
+        g.strokePath (cable, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation (-1.2f, -1.8f));
+        g.setColour (juce::Colours::white.withAlpha (0.22f));          // sheen along the top of the jacket
+        g.strokePath (cable, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation (-2.2f, -2.4f));
 
         // plug pieces, each a quad along the axis with a gradient across it
         const auto segment = [&] (float d0, float d1, float w0, float w1, juce::Colour edge, juce::Colour mid)
@@ -540,6 +647,60 @@ private:
         {
             g.setColour (juce::Colour (0xff3a3a40));
             g.fillEllipse (x - 2.0f, rail.getCentreY() - 2.0f, 4.0f, 4.0f);
+        }
+
+        paintPatchCables (g);
+    }
+
+    // Short patch cables linking each pedal's top output jack to the next pedal's
+    // top input jack, like a wired-up pedalboard. LAYERING CHOICE: they are drawn
+    // here, in the backdrop (which sits behind every child component), and routed
+    // through the channel just above the pedal enclosures (between the board rail
+    // and the pedal tops) - so they can never cover a knob, switch or label, and
+    // never intercept a mouse event. The plug barrels disappear behind the pedal
+    // tops, and each pedal draws its own socket washer at the same spot, so the
+    // plugs read as seated in the top jacks.
+    void paintPatchCables (juce::Graphics& g)
+    {
+        static const juce::Colour cableColours[] = { juce::Colour (0xff35312c), juce::Colour (0xff4a2320),
+                                                     juce::Colour (0xff22333a), juce::Colour (0xff3a3230),
+                                                     juce::Colour (0xff2c2c30) };
+        const float topY = (float) AmpLayout::pedalY;
+
+        for (int i = 0; i < AmpLayout::numPedals - 1; ++i)
+        {
+            const juce::Point<float> outPt ((float) (AmpLayout::pedalX (i)     + AmpLayout::pedalJackOut), topY);
+            const juce::Point<float> inPt  ((float) (AmpLayout::pedalX (i + 1) + AmpLayout::pedalJackIn),  topY);
+            const auto col = cableColours[i % 5];
+
+            // plug barrels first (the cable lies over their tops); their lower
+            // halves are painted over by the pedal enclosures themselves
+            for (auto p : { outPt, inPt })
+            {
+                const auto barrel = juce::Rectangle<float> (p.x - 5.5f, topY - 13.0f, 11.0f, 17.0f);
+                g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff0f0f3), barrel.getX(), barrel.getY(),
+                                                         juce::Colour (0xff5d5d66), barrel.getRight(), barrel.getY(), false));
+                g.fillRoundedRectangle (barrel, 3.0f);
+                g.setColour (juce::Colours::black.withAlpha (0.65f));
+                g.drawRoundedRectangle (barrel, 3.0f, 0.8f);
+                g.setColour (juce::Colour (0xff17171a));
+                g.fillRect (barrel.getX() + 0.5f, topY - 4.5f, barrel.getWidth() - 1.0f, 3.0f);   // rubber collar ring
+            }
+
+            // the cable itself: a gentle hump between the two plugs, sagging
+            // nowhere near any control (it stays inside the channel)
+            juce::Path cable;
+            cable.startNewSubPath (outPt.x, topY - 11.0f);
+            cable.cubicTo (outPt.x + 12.0f, topY - 21.0f, inPt.x - 12.0f, topY - 21.0f, inPt.x, topY - 11.0f);
+
+            g.setColour (juce::Colours::black.withAlpha (0.40f));
+            g.strokePath (cable, juce::PathStrokeType (5.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
+                          juce::AffineTransform::translation (1.5f, 2.5f));
+            g.setColour (col);
+            g.strokePath (cable, juce::PathStrokeType (4.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (juce::Colours::white.withAlpha (0.20f));
+            g.strokePath (cable, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
+                          juce::AffineTransform::translation (-1.0f, -1.2f));
         }
     }
 

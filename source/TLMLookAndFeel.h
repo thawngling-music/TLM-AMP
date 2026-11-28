@@ -183,7 +183,8 @@ public:
         g.fillPath (inlay, tf);
     }
 
-    // Chrome knurled stompbox knob with a black cap and a white indicator line.
+    // Black knurled stompbox knob on a thin chrome washer, with a white indicator
+    // line - the classic metal-pedal control (v0.7 pedal restyle).
     static void drawPedalKnob (juce::Graphics& g, juce::Point<float> c, float r, float angle, bool hot)
     {
         using juce::Colour;
@@ -192,27 +193,33 @@ public:
 
         drawContactShadow (g, c, r, 0.6f);
 
-        // chrome base
+        // chrome washer under the knob
         g.setGradientFill (ColourGradient (Colour (0xfff7f7f9), c.x - r * 0.55f, c.y - r * 0.7f,
                                            Colour (0xff6c6c76), c.x + r * 0.8f, c.y + r * 0.95f, true));
         ell (c, r);
-        drawKnurl (g, c, r * 0.80f, r * 0.99f, 48, 0.30f, 0.45f);
-        g.setColour (juce::Colours::black.withAlpha (0.6f));
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
         g.drawEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f, 1.0f);
 
-        // glossy black cap with a bevel
-        const float cr = r * 0.68f;
-        g.setColour (juce::Colours::white.withAlpha (0.30f));
-        ell (c, cr + 1.0f);
-        g.setGradientFill (ColourGradient (Colour (0xff4a4a52), c.x - cr * 0.5f, c.y - cr * 0.65f,
-                                           Colour (0xff060607), c.x + cr * 0.7f, c.y + cr * 0.9f, true));
-        ell (c, cr);
-        g.setGradientFill (ColourGradient (juce::Colours::white.withAlpha (0.42f), c.x - cr * 0.3f, c.y - cr * 0.42f,
-                                           juce::Colours::transparentWhite, c.x - cr * 0.3f, c.y - cr * 0.42f + cr * 0.65f, true));
-        g.fillEllipse (c.x - cr * 0.7f, c.y - cr * 0.85f, cr * 0.85f, cr * 0.6f);
+        // black knurled body
+        const float kr = r * 0.86f;
+        g.setGradientFill (ColourGradient (Colour (0xff54545e), c.x - kr * 0.5f, c.y - kr * 0.65f,
+                                           Colour (0xff060607), c.x + kr * 0.7f, c.y + kr * 0.9f, true));
+        ell (c, kr);
+        drawKnurl (g, c, kr * 0.78f, kr * 0.985f, 44, 0.55f, 0.28f);
+        g.setColour (juce::Colours::black.withAlpha (0.8f));
+        g.drawEllipse (c.x - kr, c.y - kr, kr * 2.0f, kr * 2.0f, 1.0f);
+
+        // gently domed top face with a soft specular sheen
+        const float tr = kr * 0.66f;
+        g.setGradientFill (ColourGradient (Colour (0xff3d3d45), c.x - tr * 0.4f, c.y - tr * 0.55f,
+                                           Colour (0xff0a0a0b), c.x + tr * 0.6f, c.y + tr * 0.8f, true));
+        ell (c, tr);
+        g.setGradientFill (ColourGradient (juce::Colours::white.withAlpha (0.38f), c.x - tr * 0.3f, c.y - tr * 0.42f,
+                                           juce::Colours::transparentWhite, c.x - tr * 0.3f, c.y - tr * 0.42f + tr * 0.65f, true));
+        g.fillEllipse (c.x - tr * 0.7f, c.y - tr * 0.85f, tr * 0.85f, tr * 0.6f);
 
         juce::Path line;
-        line.addRoundedRectangle (-r * 0.055f, -r * 0.92f, r * 0.11f, r * 0.58f, r * 0.05f);
+        line.addRoundedRectangle (-r * 0.05f, -kr * 0.96f, r * 0.10f, kr * 0.62f, r * 0.045f);
         g.setColour ((hot ? juce::Colours::white : Colour (0xfff4f4f6)).withAlpha (0.96f));
         g.fillPath (line, juce::AffineTransform::rotation (angle).translated (c.x, c.y));
     }
