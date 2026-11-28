@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "BinaryData.h"   // v0.14: pedal knob sprite (knob.png)
 
 // Vintage look: black tolex, brushed gold faceplate, fluted black amp knobs, chrome pedal knobs,
 // amber "VFD" displays and brass buttons.
@@ -78,7 +79,9 @@ public:
         const float angle = startAngle + pos * (endAngle - startAngle);
         const bool hot = s.isMouseOverOrDragging();
 
-        if (s.getProperties()["knob"].toString() == "pedal")
+        if (s.getProperties()["knob"].toString() == "sprite")
+            drawSpriteKnob (g, (float) x, (float) y, (float) w, (float) h, angle);
+        else if (s.getProperties()["knob"].toString() == "pedal")
             drawPedalKnob (g, c, r, angle, hot);
         else
             drawAmpKnob (g, c, r, angle, hot);
@@ -185,43 +188,86 @@ public:
 
     // Black knurled stompbox knob on a thin chrome washer, with a white indicator
     // line - the classic metal-pedal control (v0.7 pedal restyle).
+    // v0.14: the pedal knob sprite - Sam's photo knob (knob.png).
+    static juce::Image pedalKnobImage()
+    {
+        static juce::Image img = juce::ImageFileFormat::loadFrom (BinaryData::knob_png, (size_t) BinaryData::knob_pngSize);
+        return img;
+    }
+
+    static void drawSpriteKnob (juce::Graphics& g, float x, float y, float w, float h, float angle)
+    {
+        // static contact shadow first (it does not rotate with the knob)
+        g.setColour (juce::Colours::black.withAlpha (0.20f));
+        g.fillEllipse (x + w * 0.17f, y + h * 0.76f, w * 0.66f, h * 0.17f);
+        g.setColour (juce::Colours::black.withAlpha (0.30f));
+        g.fillEllipse (x + w * 0.23f, y + h * 0.79f, w * 0.54f, h * 0.12f);
+
+        auto img = pedalKnobImage();
+        if (! img.isValid())
+            return;
+
+        // rotate about the knob's true axis: the top-face centre, at
+        // (0.51, 0.18) of the sprite box
+        const float px = x + w * 0.51f, py = y + h * 0.18f;
+        auto t = juce::AffineTransform::scale (w / (float) img.getWidth(), h / (float) img.getHeight())
+                     .followedBy (juce::AffineTransform::translation (x, y))
+                     .followedBy (juce::AffineTransform::rotation (angle, px, py));
+        g.drawImageTransformed (img, t, false);
+    }
+
     static void drawPedalKnob (juce::Graphics& g, juce::Point<float> c, float r, float angle, bool hot)
     {
         using juce::Colour;
         using juce::ColourGradient;
-        const auto ell = [&g] (juce::Point<float> p, float rad) { g.fillEllipse (p.x - rad, p.y - rad, rad * 2.0f, rad * 2.0f); };
 
-        drawContactShadow (g, c, r, 0.6f);
+        // v0.14 (Sam's reference photo): a tall glossy black BARREL knob -
+        // straight cylinder sides lit by two vertical specular streaks, a
+        // flat top face, and the white indicator line on the top.
+        drawContactShadow (g, c, r, 0.55f);
 
-        // chrome washer under the knob
-        g.setGradientFill (ColourGradient (Colour (0xfff7f7f9), c.x - r * 0.55f, c.y - r * 0.7f,
-                                           Colour (0xff6c6c76), c.x + r * 0.8f, c.y + r * 0.95f, true));
-        ell (c, r);
-        g.setColour (juce::Colours::black.withAlpha (0.55f));
-        g.drawEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f, 1.0f);
+        const float kr = r * 0.92f;
+        const auto body = juce::Rectangle<float> (c.x - kr, c.y - kr * 0.96f, kr * 2.0f, kr * 1.92f);
 
-        // black knurled body
-        const float kr = r * 0.86f;
-        g.setGradientFill (ColourGradient (Colour (0xff54545e), c.x - kr * 0.5f, c.y - kr * 0.65f,
-                                           Colour (0xff060607), c.x + kr * 0.7f, c.y + kr * 0.9f, true));
-        ell (c, kr);
-        drawKnurl (g, c, kr * 0.78f, kr * 0.985f, 44, 0.55f, 0.28f);
-        g.setColour (juce::Colours::black.withAlpha (0.8f));
-        g.drawEllipse (c.x - kr, c.y - kr, kr * 2.0f, kr * 2.0f, 1.0f);
+        // cylinder side: horizontal light bands make the roundness
+        juce::ColourGradient side (Colour (0xff0a0a0c), body.getX(), 0.0f,
+                                   Colour (0xff060607), body.getRight(), 0.0f, false);
+        side.addColour (0.18, Colour (0xff26262b));
+        side.addColour (0.30, Colour (0xff70707a));   // main specular streak
+        side.addColour (0.40, Colour (0xff2b2b30));
+        side.addColour (0.58, Colour (0xff17171a));
+        side.addColour (0.70, Colour (0xff5a5a61));   // second, dimmer streak
+        side.addColour (0.82, Colour (0xff1b1b1f));
+        g.setGradientFill (side);
+        g.fillRoundedRectangle (body, kr * 0.22f);
 
-        // gently domed top face with a soft specular sheen
-        const float tr = kr * 0.66f;
-        g.setGradientFill (ColourGradient (Colour (0xff3d3d45), c.x - tr * 0.4f, c.y - tr * 0.55f,
-                                           Colour (0xff0a0a0b), c.x + tr * 0.6f, c.y + tr * 0.8f, true));
-        ell (c, tr);
-        g.setGradientFill (ColourGradient (juce::Colours::white.withAlpha (0.38f), c.x - tr * 0.3f, c.y - tr * 0.42f,
-                                           juce::Colours::transparentWhite, c.x - tr * 0.3f, c.y - tr * 0.42f + tr * 0.65f, true));
-        g.fillEllipse (c.x - tr * 0.7f, c.y - tr * 0.85f, tr * 0.85f, tr * 0.6f);
+        // rounded base shading
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillEllipse (c.x - kr, c.y + kr * 0.96f - kr * 0.30f, kr * 2.0f, kr * 0.30f);
 
-        juce::Path line;
-        line.addRoundedRectangle (-r * 0.05f, -kr * 0.96f, r * 0.10f, kr * 0.62f, r * 0.045f);
-        g.setColour ((hot ? juce::Colours::white : Colour (0xfff4f4f6)).withAlpha (0.96f));
-        g.fillPath (line, juce::AffineTransform::rotation (angle).translated (c.x, c.y));
+        // faint knurl ticks along the base band
+        g.setColour (juce::Colours::white.withAlpha (0.05f));
+        for (int i = 0; i < 28; ++i)
+        {
+            const float x = body.getX() + (float) i / 27.0f * body.getWidth();
+            g.fillRect (x, c.y + kr * 0.62f, 1.0f, kr * 0.30f);
+        }
+
+        // top face
+        const float th = kr * 0.50f, tc = c.y - kr * 0.96f + th;
+        g.setGradientFill (ColourGradient (Colour (0xff43444a), c.x - kr * 0.4f, tc - th,
+                                           Colour (0xff121214), c.x + kr * 0.5f, tc + th, true));
+        g.fillEllipse (c.x - kr, tc - th, kr * 2.0f, th * 2.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.20f));
+        g.drawEllipse (c.x - kr, tc - th, kr * 2.0f, th * 2.0f, 1.0f);
+
+        // white indicator line on the top face
+        juce::Path ind;
+        ind.startNewSubPath (c.x, tc);
+        ind.lineTo (c.x + std::sin (angle) * kr * 0.82f, tc - std::cos (angle) * th * 0.82f);
+        g.setColour ((hot ? juce::Colours::white : Colour (0xfff4f4f6)).withAlpha (0.97f));
+        g.strokePath (ind, juce::PathStrokeType (juce::jmax (2.0f, r * 0.11f),
+                                                 juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
     //==========================================================================

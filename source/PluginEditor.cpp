@@ -67,32 +67,26 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // (body top, body bottom, lettering, band, band lettering)
     const std::vector<Spec> specs
     {
-        // v0.13: matte solid nature tones (Sam's approved lineup):
-        // Gate stone grey, Overdrive terracotta, Compressor sage green,
-        // Chorus dusty blue, Delay moss green, Reverb warm sand. Plain
-        // printed names, black barrel knobs, chrome switches, gold TLM.
-        { "Noise Gate", "TLM  *  SILENCER", juce::Colour (0xffb0aca2), juce::Colour (0xff847c72), juce::Colour (0xff221e1a),
-          juce::Colour (0xff39424e), juce::Colour (0xfff2f0e6),
+        // v0.14: the pedals are Sam's photo (imageIndex into PedalArt) -
+        // matte nature-tone bodies with the gold TLM script and printed
+        // names baked in; the LED colour is the only finish left in code.
+        // Overdrive labels follow the photo: GAIN / TONE / VOLUME.
+        { "Noise Gate", 0, juce::Colour (0xff5aa2ff),
           TLMParams::gateOn, { TLMParams::gateThresh, TLMParams::gateRelease, TLMParams::gateDepth }, { "THRESH", "RELEASE", "DEPTH" }, false },
 
-        { "Overdrive", "TLM  *  DRIVE", juce::Colour (0xffcf8663), juce::Colour (0xffa05f3d), juce::Colour (0xff2b1a10),
-          juce::Colour (0xff5d0a06), juce::Colour (0xffffe3d8),
-          TLMParams::driveOn, { TLMParams::drive, TLMParams::driveTone, TLMParams::driveLevel }, { "DRIVE", "TONE", "LEVEL" }, false },
+        { "Overdrive", 1, juce::Colour (0xffff8c3a),
+          TLMParams::driveOn, { TLMParams::drive, TLMParams::driveTone, TLMParams::driveLevel }, { "GAIN", "TONE", "VOLUME" }, false },
 
-        { "Compressor", "TLM  *  OPTICAL COMP", juce::Colour (0xffb3c4a5), juce::Colour (0xff7e9470), juce::Colour (0xff1d2618),
-          juce::Colour (0xff9a4d00), juce::Colour (0xfffff3da),
+        { "Compressor", 2, juce::Colour (0xff5aa2ff),
           TLMParams::compOn, { TLMParams::comp, TLMParams::compAttack, TLMParams::compLevel }, { "COMP", "ATTACK", "LEVEL" }, true },
 
-        { "Chorus", "TLM  *  ANALOG CHORUS", juce::Colour (0xff9db1c9), juce::Colour (0xff6b84a3), juce::Colour (0xff18222e),
-          juce::Colour (0xff43136e), juce::Colour (0xfff0e2ff),
+        { "Chorus", 3, juce::Colour (0xff5aa2ff),
           TLMParams::chorusOn, { TLMParams::chorus, TLMParams::chorusRate, TLMParams::chorusDepth }, { "MIX", "RATE", "DEPTH" }, false },
 
-        { "Delay", "TLM  *  ANALOG DELAY", juce::Colour (0xff87a37e), juce::Colour (0xff57704f), juce::Colour (0xff16211a),
-          juce::Colour (0xff065a52), juce::Colour (0xffd8fffa),
+        { "Delay", 4, juce::Colour (0xff5aa2ff),
           TLMParams::delayOn, { TLMParams::dtime, TLMParams::dmix, TLMParams::dfb }, { "TIME", "MIX", "REPEATS" }, false },
 
-        { "Reverb", "TLM  *  SPRING ROOM", juce::Colour (0xffdec9a3), juce::Colour (0xffb8935e), juce::Colour (0xff2e2110),
-          juce::Colour (0xff8a6420), juce::Colour (0xfffff6da),
+        { "Reverb", 5, juce::Colour (0xff5aa2ff),
           TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" }, false }
     };
 
@@ -368,10 +362,11 @@ void TLMAmpAudioProcessorEditor::applyView()
                         processor.apvts.getRawParameterValue (TLMParams::pultOn)->load() > 0.5f);
 
     for (auto* k : { &inputKnob, &gainKnob, &bassKnob, &midKnob, &trebleKnob, &presenceKnob, &outputKnob, &voiceKnob })
-        k->setVisible (amp);
+        k->setVisible (amp || cab);
     ampNameLabel.setVisible (amp);
-    powerSwitch.setVisible (amp);
-    lamp.setVisible (amp);
+    powerSwitch.setVisible (amp || cab);
+    lamp.setVisible (amp || cab);
+    layoutAmpControls();
     for (auto& b : headButtons)
         b.setVisible (amp);
     lockButton.setVisible (amp);
@@ -527,23 +522,41 @@ juce::Rectangle<int> TLMAmpAudioProcessorEditor::sc (juce::Rectangle<int> r) con
              juce::roundToInt (r.getWidth() * uiScale), juce::roundToInt (r.getHeight() * uiScale) };
 }
 
+// v0.14: the head's own controls are visible in the AMP view at full
+// size and in the CAB view small, mapped onto the stacked head through
+// AmpLayout::cabStackPoint (the backdrop's own stack geometry).
+void TLMAmpAudioProcessorEditor::layoutAmpControls()
+{
+    const bool stacked = (view == View::cab);
+    int col = 0;
+    for (auto* k : { &inputKnob, &gainKnob, &bassKnob, &midKnob, &trebleKnob, &presenceKnob, &outputKnob, &voiceKnob })
+    {
+        const auto c = AmpLayout::panelKnobCentre (col++);
+        k->setBounds (stacked ? sc (juce::Rectangle<int> (31, 31).withCentre (AmpLayout::cabStackPoint (c)))
+                              : sc (juce::Rectangle<int> (62, 62).withCentre (c)));
+    }
+    if (stacked)
+    {
+        powerSwitch.setBounds (sc (juce::Rectangle<int> (18, 24).withCentre (AmpLayout::cabStackPoint (AmpLayout::powerCentre()))));
+        lamp.setBounds (sc (juce::Rectangle<int> (14, 14).withCentre (AmpLayout::cabStackPoint (AmpLayout::lampCentre()))));
+    }
+    else
+    {
+        powerSwitch.setBounds (sc (juce::Rectangle<int> (36, 48).withCentre (AmpLayout::powerCentre())));
+        lamp.setBounds (sc (juce::Rectangle<int> (28, 28).withCentre (AmpLayout::lampCentre())));
+    }
+}
+
 void TLMAmpAudioProcessorEditor::resized()
 {
     uiScale = (float) getWidth() / (float) AmpLayout::W;
     backdrop.setUiScale (uiScale);
     backdrop.setBounds (getLocalBounds());
 
-    // amp knobs on the artwork's blank panel (v0.10 image-based amp)
-    int col = 0;
-    for (auto* k : { &inputKnob, &gainKnob, &bassKnob, &midKnob, &trebleKnob, &presenceKnob, &outputKnob, &voiceKnob })
-    {
-        const auto c = AmpLayout::panelKnobCentre (col++);
-        k->setBounds (sc (juce::Rectangle<int> (62, 62).withCentre (c)));
-    }
-    ampNameLabel.setBounds (sc (juce::Rectangle<int> (102, 16).withCentre ({ AmpLayout::panelKnobCentre (7).x, 362 })));
-
-    powerSwitch.setBounds (sc (juce::Rectangle<int> (36, 48).withCentre (AmpLayout::powerCentre())));
-    lamp.setBounds (sc (juce::Rectangle<int> (28, 28).withCentre (AmpLayout::lampCentre())));
+    // amp knobs on the artwork's panel (v0.10 image-based amp; v0.14 the
+    // helper also lays them out small on the CAB view's stacked head)
+    layoutAmpControls();
+    ampNameLabel.setBounds (sc (juce::Rectangle<int> (102, 16).withCentre ({ AmpLayout::panelKnobCentre (7).x, 308 })));
 
     tunerDisplay.setBounds (sc (layout.tunerRect));
 
@@ -652,9 +665,10 @@ void TLMAmpAudioProcessorEditor::timerCallback()
     for (auto& p : pedals)
         p->pollLed();
 
-    // v0.13: compressor gain-reduction meter (pedal index 2 = Compressor)
+    // v0.14: the compressor pedal's main LED row shows the INPUT SIGNAL
+    // level (Sam) - pedal index 2 = Compressor.
     if (pedals.size() > 2)
-        pedals[2]->setCompGr (processor.compGrDb.load());
+        pedals[2]->setSignalDb (processor.compInDb.load());
 
     // v0.13: keep the EQ backdrop's unit lamps in sync with the parameters
     backdrop.setEqUnit (eqUnit,

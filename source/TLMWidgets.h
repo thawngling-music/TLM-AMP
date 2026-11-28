@@ -1,11 +1,44 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "TLMLookAndFeel.h"
+#include "BinaryData.h"   // v0.14: pedal photo artwork
 
 using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
 using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
 //==============================================================================
+// v0.14: Sam's pedal photo, sliced into artwork - six body images plus
+// the chrome footswitch sprite (the knob sprite lives in the
+// LookAndFeel, which paints the sliders). Repo file names:
+// pedal-gate.png / pedal-drive.png / pedal-comp.png / pedal-chorus.png /
+// pedal-delay.png / pedal-reverb.png / switch.png; JUCE's symbol rule
+// ('-' dropped, '.' -> '_', case kept) gives the BinaryData names below.
+struct PedalArt
+{
+    static juce::Image body (int index)
+    {
+        static juce::Image imgs[6];
+        static bool loaded = false;
+        if (! loaded)
+        {
+            loaded = true;
+            imgs[0] = juce::ImageFileFormat::loadFrom (BinaryData::pedalgate_png,   (size_t) BinaryData::pedalgate_pngSize);
+            imgs[1] = juce::ImageFileFormat::loadFrom (BinaryData::pedaldrive_png,  (size_t) BinaryData::pedaldrive_pngSize);
+            imgs[2] = juce::ImageFileFormat::loadFrom (BinaryData::pedalcomp_png,   (size_t) BinaryData::pedalcomp_pngSize);
+            imgs[3] = juce::ImageFileFormat::loadFrom (BinaryData::pedalchorus_png, (size_t) BinaryData::pedalchorus_pngSize);
+            imgs[4] = juce::ImageFileFormat::loadFrom (BinaryData::pedaldelay_png,  (size_t) BinaryData::pedaldelay_pngSize);
+            imgs[5] = juce::ImageFileFormat::loadFrom (BinaryData::pedalreverb_png, (size_t) BinaryData::pedalreverb_pngSize);
+        }
+        return imgs[juce::jlimit (0, 5, index)];
+    }
+
+    static juce::Image switchImg()
+    {
+        static juce::Image img = juce::ImageFileFormat::loadFrom (BinaryData::switch_png, (size_t) BinaryData::switch_pngSize);
+        return img;
+    }
+};
+
 // Chrome stomp switch
 class FootSwitch : public juce::Button
 {
@@ -19,20 +52,70 @@ public:
         const float r = juce::jmin (b.getWidth(), b.getHeight()) * 0.5f;
         const float dy = down ? 1.5f : 0.0f;
 
-        g.setColour (juce::Colours::black.withAlpha (0.5f));
-        g.fillEllipse (c.x - r + 1.0f, c.y - r + 4.0f, r * 2.0f, r * 2.0f);
+        // v0.14: Sam's photo switch (switch.png) - chrome dome, hex nut
+        // and shading are all in the sprite; the vector chrome below is
+        // only a fallback if the image ever fails to load.
+        if (auto img = PedalArt::switchImg(); img.isValid())
+        {
+            auto sb = getLocalBounds().toFloat().reduced (1.0f);
+            g.setColour (juce::Colours::black.withAlpha (0.30f));
+            g.fillEllipse (sb.getX() + sb.getWidth() * 0.18f, sb.getBottom() - sb.getHeight() * 0.15f,
+                           sb.getWidth() * 0.64f, sb.getHeight() * 0.12f);
+            g.drawImage (img, sb.translated (0.0f, dy), juce::RectanglePlacement::stretchToFit);
+            return;
+        }
 
-        // hex nut / collar
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffb9b9c2), c.x, c.y - r, juce::Colour (0xff4f4f58), c.x, c.y + r, false));
-        g.fillEllipse (c.x - r, c.y - r + dy, r * 2.0f, r * 2.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.fillEllipse (c.x - r * 0.92f, c.y + r * 0.55f, r * 1.84f, r * 0.5f);
 
-        // dome
-        const float dr = r * 0.78f;
-        const auto hi = over ? juce::Colour (0xffffffff) : juce::Colour (0xfff4f4f7);
-        g.setGradientFill (juce::ColourGradient (hi, c.x - dr * 0.5f, c.y - dr * 0.7f + dy,
-                                                 juce::Colour (0xff868691), c.x + dr * 0.6f, c.y + dr * 0.8f + dy, false));
+        // v0.14: a real hex nut (Sam's reference photo) - six facets with
+        // alternating machined shades under a vertical metal gradient
+        juce::Path hex;
+        for (int i = 0; i < 6; ++i)
+        {
+            const float a = juce::MathConstants<float>::pi / 3.0f * (float) i + juce::MathConstants<float>::pi / 6.0f;
+            const auto pt = juce::Point<float> (c.x + std::cos (a) * r * 0.98f, c.y + std::sin (a) * r * 0.98f + dy);
+            if (i == 0) hex.startNewSubPath (pt); else hex.lineTo (pt);
+        }
+        hex.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffc9c9d1), c.x, c.y - r,
+                                                 juce::Colour (0xff55555e), c.x, c.y + r, false));
+        g.fillPath (hex);
+        for (int i = 1; i < 6; i += 2)
+        {
+            const float a0 = juce::MathConstants<float>::pi / 3.0f * (float) i + juce::MathConstants<float>::pi / 6.0f;
+            const float a1 = juce::MathConstants<float>::pi / 3.0f * (float) (i + 1) + juce::MathConstants<float>::pi / 6.0f;
+            juce::Path facet;
+            facet.startNewSubPath (c.x, c.y + dy);
+            facet.lineTo (c.x + std::cos (a0) * r * 0.98f, c.y + std::sin (a0) * r * 0.98f + dy);
+            facet.lineTo (c.x + std::cos (a1) * r * 0.98f, c.y + std::sin (a1) * r * 0.98f + dy);
+            facet.closeSubPath();
+            g.setColour (juce::Colours::black.withAlpha (0.13f));
+            g.fillPath (facet);
+        }
+        g.setColour (juce::Colour (0xff2c2c32));
+        g.strokePath (hex, juce::PathStrokeType (1.0f));
+
+        // washer ring
+        const float wr = r * 0.80f;
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe3e3e9), c.x, c.y - wr + dy,
+                                                 juce::Colour (0xff77777f), c.x, c.y + wr + dy, false));
+        g.fillEllipse (c.x - wr, c.y - wr + dy, wr * 2.0f, wr * 2.0f);
+
+        // chrome dome: hard horizontal reflection bands are what make
+        // it read as polished metal
+        const float dr = r * 0.66f;
+        juce::ColourGradient chrome (juce::Colour (0xff5c5c64), c.x, c.y - dr + dy,
+                                     juce::Colour (0xff2a2a2f), c.x, c.y + dr + dy, false);
+        chrome.addColour (0.30, juce::Colour (0xffd7d7dd));
+        chrome.addColour (0.44, juce::Colour (0xfffbfbfc));
+        chrome.addColour (0.58, juce::Colour (0xff8f8f98));
+        chrome.addColour (0.82, juce::Colour (0xff3f3f46));
+        g.setGradientFill (chrome);
         g.fillEllipse (c.x - dr, c.y - dr + dy, dr * 2.0f, dr * 2.0f);
-        g.setColour (juce::Colour (0xff3d3d45));
+        g.setColour (juce::Colours::white.withAlpha (over ? 0.75f : 0.55f));
+        g.fillEllipse (c.x - dr * 0.42f, c.y - dr * 0.58f + dy, dr * 0.5f, dr * 0.26f);
+        g.setColour (juce::Colour (0xff26262c));
         g.drawEllipse (c.x - dr, c.y - dr + dy, dr * 2.0f, dr * 2.0f, 1.0f);
     }
 };
@@ -135,13 +218,13 @@ class PedalComponent : public juce::Component
 public:
     struct Spec
     {
-        juce::String name, subtitle;
-        juce::Colour top, bottom, text;      // enclosure gradient + control lettering
-        juce::Colour band, bandText;         // (v0.13: no name band any more - kept for layout compat)
+        juce::String name;                   // internal only - the printed name is baked into the body art
+        int imageIndex = 0;                  // v0.14: photo body (PedalArt::body): 0 gate, 1 drive, 2 comp, 3 chorus, 4 delay, 5 reverb
+        juce::Colour band;                   // bypass LED colour by the footswitch (blue; orange on the Overdrive)
         const char* onId;
         std::array<const char*, 3> ids;
         std::array<const char*, 3> labels;
-        bool showGr = false;                 // v0.13: compressor only - blue gain-reduction LED row (LAST: the editor's Spec list passes it last)
+        bool showMeter = false;              // compressor only - the main LED row shows the INPUT SIGNAL (LAST: the editor's Spec list passes it last)
     };
 
     PedalComponent (juce::AudioProcessorValueTreeState& apvts, const Spec& s, juce::Component* popupParent,
@@ -154,7 +237,7 @@ public:
             k.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
             k.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
             k.setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
-            k.getProperties().set ("knob", "pedal");
+            k.getProperties().set ("knob", "sprite");
             k.setPopupDisplayEnabled (true, true, popupParent);
             addAndMakeVisible (k);
             attachments[i] = std::make_unique<SliderAttachment> (apvts, spec.ids[i], k);
@@ -164,13 +247,13 @@ public:
         onAttachment = std::make_unique<ButtonAttachment> (apvts, spec.onId, footSwitch);
     }
 
-    // v0.13: the editor timer feeds the compressor's measured gain
-    // reduction (dB) here for its LED meter row.
-    void setCompGr (float db)
+    // v0.14: the editor timer feeds the compressor's INPUT level (dB)
+    // here - the main LED row is an input-signal meter (Sam).
+    void setSignalDb (float db)
     {
-        if (std::abs (db - grDb) > 0.4f)
+        if (std::abs (db - signalDb) > 0.8f)
         {
-            grDb = db;
+            signalDb = db;
             repaint();
         }
     }
@@ -234,188 +317,111 @@ public:
 
     bool isBeingDragged() const { return dragging; }
 
-    // knob geometry shared by resized() and paint(): two large knobs on the top
-    // row (LED between them), the third knob centred below. All geometry is
-    // defined at the reference size 160x260 and scaled by the component's actual
-    // bounds, so the same drawing works at any pedal size (185x300 in v0.8).
-    static float yScaleFor (float h) { return h / 260.0f; }
-
-    static juce::Point<float> knobCentre (int i, float w, float h)
+    // v0.14 photo geometry: the knobs' rotation axes on the photo
+    // bodies, as fractions of the component's bounds (the bodies are
+    // 178x563 and the component keeps that aspect). Each knob slider
+    // gets the sprite's box (knob.png is a 112 px crop) as its bounds,
+    // positioned so the box's pivot point (0.51, 0.18) - the top-face
+    // centre - lands exactly on the axis.
+    static juce::Point<float> knobAxis (int i, float w, float h)
     {
-        static constexpr float xs[3] = { 0.2625f, 0.7375f, 0.5f };
-        static constexpr float ys[3] = { 46.0f, 46.0f, 116.0f };
-        return { w * xs[i], ys[i] * yScaleFor (h) };
+        static constexpr float xs[3] = { 0.247f, 0.753f, 0.514f };
+        static constexpr float ys[3] = { 0.092f, 0.092f, 0.364f };
+        return { w * xs[i], h * ys[i] };
     }
 
-    static int knobSize (int i, float w) { return (int) std::lround ((i < 2 ? 54.0f : 48.0f) * (w / 160.0f)); }
+    static float knobBox (float w) { return w * (112.0f / 178.0f); }
 
     void resized() override
     {
         const float w = (float) getWidth(), h = (float) getHeight();
+        const float s = knobBox (w);
         for (size_t i = 0; i < 3; ++i)
         {
-            const auto c = knobCentre ((int) i, w, h);
-            const int s = knobSize ((int) i, w);
-            knobs[i].setBounds (juce::Rectangle<int> (s, s).withCentre (c.toInt()));
+            const auto a = knobAxis ((int) i, w, h);
+            knobs[i].setBounds ((int) std::lround (a.x - 0.51f * s), (int) std::lround (a.y - 0.18f * s),
+                                (int) std::lround (s), (int) std::lround (s));
         }
-        const int fs = (int) std::lround (44.0f * (w / 160.0f));
-        footSwitch.setBounds (juce::Rectangle<int> (fs, fs).withCentre ({ getWidth() / 2, (int) std::lround (225.0f * yScaleFor (h)) }));
+        const float fs = w * (92.0f / 178.0f);
+        footSwitch.setBounds (juce::Rectangle<int> ((int) std::lround (fs), (int) std::lround (fs))
+                                  .withCentre ({ (int) std::lround (0.506f * w), (int) std::lround (0.758f * h) }));
     }
 
     void paint (juce::Graphics& g) override
     {
-        auto r = getLocalBounds().toFloat().reduced (3.0f);
         const float w = (float) getWidth(), h = (float) getHeight();
-        const float yS = yScaleFor (h);            // v0.8: vertical offsets scale with the pedal's height
-        const float wS = w / 160.0f;               // ...and font sizes with its width
+        const float wS = w / 178.0f;   // the photo bodies are 178 px wide
 
-        // shadow (deeper and lower while the pedal is being carried, v0.8)
+        // drop shadow (deeper while the pedal is being carried, v0.8)
         g.setColour (juce::Colours::black.withAlpha (dragging ? 0.62f : 0.45f));
-        g.fillRoundedRectangle (r.translated (0.0f, dragging ? 10.0f : 5.0f), 12.0f);
+        g.fillRoundedRectangle (juce::Rectangle<float> (2.0f, dragging ? 10.0f : 6.0f, w - 4.0f, h - 6.0f), 12.0f);
 
-        // enclosure: brushed metal - vertical colour gradient, a soft cylindrical
-        // sheen across the face and fine vertical brushing, all clipped to the body.
-        // v0.8: the finish is pushed more saturated and glossier ("wet" look) than
-        // the dry matte v0.7 rendering - richer colour, stronger sheen and a
-        // distinct vertical gloss streak down the face.
-        // v0.13: matte solid nature tones (Sam) - no saturation push, the
-        // colours in the Spec are used as-is.
-        const auto bodyTop = spec.top;
-        const auto bodyBot = spec.bottom;
-        g.setGradientFill (juce::ColourGradient (bodyTop, 0.0f, r.getY(), bodyBot, 0.0f, r.getBottom(), false));
-        g.fillRoundedRectangle (r, 12.0f);
-        {
-            juce::Graphics::ScopedSaveState ss (g);
-            juce::Path clip;
-            clip.addRoundedRectangle (r, 12.0f);
-            g.reduceClipRegion (clip);
-
-            juce::ColourGradient sheen (juce::Colours::black.withAlpha (0.10f), r.getX(), 0.0f,
-                                        juce::Colours::black.withAlpha (0.10f), r.getRight(), 0.0f, false);
-            sheen.addColour (0.28, juce::Colours::white.withAlpha (0.09f));   // v0.13: matte - just a breath of sheen
-            sheen.addColour (0.55, juce::Colours::white.withAlpha (0.02f));
-            sheen.addColour (0.85, juce::Colours::black.withAlpha (0.05f));
-            g.setGradientFill (sheen);
-            g.fillRect (r);
-
-            // (v0.13: the v0.8 gloss streak is gone - matte finish)
-
-            juce::Random rng (spec.name.hashCode());
-            for (int i = 0; i < 260; ++i)
-            {
-                const float x = r.getX() + rng.nextFloat() * r.getWidth();
-                g.setColour ((rng.nextBool() ? juce::Colours::white : juce::Colours::black).withAlpha (0.028f + rng.nextFloat() * 0.03f));
-                g.fillRect (x, r.getY(), 1.0f, r.getHeight());
-            }
-            for (int i = 0; i < 500; ++i)   // faint metal grain
-            {
-                const float x = r.getX() + rng.nextFloat() * r.getWidth();
-                const float y = r.getY() + rng.nextFloat() * r.getHeight();
-                g.setColour ((rng.nextBool() ? juce::Colours::white : juce::Colours::black).withAlpha (rng.nextFloat() * 0.07f));
-                g.fillRect (x, y, 1.0f, 1.0f);
-            }
-
-            // top edge catch-light (soft in v0.13) + a floor bounce along the bottom
-            g.setColour (juce::Colours::white.withAlpha (0.16f));
-            g.fillRect (r.getX() + 8.0f, r.getY(), r.getWidth() - 16.0f, 2.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.07f));
-            g.fillRect (r.getX() + 10.0f, r.getBottom() - 3.0f, r.getWidth() - 20.0f, 2.0f);
-        }
-
-        // bevel
-        g.setColour (juce::Colours::white.withAlpha (0.28f));
-        g.drawRoundedRectangle (r.reduced (1.0f), 11.0f, 1.2f);
-        g.setColour (juce::Colours::black.withAlpha (0.7f));
-        g.drawRoundedRectangle (r, 12.0f, 1.5f);
+        // v0.14: the pedal IS Sam's photo - the body image carries the
+        // matte enclosure, the gold TLM script and the printed name.
+        // Only the control captions, the bypass LED and the compressor
+        // meter are drawn in code (they must stay live and correct).
+        auto bodyImg = PedalArt::body (spec.imageIndex);
+        if (bodyImg.isValid())
+            g.drawImage (bodyImg, 0.0f, 0.0f, w, h, 0, 0, bodyImg.getWidth(), bodyImg.getHeight());
 
         // while carried, a bright rim so the lifted pedal reads clearly (v0.8)
         if (dragging)
         {
             g.setColour (juce::Colours::white.withAlpha (0.55f));
-            g.drawRoundedRectangle (r.reduced (0.75f), 11.5f, 1.8f);
+            g.drawRoundedRectangle (juce::Rectangle<float> (0.75f, 0.75f, w - 1.5f, h - 1.5f), 11.5f, 1.8f);
         }
 
-        // top-edge jack sockets: the backdrop's patch-cable plugs land on these
-        // (x positions are width fractions, matching AmpLayout::pedalJackIn/Out)
-        for (float jx : { w * 0.1892f, w * (1.0f - 0.1892f) })
-        {
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe9e9ee), jx - 6.0f, 0.0f, juce::Colour (0xff5d5d66), jx + 6.0f, 10.0f, false));
-            g.fillEllipse (jx - 7.5f, -2.0f, 15.0f, 15.0f);
-            g.setColour (juce::Colour (0xff101013));
-            g.fillEllipse (jx - 4.0f, 1.5f, 8.0f, 8.0f);
-        }
-
-        // screws
-        for (auto p : { juce::Point<float> (r.getX() + 11.0f, r.getY() + 15.0f), juce::Point<float> (r.getRight() - 11.0f, r.getY() + 15.0f),
-                        juce::Point<float> (r.getX() + 11.0f, r.getBottom() - 11.0f), juce::Point<float> (r.getRight() - 11.0f, r.getBottom() - 11.0f) })
-            drawScrew (g, p);
-
-        // knob ticks + labels
+        // knob captions, above each knob (TLM's real control names)
+        const float s = knobBox (w);
+        g.setColour (juce::Colour (0xff2b2320));
+        g.setFont (TLMLookAndFeel::makeFont (13.0f * wS, true, 0.06f));
         for (size_t i = 0; i < 3; ++i)
         {
-            const auto c = knobCentre ((int) i, w, h);
-            const float tickR = (float) knobSize ((int) i, w) * 0.5f - 2.0f + 5.5f;
-            g.setColour (spec.text.withAlpha (0.75f));
-            for (int t = 0; t <= 10; ++t)
-            {
-                const float a = juce::degreesToRadians (225.0f) + (float) t / 10.0f * juce::degreesToRadians (270.0f);
-                const float sn = std::sin (a), cs = -std::cos (a);
-                const float rr = (t % 5 == 0) ? 1.6f : 1.0f;
-                g.fillEllipse (c.x + sn * tickR - rr * 0.5f, c.y + cs * tickR - rr * 0.5f, rr, rr);
-            }
-            g.setFont (TLMLookAndFeel::makeFont (8.5f, true, 0.08f));
-            g.drawText (spec.labels[i], juce::Rectangle<int> ((int) c.x - 32, (int) c.y + (int) std::lround ((i < 2 ? 34.0f : 30.0f) * yS), 64, 13), juce::Justification::centred, false);
+            const auto a = knobAxis ((int) i, w, h);
+            const float boxTop = a.y - 0.18f * s;
+            g.drawText (spec.labels[i],
+                        juce::Rectangle<int> ((int) std::lround (a.x - 40.0f * wS), (int) std::lround (boxTop - 16.0f * wS),
+                                              (int) std::lround (80.0f * wS), (int) std::lround (13.0f * wS)),
+                        juce::Justification::centred, false);
         }
 
-        // LED, between the two top knobs
-        const juce::Point<float> led (w * 0.5f, 46.0f * yS);
+        // bypass LED beside the footswitch (spec.band colour: blue,
+        // orange on the Overdrive), lit while the pedal is on
+        const juce::Point<float> led (0.208f * w, 0.758f * h);
+        const auto ledCol = spec.band;
         if (ledOn)
         {
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffff4030).withAlpha (0.55f), led.x, led.y,
-                                                     juce::Colour (0x00ff4030), led.x + 20.0f, led.y, true));
-            g.fillEllipse (led.x - 20.0f, led.y - 20.0f, 40.0f, 40.0f);
+            g.setGradientFill (juce::ColourGradient (ledCol.withAlpha (0.55f), led.x, led.y,
+                                                     ledCol.withAlpha (0.0f), led.x + 16.0f * wS, led.y, true));
+            g.fillEllipse (led.x - 16.0f * wS, led.y - 16.0f * wS, 32.0f * wS, 32.0f * wS);
         }
         g.setColour (juce::Colour (0xff2a2a2e));
-        g.fillEllipse (led.x - 7.0f, led.y - 7.0f, 14.0f, 14.0f);
-        g.setColour (ledOn ? juce::Colour (0xffff5a46) : juce::Colour (0xff4a1410));
-        g.fillEllipse (led.x - 5.0f, led.y - 5.0f, 10.0f, 10.0f);
+        g.fillEllipse (led.x - 6.0f * wS, led.y - 6.0f * wS, 12.0f * wS, 12.0f * wS);
+        g.setColour (ledOn ? ledCol : ledCol.darker (1.6f).withSaturation (0.3f));
+        g.fillEllipse (led.x - 4.2f * wS, led.y - 4.2f * wS, 8.4f * wS, 8.4f * wS);
         g.setColour (juce::Colours::white.withAlpha (ledOn ? 0.55f : 0.2f));
-        g.fillEllipse (led.x - 3.0f, led.y - 4.0f, 3.5f, 2.5f);
+        g.fillEllipse (led.x - 2.2f * wS, led.y - 3.2f * wS, 2.8f * wS, 2.0f * wS);
 
-        // v0.13: the name is plain printed text now (Sam) - no banner plate.
-        g.setColour (spec.text);
-        g.setFont (TLMLookAndFeel::makeFont (15.5f * wS, true, 0.10f));
-        g.drawText (spec.name.toUpperCase(), juce::Rectangle<int> (0, (int) std::lround (148.0f * yS), (int) w, 22), juce::Justification::centred, false);
-
-        // v0.13: compressor gain-reduction meter - a row of blue LEDs lit
-        // by the processor's measured GR (0..20 dB across 8 LEDs).
-        if (spec.showGr)
+        // compressor INPUT SIGNAL meter - the main LED row (12 dots),
+        // lit by the input level at the compressor (-45..-3 dB)
+        if (spec.showMeter)
         {
-            const int lit = juce::jlimit (0, 8, (int) std::lround (grDb / 20.0f * 8.0f));
-            const float rowY = 181.0f * yS, spacing = 13.0f * wS, x0 = w * 0.5f - spacing * 3.5f;
-            g.setColour (spec.text.withAlpha (0.75f));
-            g.setFont (TLMLookAndFeel::makeFont (6.5f, true, 0.18f));
-            g.drawText ("GAIN REDUCTION", juce::Rectangle<int> (0, (int) std::lround (168.0f * yS), (int) w, 9), juce::Justification::centred, false);
-            for (int i = 0; i < 8; ++i)
+            const int lit = juce::jlimit (0, 12, (int) std::lround ((signalDb + 45.0f) / 42.0f * 12.0f));
+            g.setColour (juce::Colour (0xff2b2320).withAlpha (0.8f));
+            g.setFont (TLMLookAndFeel::makeFont (10.5f * wS, true, 0.16f));
+            g.drawText ("INPUT SIGNAL", juce::Rectangle<int> (0, (int) std::lround (0.528f * h), (int) w, (int) std::lround (11.0f * wS)),
+                        juce::Justification::centred, false);
+            const float spacing = w * 0.62f / 11.0f, x0 = w * 0.5f - spacing * 5.5f, rowY = 0.578f * h;
+            for (int i = 0; i < 12; ++i)
             {
                 const float lx = x0 + (float) i * spacing;
                 g.setColour (juce::Colour (0xff10131c));
-                g.fillEllipse (lx - 4.0f, rowY - 4.0f, 8.0f, 8.0f);
-                g.setColour (i < lit ? juce::Colour (0xff5aa2ff) : juce::Colour (0xff223349));
-                g.fillEllipse (lx - 3.0f, rowY - 3.0f, 6.0f, 6.0f);
+                g.fillEllipse (lx - 3.6f * wS, rowY - 3.6f * wS, 7.2f * wS, 7.2f * wS);
+                const auto onCol = i >= 11 ? juce::Colour (0xffff5a46) : i >= 10 ? juce::Colour (0xffffb04a) : juce::Colour (0xff5aa2ff);
+                g.setColour (i < lit ? onCol : juce::Colour (0xff223349));
+                g.fillEllipse (lx - 2.7f * wS, rowY - 2.7f * wS, 5.4f * wS, 5.4f * wS);
             }
         }
-
-        // v0.13: small gold script TLM above the footswitch, on every pedal
-        // (same script + gold as the amp panel logo).
-        g.setColour (juce::Colour (0xffc9a227));
-        g.setFont (TLMLookAndFeel::makeScript (16.0f * wS));
-        g.drawText ("TLM", juce::Rectangle<int> (0, (int) std::lround ((spec.showGr ? 190.0f : 184.0f) * yS), (int) w, 18), juce::Justification::centred, false);
-
-        // maker's brand line at the very bottom
-        g.setColour (spec.text.withAlpha (0.85f));
-        g.setFont (TLMLookAndFeel::makeFont (7.5f, true, 0.22f));
-        g.drawText (spec.subtitle, juce::Rectangle<int> (0, (int) std::lround (247.0f * yS), (int) w, 11), juce::Justification::centred, false);
     }
 
 private:
@@ -428,7 +434,7 @@ private:
     }
 
     Spec spec;
-    float grDb = 0.0f;   // v0.13: compressor gain reduction for the LED row
+    float signalDb = -60.0f;   // v0.14: compressor input level for the LED meter row
     std::array<juce::Slider, 3> knobs;
     std::array<std::unique_ptr<SliderAttachment>, 3> attachments;
     FootSwitch footSwitch;

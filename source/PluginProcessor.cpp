@@ -714,8 +714,9 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     // 3) Compressor pedal (optical-style). v0.13: the gain reduction is
     // measured around the compressor (peak in vs peak out) and published
-    // for the pedal's LED meter row.
-    if (p.compOn->load() > 0.5f && compAmt > 0.001f)
+    // for the pedal's LED meter row. v0.14: the INPUT level at the
+    // compressor is published too - Sam wants the comp pedal's main LED
+    // row to show the input signal.
     {
         auto peakOf = [] (juce::dsp::AudioBlock<float>& b)
         {
@@ -726,6 +727,12 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             return peak;
         };
         const float inPeak = peakOf (monoBlock);
+        const float inDb = juce::Decibels::gainToDecibels (inPeak, -60.0f);
+        compInSmoothDb = juce::jmax (inDb, compInSmoothDb - 0.3f);
+        compInDb.store (compInSmoothDb);
+
+        if (p.compOn->load() > 0.5f && compAmt > 0.001f)
+        {
         compressor.process (mctx);
         compMakeup.process (mctx);
         const float outPeak = peakOf (monoBlock);
@@ -734,11 +741,12 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             gr = juce::jmax (0.0f, juce::Decibels::gainToDecibels (inPeak) - juce::Decibels::gainToDecibels (outPeak));
         compGrSmooth = juce::jmax (gr, compGrSmooth * 0.92f);
         compGrDb.store (compGrSmooth);
-    }
-    else
-    {
-        compGrSmooth *= 0.92f;
-        compGrDb.store (compGrSmooth);
+        }
+        else
+        {
+            compGrSmooth *= 0.92f;
+            compGrDb.store (compGrSmooth);
+        }
     }
 
     // 4) Amp head: NAM model if one is loaded, otherwise the built-in tube-style preamp

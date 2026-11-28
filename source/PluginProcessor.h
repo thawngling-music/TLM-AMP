@@ -214,6 +214,7 @@ public:
     // v0.13: compressor gain reduction in dB (smoothed estimate measured
     // around the compressor in processBlock) for the pedal's LED meter row.
     std::atomic<float> compGrDb { 0.0f };
+    std::atomic<float> compInDb { -60.0f };   // v0.14: comp input level (dB) for the pedal LED meter
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -279,7 +280,8 @@ private:
     Duplicator micAFilters[4], micBFilters[4];                   // per mic: peak, low shelf, high shelf, distance LP
     juce::dsp::Reverb roomFx;                                    // CAB view room send
     juce::AudioBuffer<float> micScratchA, micScratchB;           // mic blend work buffers
-    float compGrSmooth = 0.0f;                                   // gain-reduction meter smoothing (audio thread)
+    float compGrSmooth = 0.0f;
+    float compInSmoothDb = -60.0f;                                   // gain-reduction meter smoothing (audio thread)
     juce::dsp::Oversampling<float> ampOS   { 2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };   // 4x (amp only)
     juce::dsp::Oversampling<float> driveOS { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };
     ModChorus chorusFx;

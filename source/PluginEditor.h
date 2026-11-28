@@ -138,6 +138,7 @@ private:
     std::unique_ptr<SliderAttachment> eqHpAtt, eqLpAtt;
     juce::Label eqHpValue, eqLpValue;
     void refreshEqReadouts();
+    void layoutAmpControls();   // v0.14: amp knobs/power/lamp on the head in AMP view, and small on the stacked head in CAB view
 
     // Pultec unit: BOOST / ATTEN / BOOST / ATTEN knobs + BANDWIDTH, and
     // three stepped selectors (combo boxes on the choice parameters).

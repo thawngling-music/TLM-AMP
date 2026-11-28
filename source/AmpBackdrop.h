@@ -34,15 +34,15 @@ struct AmpLayout
     // EQ view: six fader slots across the panel (HIGH PASS / BASS / MID / TREBLE / PRESENCE / LOW PASS)
     static int eqSlotCentreX (int i) { return 290 + i * 140; }
     static constexpr int eqFaderY = 300, eqFaderH = 250;
-    juce::Rectangle<int> board   { 25, 290, 1230, 380 };   // pedalboard slab (pedals view only)
+    juce::Rectangle<int> board   { 55, 271, 1170, 565 };   // pedalboard slab (pedals view only)
     juce::Rectangle<int> about   { 365, 215, 550, 410 };   // About panel (settings view only)
     juce::Rectangle<int> bottomBar { 0, 840, 1280, 40 };   // v0.11: full-bleed bottom bar, flush to both side edges and the bottom edge (SETTINGS/TUNER buttons live here, all views)
 
     // on the pedals view, a channel above the enclosures (y 308..330) carries
     // the patch cables between pedals
-    static constexpr int numPedals = 6, pedalW = 185, pedalH = 300, pedalGap = 16, pedalY = 330;
-    static constexpr int pedalJackIn = 35;                 // x offset of a pedal's top input jack
-    static constexpr int pedalJackOut = pedalW - 35;       // x offset of a pedal's top output jack
+    static constexpr int numPedals = 6, pedalW = 158, pedalH = 500, pedalGap = 24, pedalY = 316;   // v0.14: photo pedals (178x563 aspect)
+    static constexpr int pedalJackIn = 30;                 // x offset of a pedal's top input jack
+    static constexpr int pedalJackOut = pedalW - 30;       // x offset of a pedal's top output jack
     static int pedalX (int i) { return (W - (numPedals * pedalW + (numPedals - 1) * pedalGap)) / 2 + i * (pedalW + pedalGap); }
 
     float colWidth() const { return ((float) plate.getWidth() - 32.0f - jackW) / (float) numCols; }
@@ -67,6 +67,17 @@ struct AmpLayout
     // in the left (A) and right (B) columns. The cab artwork is baked with
     // the cab body's top edge at 4.9% of the image height.
     static juce::Rectangle<int> cabStackAmp() { return { 335, 150, 610, 291 }; }
+    // v0.14: map an AMP-view design point onto the stacked head in the CAB
+    // view (the same source crop paintCabView draws: x 0.030..0.970,
+    // y 0.098..0.843 of the amp artwork). The editor uses this to keep the
+    // head's real knobs / power / lamp on the stacked head.
+    static juce::Point<int> cabStackPoint (juce::Point<int> design)
+    {
+        const double fx = design.x / 1280.0;
+        const double fy = (design.y - 68) / 770.0;
+        return { juce::roundToInt (335.0 + (fx - 0.030) / 0.940 * 610.0),
+                 juce::roundToInt (150.0 + (fy - 0.098) / 0.745 * 291.0) };
+    }
     static juce::Rectangle<int> cabStackCab() { return { 280, 420, 720, 419 }; }
     static constexpr float cabBodyTopFrac = 0.049f;
     static juce::Point<int> micKnobCentre (bool micB, int i)   // i: 0 position, 1 distance, 2 level
@@ -97,10 +108,10 @@ struct AmpLayout
     static juce::Point<int> panelKnobCentre (int i)
     {
         static const int xs[8] = { 550, 622, 693, 765, 836, 908, 979, 1051 };
-        return { xs[juce::jlimit (0, 7, i)], 315 };
+        return { xs[juce::jlimit (0, 7, i)], 261 };   // v0.14: raised onto the panel centre (measured frac 0.25), in line with the jack + TLM script
     }
-    static juce::Point<int> powerCentre() { return { 1120, 325 }; }
-    static juce::Point<int> lampCentre()  { return { 1150, 290 }; }
+    static juce::Point<int> powerCentre() { return { 1120, 261 }; }
+    static juce::Point<int> lampCentre()  { return { 1150, 226 }; }
 };
 
 // Colour scheme of each amp head (index = amp model). Since v0.6 each of the
@@ -155,17 +166,21 @@ public:
         // against these mangled names, so the scene came up blank.)
         // v0.13: new amp artworks (small grille plate, sticker touching it)
         // and the three matching dual-mic cab artworks. File names in the
-        // repo landed as IMG_4024.JPG .. IMG_4029.JPG (iOS renames chat
-        // uploads; Muse verified each file visually on 2026-11-28:
-        // 4024 Clean pink, 4025 Warm tweed, 4026 Crimson charcoal,
-        // 4027/4028/4029 the matching cabs by exact height); JUCE's symbol
+        // v0.14: the artworks are transparent PNGs now (the baked studio
+        // background is keyed out, so head and cab sit directly on the
+        // room - no BG boxes, one continuous stack). Repo file names are
+        // amp-clean.png / amp-warm.png / amp-crimson.png / cab-clean.png /
+        // cab-warm.png / cab-crimson.png; JUCE's symbol
         // rule ('-' dropped, '.' -> '_', case kept) gives the names below.
-        ampImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4024_JPG,   (size_t) BinaryData::IMG_4024_JPGSize);
-        ampImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4025_JPG,    (size_t) BinaryData::IMG_4025_JPGSize);
-        ampImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4026_JPG, (size_t) BinaryData::IMG_4026_JPGSize);
-        cabImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4027_JPG,   (size_t) BinaryData::IMG_4027_JPGSize);
-        cabImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4028_JPG,    (size_t) BinaryData::IMG_4028_JPGSize);
-        cabImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4029_JPG, (size_t) BinaryData::IMG_4029_JPGSize);
+        ampImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4033_PNG,   (size_t) BinaryData::IMG_4033_PNGSize);
+        ampImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4034_PNG,   (size_t) BinaryData::IMG_4034_PNGSize);
+        ampImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4035_PNG,   (size_t) BinaryData::IMG_4035_PNGSize);
+        cabImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4036_PNG,   (size_t) BinaryData::IMG_4036_PNGSize);
+        cabImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4037_PNG,   (size_t) BinaryData::IMG_4037_PNGSize);
+        cabImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4038_PNG,   (size_t) BinaryData::IMG_4038_PNGSize);
+        // (repo names: IMG_4033.PNG = Clean amp, IMG_4034 = Warm amp,
+        // IMG_4035 = Crimson amp, IMG_4036/4037/4038 = the matching cabs -
+        // iOS renamed the uploads again; sizes verified byte-for-byte.)
     }
 
     void setSkin (int voice)
@@ -319,10 +334,6 @@ public:
         g.setFont (F::makeFont (10.5f, true, 0.16f));
         g.drawText ("LEVEL", juce::Rectangle<int> (rc.x - 70, rc.y + 34, 140, 16), juce::Justification::centred, false);
 
-        g.setColour (ink.withAlpha (0.75f));
-        g.setFont (F::makeFont (11.0f, false));
-        g.drawText ("Cab follows the amp head - mics are EQ-modelled, settings are kept per mic",
-                    juce::Rectangle<int> (340, 196, 600, 18), juce::Justification::centred, false);
     }
 
     // Knob captions on the artwork's panel (the voice knob's caption is the
@@ -335,9 +346,9 @@ public:
         for (int i = 0; i < 7; ++i)
         {
             const auto c = AmpLayout::panelKnobCentre (i);
-            g.drawText (names[i], juce::Rectangle<int> (c.x - 51, 352, 102, 16), juce::Justification::centred, false);
+            g.drawText (names[i], juce::Rectangle<int> (c.x - 51, c.y + 37, 102, 16), juce::Justification::centred, false);
         }
-        g.drawText ("POWER", juce::Rectangle<int> (AmpLayout::powerCentre().x - 51, 352, 102, 16), juce::Justification::centred, false);
+        g.drawText ("POWER", juce::Rectangle<int> (AmpLayout::powerCentre().x - 51, AmpLayout::powerCentre().y + 37, 102, 16), juce::Justification::centred, false);
     }
 
 private:
@@ -692,7 +703,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.13.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.14.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
