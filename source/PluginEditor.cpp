@@ -52,28 +52,31 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // (body top, body bottom, lettering, band, band lettering)
     const std::vector<Spec> specs
     {
-        { "Noise Gate", "TLM  *  SILENCER", juce::Colour (0xffc3ccd6), juce::Colour (0xff6d7684), juce::Colour (0xff14161a),
-          juce::Colour (0xff2b3442), juce::Colour (0xfff2f0e6),
+        // v0.9: the confirmed TLM Signature pedal colours (deliberately unlike
+        // Cory Wong's): Compressor orange, Overdrive crimson, Chorus violet,
+        // Delay teal, Reverb champagne gold, Noise Gate slate grey.
+        { "Noise Gate", "TLM  *  SILENCER", juce::Colour (0xffb9c2cc), juce::Colour (0xff59636f), juce::Colour (0xff14161a),
+          juce::Colour (0xff39424e), juce::Colour (0xfff2f0e6),
           TLMParams::gateOn, { TLMParams::gateThresh, TLMParams::gateRelease, TLMParams::gateDepth }, { "THRESH", "RELEASE", "DEPTH" } },
 
-        { "Overdrive", "TLM  *  DRIVE", juce::Colour (0xff3fd68a), juce::Colour (0xff0e7a3e), juce::Colour (0xffeaf7ee),
-          juce::Colour (0xff075231), juce::Colour (0xffd9f2e2),
+        { "Overdrive", "TLM  *  DRIVE", juce::Colour (0xffe2483d), juce::Colour (0xff8f130d), juce::Colour (0xffffece2),
+          juce::Colour (0xff5d0a06), juce::Colour (0xffffe3d8),
           TLMParams::driveOn, { TLMParams::drive, TLMParams::driveTone, TLMParams::driveLevel }, { "DRIVE", "TONE", "LEVEL" } },
 
-        { "Compressor", "TLM  *  OPTICAL COMP", juce::Colour (0xfff4f6fa), juce::Colour (0xffc2cad6), juce::Colour (0xff1d2126),
-          juce::Colour (0xff1663d9), juce::Colour (0xffffffff),
+        { "Compressor", "TLM  *  OPTICAL COMP", juce::Colour (0xffffb03a), juce::Colour (0xffd96c06), juce::Colour (0xff33200a),
+          juce::Colour (0xff9a4d00), juce::Colour (0xfffff3da),
           TLMParams::compOn, { TLMParams::comp, TLMParams::compAttack, TLMParams::compLevel }, { "COMP", "ATTACK", "LEVEL" } },
 
-        { "Chorus", "TLM  *  ANALOG CHORUS", juce::Colour (0xff2fd4cf), juce::Colour (0xff0a7d84), juce::Colour (0xffe8fbfb),
-          juce::Colour (0xff065a5e), juce::Colour (0xffcfeeef),
+        { "Chorus", "TLM  *  ANALOG CHORUS", juce::Colour (0xffb07fe8), juce::Colour (0xff6d28b8), juce::Colour (0xfff6ecff),
+          juce::Colour (0xff43136e), juce::Colour (0xfff0e2ff),
           TLMParams::chorusOn, { TLMParams::chorus, TLMParams::chorusRate, TLMParams::chorusDepth }, { "MIX", "RATE", "DEPTH" } },
 
-        { "Delay", "TLM  *  ANALOG DELAY", juce::Colour (0xffffdf9e), juce::Colour (0xffe0aa4e), juce::Colour (0xff33270f),
-          juce::Colour (0xffa8641c), juce::Colour (0xfffff3da),
+        { "Delay", "TLM  *  ANALOG DELAY", juce::Colour (0xff3fd4c5), juce::Colour (0xff0a7d74), juce::Colour (0xff0c2a26),
+          juce::Colour (0xff065a52), juce::Colour (0xffd8fffa),
           TLMParams::delayOn, { TLMParams::dtime, TLMParams::dmix, TLMParams::dfb }, { "TIME", "MIX", "REPEATS" } },
 
-        { "Reverb", "TLM  *  SPRING ROOM", juce::Colour (0xffff6a4d), juce::Colour (0xffc01607), juce::Colour (0xffffece2),
-          juce::Colour (0xff7d0f04), juce::Colour (0xffffe0d2),
+        { "Reverb", "TLM  *  SPRING ROOM", juce::Colour (0xfff7e3ae), juce::Colour (0xffcfa14e), juce::Colour (0xff33270f),
+          juce::Colour (0xff8a6420), juce::Colour (0xfffff6da),
           TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" } }
     };
 
@@ -85,13 +88,26 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
 
     pedalOrder = processor.getPedalOrder();   // v0.8: restore the saved visual pedal order
 
-    // ---- v0.8 view switcher: AMP | PEDALS pills under the top bar, SETTINGS in the bottom bar ----
+    // ---- view switcher: AMP | PEDALS | EQ pills under the title, SETTINGS in the bottom bar ----
     ampViewButton.setClickingTogglesState (true);
     pedalsViewButton.setClickingTogglesState (true);
+    eqViewButton.setClickingTogglesState (true);
     ampViewButton.onClick    = [this] { view = View::amp;    applyView(); };
     pedalsViewButton.onClick = [this] { view = View::pedals; applyView(); };
+    eqViewButton.onClick     = [this] { view = View::eq;     applyView(); };
     addAndMakeVisible (ampViewButton);
     addAndMakeVisible (pedalsViewButton);
+    addAndMakeVisible (eqViewButton);
+
+    // the selected pill reads gold (TLMLookAndFeel uses textColourOnId for toggled flat buttons)
+    for (auto* b : { &ampViewButton, &pedalsViewButton, &eqViewButton })
+        b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
+
+    // ---- v0.9 EQ view: big faders on the SAME tone parameters ----------------
+    setupEqFader (eqBass,     TLMParams::bass,     eqBassAtt);
+    setupEqFader (eqMid,      TLMParams::mid,      eqMidAtt);
+    setupEqFader (eqTreble,   TLMParams::treble,   eqTrebleAtt);
+    setupEqFader (eqPresence, TLMParams::presence, eqPresenceAtt);
 
     settingsButton.setButtonText (juce::String (juce::CharPointer_UTF8 ("\xe2\x9a\x99")) + " SETTINGS");
     settingsButton.setClickingTogglesState (true);
@@ -109,7 +125,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     {
         const auto barText = juce::Colour (0xfff5eeda);
         for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton,
-                         &ampViewButton, &pedalsViewButton, &settingsButton })
+                         &ampViewButton, &pedalsViewButton, &eqViewButton, &settingsButton })
         {
             b->getProperties().set ("flatBar", 1);   // TLMLookAndFeel draws these flat (see isFlatBarButton)
             b->setColour (juce::TextButton::textColourOffId, barText);
@@ -127,6 +143,11 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
             l->setColour (juce::Label::textColourId, barText);
         }
     }
+
+    // (re-assert after the flat-bar styling above, which sets both text
+    // colours on every bar button including the pills)
+    for (auto* b : { &ampViewButton, &pedalsViewButton, &eqViewButton })
+        b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
 
     presetBox.setTextWhenNothingSelected ("- INIT -");
     presetBox.onChange = [this]
@@ -199,8 +220,9 @@ void TLMAmpAudioProcessorEditor::applyView()
 {
     const bool amp    = (view == View::amp);
     const bool pedals = (view == View::pedals);
+    const bool eq     = (view == View::eq);
 
-    backdrop.setViewMode (amp ? 0 : pedals ? 1 : 2);
+    backdrop.setViewMode (amp ? 0 : pedals ? 1 : view == View::settings ? 2 : 3);
 
     for (auto* k : { &inputKnob, &gainKnob, &bassKnob, &midKnob, &trebleKnob, &presenceKnob, &outputKnob, &voiceKnob })
         k->setVisible (amp);
@@ -216,8 +238,12 @@ void TLMAmpAudioProcessorEditor::applyView()
     if (pedals)
         layoutPedals();
 
+    for (auto* f : { &eqBass, &eqMid, &eqTreble, &eqPresence })
+        f->setVisible (eq);
+
     ampViewButton.setToggleState (amp, juce::dontSendNotification);
     pedalsViewButton.setToggleState (pedals, juce::dontSendNotification);
+    eqViewButton.setToggleState (eq, juce::dontSendNotification);
     settingsButton.setToggleState (view == View::settings, juce::dontSendNotification);
 }
 
@@ -300,6 +326,18 @@ void TLMAmpAudioProcessorEditor::setupAmpKnob (juce::Slider& s, const char* para
     att = std::make_unique<SliderAttachment> (processor.apvts, paramId, s);
 }
 
+void TLMAmpAudioProcessorEditor::setupEqFader (juce::Slider& s, const char* paramId, std::unique_ptr<SliderAttachment>& att)
+{
+    s.setSliderStyle (juce::Slider::LinearVertical);
+    s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    s.setColour (juce::Slider::backgroundColourId, juce::Colours::transparentBlack);
+    s.setColour (juce::Slider::trackColourId, juce::Colours::transparentBlack);
+    s.setColour (juce::Slider::thumbColourId, juce::Colour (0xffd9bc7c));
+    s.setPopupDisplayEnabled (true, true, this);
+    addChildComponent (s);   // applyView() reveals it on the EQ view
+    att = std::make_unique<SliderAttachment> (processor.apvts, paramId, s);
+}
+
 void TLMAmpAudioProcessorEditor::resized()
 {
     backdrop.setBounds (getLocalBounds());
@@ -342,15 +380,24 @@ void TLMAmpAudioProcessorEditor::resized()
     irLabel.setBounds (938, y, 130, h);
     irClearButton.setBounds (1074, y, 24, h);
 
-    tunerButton.setBounds (1110, y, 52, h);
     modeButton.setBounds (1168, y, 72, h);
 
-    // view pills, centred under the top bar (clear of the head handle's peak)
-    ampViewButton.setBounds (540, 80, 92, 30);
-    pedalsViewButton.setBounds (640, 80, 100, 30);
+    // view pills, centred under the TLM Signature title (v0.9: three pills)
+    ampViewButton.setBounds (510, 126, 84, 28);
+    pedalsViewButton.setBounds (602, 126, 96, 28);
+    eqViewButton.setBounds (706, 126, 64, 28);
 
-    // SETTINGS button in the bottom bar, bottom-right corner
-    settingsButton.setBounds (1140, layout.bottomBar.getY() + 4, 100, 26);
+    // v0.9: TUNER and SETTINGS live in the bottom bar, at its left; the
+    // "DEVELOPED BY Thawng Ling" credit is drawn at its right by the backdrop.
+    tunerButton.setBounds (44, layout.bottomBar.getY() + 4, 64, 26);
+    settingsButton.setBounds (116, layout.bottomBar.getY() + 4, 108, 26);
+
+    // EQ faders on the backdrop's EQ panel slots
+    {
+        auto* faders[4] = { &eqBass, &eqMid, &eqTreble, &eqPresence };
+        for (int i = 0; i < 4; ++i)
+            faders[i]->setBounds (AmpLayout::eqSlotCentreX (i) - 45, AmpLayout::eqFaderY, 90, AmpLayout::eqFaderH);
+    }
 }
 
 //==============================================================================

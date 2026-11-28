@@ -2,23 +2,20 @@
 #include "TLMLookAndFeel.h"
 #include "BinaryData.h"   // v0.8: embedded artwork (TLMImages CMake target)
 
-// Fixed window geometry (the editor is 1040 x 740)
-// Since v0.7 the amp is drawn as a head unit SITTING in a studio scene - centred
-// with dark backdrop around it, an arched carry handle on top, the control panel
-// as a strip across the upper part of the box and the grille cloth below it -
-// instead of a faceplate filling the whole window edge to edge.
-// Since v0.8 the interface is split into two views over a real studio-room
-// photograph (BinaryData) in a larger 1280x880 window: an AMP view (head unit
-// + mascot sticker on the room's floor line), a PEDALS view (the six pedals
-// on a board slab) and a SETTINGS view (About panel). Per Sam's composition
-// note the head is MODERATE, not huge: 840 px wide (66% of the window) and
-// 302 tall, with open photo around it on every side; the sticker (~280 tall,
-// slightly shorter than the head) stands in that open space to its right.
-// Layout (hand-verified): the head plate's column pitch is
-// (804 - 32 - 84) / 9 = 76.4 px, clear of the 62 px knob bounds and the tick
-// ring (35 px radius); the pedal row is 6 x 185 + 5 x 16 gaps = 1190 px,
-// centred with 45 px margins inside the board slab; the sticker's feet and
-// the head box share the same floor line (y = 452).
+// Fixed window geometry (1280 x 880 since v0.8)
+// v0.9 "TLM Signature" redesign (UI ONLY - no audio code changed): the dark
+// studio photograph is gone. The scene is a code-drawn pastel blue-grey room
+// in the Neural Archetype design language Sam confirmed: a black top bar
+// with the utility controls, a gold script "TLM Signature" title under it
+// with the AMP | PEDALS | EQ view pills beneath, and a thin black bottom
+// bar (TUNER + SETTINGS left, "DEVELOPED BY Thawng Ling" right). The amp
+// head is centred (840 wide) in a pastel skin; on its grille sits a gold
+// engraved plate carrying the "TLM Signature" script and Sam's mascot
+// sticker (Mateus Asato plate style). A fourth view, EQ, shows the amp's
+// existing tone controls as large faders (same parameters - no new DSP).
+// Layout: head plate column pitch (804 - 32 - 84) / 9 = 76.4 px, clear of
+// the 62 px knob bounds; the pedal row is 6 x 185 + 5 x 16 gaps = 1190 px,
+// centred with 45 px margins inside the board slab.
 struct AmpLayout
 {
     static constexpr int W = 1280, H = 880;
@@ -26,12 +23,17 @@ struct AmpLayout
     static constexpr float knobR = 27.0f, knobY = 68.0f, labelY = 136.0f, jackW = 84.0f;
 
     juce::Rectangle<int> bar     { 28, 14, 1224, 54 };
-    juce::Rectangle<int> handle  { 460, 118, 180, 36 };    // arched strap above the head box (drawn from the head's centre)
-    juce::Rectangle<int> head    { 130, 150, 840, 302 };
-    juce::Rectangle<int> plate   { 148, 168, 804, 162 };
-    juce::Rectangle<int> grille  { 148, 340, 804, 102 };
-    juce::Rectangle<int> sticker { 996, 172, 162, 280 };   // v0.8: mascot, feet on the head's floor line (y = 452)
-    juce::Rectangle<int> strip   { 110, 472, 880, 38 };    // amp-head chooser, directly under the head
+    juce::Rectangle<int> handle  { 460, 170, 180, 36 };    // arched strap above the head box (drawn from the head's centre)
+    juce::Rectangle<int> head    { 220, 196, 840, 302 };   // v0.9: centred in the window
+    juce::Rectangle<int> plate   { 238, 214, 804, 162 };
+    juce::Rectangle<int> grille  { 238, 386, 804, 102 };
+    juce::Rectangle<int> goldPlate { 756, 396, 272, 82 };  // v0.9: engraved TLM Signature plate on the grille (lower-right)
+    juce::Rectangle<int> strip   { 200, 520, 880, 38 };    // amp-head chooser, directly under the head
+    juce::Rectangle<int> eqPanel { 240, 216, 800, 440 };   // v0.9: EQ view panel (faders placed by the editor)
+
+    // EQ view: four fader slots across the panel (BASS / MID / TREBLE / PRESENCE)
+    static int eqSlotCentreX (int i) { return 340 + i * 200; }
+    static constexpr int eqFaderY = 300, eqFaderH = 250;
     juce::Rectangle<int> board   { 25, 290, 1230, 380 };   // pedalboard slab (pedals view only)
     juce::Rectangle<int> about   { 365, 215, 550, 410 };   // About panel (settings view only)
     juce::Rectangle<int> bottomBar { 28, 838, 1224, 34 };  // v0.8: slim bottom strip (SETTINGS button lives here, all views)
@@ -56,8 +58,8 @@ struct AmpLayout
     }
 
     // amp-head chooser buttons (3 wide ones since v0.6) and the LOCK button, inside the strip
-    static juce::Rectangle<int> headButton (int i) { return { 214 + i * 210, 478, 198, 26 }; }
-    static juce::Rectangle<int> lockButton() { return { 848, 478, 124, 26 }; }
+    static juce::Rectangle<int> headButton (int i) { return { 214 + i * 210, 526, 198, 26 }; }
+    static juce::Rectangle<int> lockButton() { return { 848, 526, 124, 26 }; }
 };
 
 // Colour scheme of each amp head (index = amp model). Since v0.6 each of the
@@ -72,18 +74,17 @@ struct AmpSkin
         using C = juce::Colour;
         switch (v)
         {
-            case 0:  // Clean Glass: blonde tolex, light wheat grille cloth, cream/silver panel, dark ink
-                     // (v0.8: lifted a touch - cleaner cream panel, less muddy tolex)
-                return { C (0xffdbc79c), C (0xff6b4a2a), C (0xfffcf6e8), C (0xffe6d0a8), C (0xff2a2018),
-                         C (0xffc9ab7c), C (0xfff0d8a8), C (0xff96754a), C (0xff4a2f18), C (0xff7a5a30) };
-            case 2:  // Crimson Gain: black tolex, dark brushed panel, red piping/accent
-                return { C (0xff0e0e10), C (0xffc0392b), C (0xff585860), C (0xff1c1c20), C (0xffeee6d2),
-                         C (0xff181212), C (0xff84302a), C (0xff070505), C (0xffffe6d0), C (0xffd94f3d) };
+            case 0:  // Clean Glass: v0.9 pastel pink tolex (the confirmed TLM Signature
+                     // render), cream panel, wheat-pink grille cloth, dark brown ink
+                return { C (0xffe7b3c2), C (0xfff3e3c8), C (0xfffdf8ee), C (0xfff5dfc2), C (0xff33231a),
+                         C (0xffdcae86), C (0xfff6ddae), C (0xffa87f52), C (0xff5a3a20), C (0xffa87c3e) };
+            case 2:  // Crimson Gain: charcoal tolex, dark brushed panel, pastel-red piping
+                return { C (0xff232326), C (0xffe0584c), C (0xff5c5c64), C (0xff1e1e22), C (0xffeee6d2),
+                         C (0xff1c1515), C (0xffa03a30), C (0xff090606), C (0xffffe6d0), C (0xffe0584c) };
             case 1:
-            default: // Warm Blend: warm tweed-brown tolex, brown-gold panel, tan grille cloth
-                     // (v0.8: lifted a touch so the tweed reads warm, not muddy)
-                return { C (0xff9e6836), C (0xffe8d8a8), C (0xffd9ab60), C (0xff99682c), C (0xff2e1c08),
-                         C (0xff7c522a), C (0xffbe8f52), C (0xff422a12), C (0xfff2ddab), C (0xffd9a95e) };
+            default: // Warm Blend: pastel tan/brown tolex, warm cream-gold panel, tan grille
+                return { C (0xffd9b98a), C (0xfff0deb4), C (0xfffbeecb), C (0xffe3b96e), C (0xff2e1c08),
+                         C (0xffc49a5e), C (0xffe8c88a), C (0xff8a5c28), C (0xfff2ddab), C (0xffd9a95e) };
         }
     }
 };
@@ -97,9 +98,9 @@ public:
         setInterceptsMouseClicks (false, false);
         setBufferedToImage (true);
 
-        // v0.8: load the embedded artwork once. Either may come back invalid
-        // (corrupt/missing data) - the painters fall back gracefully.
-        bgImage      = juce::ImageFileFormat::loadFrom (BinaryData::studio_bg_jpg,  (size_t) BinaryData::studio_bg_jpgSize);
+        // v0.9: the only embedded artwork left is Sam's mascot sticker (drawn
+        // on the amp's gold plate). It may come back invalid (missing data) -
+        // the plate painter then just draws the script on its own.
         stickerImage = juce::ImageFileFormat::loadFrom (BinaryData::sam_sticker_png, (size_t) BinaryData::sam_sticker_pngSize);
     }
 
@@ -131,6 +132,7 @@ public:
         paintWindow (g);
         paintBarShade (g);
         paintBarText (g);
+        paintTitle (g);
         paintBottomShade (g);
 
         if (viewMode == 1)
@@ -141,10 +143,14 @@ public:
         {
             paintAbout (g);
         }
+        else if (viewMode == 3)
+        {
+            paintEq (g);
+        }
         else
         {
             paintScene (g);
-            paintWood (g, L.strip);
+            paintStrip (g);
             paintStripText (g);
             paintHead (g);
         }
@@ -194,69 +200,77 @@ private:
 
     void paintWindow (juce::Graphics& g)
     {
-        // v0.8: the studio-room photograph fills the whole window (cover-fit:
-        // scale to cover, centre-crop). The shipped photo is exactly 1.5x the
-        // window, so in practice nothing is cropped.
-        if (bgImage.isValid())
-        {
-            const float scale = juce::jmax ((float) getWidth()  / (float) bgImage.getWidth(),
-                                            (float) getHeight() / (float) bgImage.getHeight());
-            const float dw = (float) bgImage.getWidth()  * scale;
-            const float dh = (float) bgImage.getHeight() * scale;
-            g.drawImage (bgImage, juce::Rectangle<float> (((float) getWidth() - dw) * 0.5f, ((float) getHeight() - dh) * 0.5f, dw, dh),
-                         juce::RectanglePlacement::stretchToFit);
-            return;
-        }
-
-        // Fallback (image failed to load): the v0.7 procedural wall - dark studio
-        // charcoal, lighter behind the amp, vignetted corners.
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a231b), 0.0f, 0.0f, juce::Colour (0xff0d0b09), 0.0f, (float) getHeight(), false));
+        // v0.9: code-drawn pastel room in the confirmed design language - a
+        // soft periwinkle blue-grey wall melting into a pale warm floor, with
+        // a gentle pool of light behind the centre where the amp stands.
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffaebadd), 0.0f, 0.0f,
+                                                 juce::Colour (0xffdfe3f2), 0.0f, (float) getHeight() * 0.62f, false));
         g.fillAll();
-        g.setGradientFill (juce::ColourGradient (juce::Colours::transparentBlack, (float) getWidth() * 0.5f, (float) getHeight() * 0.42f,
-                                                 juce::Colours::black.withAlpha (0.42f), 0.0f, 0.0f, true));
-        g.fillAll();
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff2e9d8), 0.0f, (float) getHeight() * 0.62f,
+                                                 juce::Colour (0xffe3d3b8), 0.0f, (float) getHeight(), false));
+        g.fillRect (0.0f, (float) getHeight() * 0.62f, (float) getWidth(), (float) getHeight() * 0.38f);
 
-        const float cx = (float) L.head.getCentreX();
-        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.10f), cx, 225.0f,
-                                                 juce::Colours::transparentWhite, cx + 430.0f, 225.0f, true));
-        g.fillEllipse (cx - 430.0f, -60.0f, 860.0f, 570.0f);
+        const float cx = (float) getWidth() * 0.5f;
+        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.20f), cx, 330.0f,
+                                                 juce::Colours::transparentWhite, cx + 520.0f, 330.0f, true));
+        g.fillEllipse (cx - 520.0f, -40.0f, 1040.0f, 740.0f);
     }
 
-    // Grounding for the scene: a soft contact shadow pooling under the head box
-    // (and a smaller one under the mascot's feet), so both read as standing on
-    // the photograph's floor rather than floating over it. Then the mascot
-    // itself - drawn here, in the backdrop, so it can never intercept a click.
+    // v0.9: the gold script brand title, centred under the black top bar -
+    // the view pills (editor children) sit directly beneath it.
+    void paintTitle (juce::Graphics& g)
+    {
+        if (viewMode == 2)
+            return;   // the About panel carries its own title
+
+        const auto area = juce::Rectangle<int> (340, 74, 600, 46);
+        g.setFont (F::makeScript (42.0f));
+        g.setColour (juce::Colours::black.withAlpha (0.18f));
+        g.drawText ("TLM Signature", area.translated (1, 2), juce::Justification::centred, false);
+        g.setColour (juce::Colour (0xffa87c1e));
+        g.drawText ("TLM Signature", area, juce::Justification::centred, false);
+
+        g.setColour (juce::Colour (0xffa87c1e).withAlpha (0.55f));
+        g.fillRect (352.0f, 96.0f, 92.0f, 1.0f);
+        g.fillRect (836.0f, 96.0f, 92.0f, 1.0f);
+    }
+
+    // Grounding for the scene: a soft contact shadow pooling under the head
+    // box, so it reads as standing on the room's floor. (The mascot moved
+    // onto the gold plate on the grille in v0.9 - see paintGoldPlate.)
     void paintScene (juce::Graphics& g)
     {
         const float cx = (float) L.head.getCentreX();
         const float top = (float) L.head.getBottom() - 2.0f;
 
-        g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.50f), cx, top + 4.0f,
-                                                 juce::Colours::transparentBlack, cx + 350.0f, top + 4.0f, true));
-        g.fillEllipse (cx - 350.0f, top - 6.0f, 700.0f, 26.0f);
-
-        if (stickerImage.isValid())
-        {
-            const auto st = L.sticker;
-
-            g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.40f), (float) st.getCentreX(), (float) st.getBottom(),
-                                                     juce::Colours::transparentBlack, (float) st.getCentreX() + 70.0f, (float) st.getBottom(), true));
-            g.fillEllipse ((float) st.getX() + 6.0f, (float) st.getBottom() - 7.0f, (float) st.getWidth() - 12.0f, 15.0f);
-
-            g.drawImageWithin (stickerImage, st.getX(), st.getY(), st.getWidth(), st.getHeight(),
-                               juce::RectanglePlacement::centred, false);
-        }
+        g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.38f), cx, top + 4.0f,
+                                                 juce::Colours::transparentBlack, cx + 360.0f, top + 4.0f, true));
+        g.fillEllipse (cx - 360.0f, top - 6.0f, 720.0f, 26.0f);
     }
 
-    // v0.8: the top bar floats over the background photo - just a translucent
-    // dark shade behind its controls for readability, no opaque wood strip.
+    // v0.9: the top bar is a solid black band (per the confirmed design) with
+    // a fine gold edge; the utility controls are editor children on top.
     void paintBarShade (juce::Graphics& g)
     {
         const auto r = L.bar.toFloat();
-        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff26262c), 0.0f, r.getY(),
+                                                 juce::Colour (0xff0c0c0f), 0.0f, r.getBottom(), false));
         g.fillRoundedRectangle (r, 10.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.16f));
+        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.65f));
         g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
+    }
+
+    // v0.9: the amp-head chooser strip under the head, in the same black/gold
+    // language as the bars (replaces the walnut strip).
+    void paintStrip (juce::Graphics& g)
+    {
+        const auto r = L.strip.toFloat();
+        juce::DropShadow (juce::Colours::black.withAlpha (0.35f), 10, { 0, 4 }).drawForRectangle (g, L.strip);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff26262c), 0.0f, r.getY(),
+                                                 juce::Colour (0xff0c0c0f), 0.0f, r.getBottom(), false));
+        g.fillRoundedRectangle (r, 8.0f);
+        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.55f));
+        g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
     }
 
     //--------------------------------------------------------------------------
@@ -297,43 +311,100 @@ private:
 
     void paintBarText (juce::Graphics& g)
     {
-        // v0.8: plain simple font, one flat cream colour, drawn straight onto the
-        // translucent bar shade - no embossing, no offset shadow lettering.
-        g.setColour (juce::Colour (0xfff5eeda).withAlpha (0.92f));
+        // v0.9: plain simple font in soft gold on the black bar.
+        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.95f));
         g.setFont (F::makeFont (9.5f, true, 0.18f));
         g.drawText ("PRESET", juce::Rectangle<int> (52, L.bar.getY() + 12, 60, 30), juce::Justification::centredLeft, false);
 
         // faint separators between the bar's control groups
-        g.setColour (juce::Colours::white.withAlpha (0.20f));
+        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.30f));
         g.fillRect (584, L.bar.getY() + 10, 1, 34);
         g.fillRect (860, L.bar.getY() + 10, 1, 34);
     }
 
     void paintStripText (juce::Graphics& g)
     {
-        // v0.8: same flat treatment as the top bar - plain font, single colour
-        g.setColour (juce::Colour (0xfff5eeda).withAlpha (0.92f));
+        // v0.9: plain font, soft gold on the black strip
+        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.95f));
         g.setFont (F::makeFont (9.5f, true, 0.18f));
         // clear of the strip's left rivet and of the first head button (x=214)
         g.drawText ("AMP HEAD", juce::Rectangle<int> (L.strip.getX() + 19, L.strip.getY() + 4, 74, 30), juce::Justification::centredLeft, false);
         divider (g, AmpLayout::lockButton().getX() - 12, L.strip.getY() + 4, 30);
     }
 
-    // v0.8: the slim bottom bar floats over the photo on every view, like the
-    // top bar - just a translucent shade; the SETTINGS button is an editor
-    // child drawn on top of it (bottom-right corner).
+    // v0.9: thin black bottom bar on every view - TUNER and SETTINGS buttons
+    // (editor children) sit at its left; the credit is drawn at its right.
     void paintBottomShade (juce::Graphics& g)
     {
         const auto r = L.bottomBar.toFloat();
-        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff26262c), 0.0f, r.getY(),
+                                                 juce::Colour (0xff0c0c0f), 0.0f, r.getBottom(), false));
         g.fillRoundedRectangle (r, 10.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.16f));
+        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.65f));
         g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
+
+        g.setColour (juce::Colour (0xffd9bc7c));
+        g.setFont (F::makeFont (11.0f, true, 0.28f));
+        g.drawText ("DEVELOPED BY Thawng Ling",
+                    juce::Rectangle<int> ((int) r.getRight() - 316, (int) r.getY(), 300, (int) r.getHeight()),
+                    juce::Justification::centredRight, false);
     }
 
-    // v0.8 SETTINGS view: a simple About panel centred on the photo - flat
-    // plain text on a translucent dark panel, no embossing. The version text
-    // here is a literal that must stay in sync with the CMake project VERSION.
+    // v0.9 EQ view: a black panel with gold trim; the editor places four
+    // large vertical faders (the amp's existing BASS / MID / TREBLE /
+    // PRESENCE parameters) on the slots - this painter draws the panel, the
+    // fader tracks and the captions. No new parameters, no new DSP.
+    void paintEq (juce::Graphics& g)
+    {
+        const auto p = L.eqPanel;
+
+        juce::DropShadow (juce::Colours::black.withAlpha (0.45f), 18, { 0, 8 }).drawForRectangle (g, p);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff232328), 0.0f, (float) p.getY(),
+                                                 juce::Colour (0xff101013), 0.0f, (float) p.getBottom(), false));
+        g.fillRoundedRectangle (p.toFloat(), 14.0f);
+        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.65f));
+        g.drawRoundedRectangle (p.toFloat().reduced (0.5f), 14.0f, 1.0f);
+
+        g.setColour (juce::Colour (0xffd9bc7c));
+        g.setFont (F::makeFont (15.0f, true, 0.30f));
+        g.drawText ("EQ", juce::Rectangle<int> (p.getX(), p.getY() + 18, p.getWidth(), 22), juce::Justification::centred, false);
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        g.setFont (F::makeFont (10.5f, false));
+        g.drawText ("The amp's tone stack, up close - same controls as the AMP view",
+                    juce::Rectangle<int> (p.getX(), p.getY() + 44, p.getWidth(), 16), juce::Justification::centred, false);
+
+        static const char* names[4] = { "BASS", "MID", "TREBLE", "PRESENCE" };
+        static const char* subs[4]  = { "LOW", "MIDRANGE", "HIGH", "AIR" };
+        for (int i = 0; i < 4; ++i)
+        {
+            const float cx = (float) AmpLayout::eqSlotCentreX (i);
+            const float y0 = (float) AmpLayout::eqFaderY, y1 = y0 + (float) AmpLayout::eqFaderH;
+
+            // fader track groove + centre detent + scale ticks
+            g.setColour (juce::Colours::black.withAlpha (0.85f));
+            g.fillRoundedRectangle (cx - 3.0f, y0, 6.0f, y1 - y0, 3.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.14f));
+            g.fillRoundedRectangle (cx - 3.0f, y0, 2.0f, y1 - y0, 1.0f);
+            for (int t = 0; t <= 10; ++t)
+            {
+                const float y = y0 + (y1 - y0) * (float) t / 10.0f;
+                g.setColour (juce::Colours::white.withAlpha (t == 5 ? 0.65f : 0.30f));
+                g.fillRect (cx - 16.0f, y - 0.5f, (t == 5 ? 10.0f : 7.0f), 1.0f);
+                g.fillRect (cx + (t == 5 ? 6.0f : 9.0f), y - 0.5f, (t == 5 ? 10.0f : 7.0f), 1.0f);
+            }
+
+            g.setColour (juce::Colour (0xfff5eeda));
+            g.setFont (F::makeFont (13.0f, true, 0.18f));
+            g.drawText (names[i], juce::Rectangle<int> ((int) cx - 70, (int) y1 + 16, 140, 18), juce::Justification::centred, false);
+            g.setColour (juce::Colours::white.withAlpha (0.45f));
+            g.setFont (F::makeFont (9.0f, true, 0.22f));
+            g.drawText (subs[i], juce::Rectangle<int> ((int) cx - 70, (int) y1 + 36, 140, 14), juce::Justification::centred, false);
+        }
+    }
+
+    // SETTINGS view: a simple About panel - flat plain text on a dark panel.
+    // The version text here is a literal that must stay in sync with the
+    // CMake project VERSION.
     void paintAbout (juce::Graphics& g)
     {
         const auto p = L.about;
@@ -347,20 +418,20 @@ private:
         const auto cream = juce::Colour (0xfff5eeda);
         const int cx = p.getCentreX();
 
-        g.setColour (cream);
-        g.setFont (F::makeFont (32.0f, true, 0.22f));
-        g.drawText ("TLM AMP", juce::Rectangle<int> (p.getX(), p.getY() + 34, p.getWidth(), 44), juce::Justification::centred, false);
+        g.setColour (juce::Colour (0xffd9bc7c));
+        g.setFont (F::makeScript (40.0f));
+        g.drawText ("TLM Signature", juce::Rectangle<int> (p.getX(), p.getY() + 26, p.getWidth(), 52), juce::Justification::centred, false);
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("Version 0.8.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.9.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
 
         g.setColour (cream.withAlpha (0.92f));
         g.setFont (F::makeFont (14.0f, false));
-        g.drawText ("Created by Thawng Ling Music", juce::Rectangle<int> (p.getX(), p.getY() + 158, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("Developed by Thawng Ling", juce::Rectangle<int> (p.getX(), p.getY() + 158, p.getWidth(), 22), juce::Justification::centred, false);
         g.drawText (juce::String (juce::CharPointer_UTF8 ("\xc2\xa9")) + " 2026 Thawng Ling Music",
                     juce::Rectangle<int> (p.getX(), p.getY() + 188, p.getWidth(), 22), juce::Justification::centred, false);
 
@@ -651,23 +722,73 @@ private:
         g.setColour (juce::Colours::black.withAlpha (0.7f));
         g.drawRoundedRectangle (f.reduced (1.0f), 3.0f, 1.2f);
 
-        // logo: embossed lettering
-        const auto logoArea = juce::Rectangle<int> (gr.getX() + 140, gr.getY() + 6, gr.getWidth() - 280, 66);
-        g.setFont (F::makeScript (60.0f));
-        g.setColour (juce::Colours::black.withAlpha (0.75f));
-        g.drawText ("Archetype Thawng", logoArea.translated (3, 4), juce::Justification::centred, false);
-        g.setColour (skin.logo);
-        g.drawText ("Archetype Thawng", logoArea, juce::Justification::centred, false);
-        g.setColour (juce::Colours::white.withAlpha (0.35f));
-        g.drawText ("Archetype Thawng", logoArea.translated (-1, -1), juce::Justification::centred, false);
+        // v0.9: no more lettering across the cloth - the branding lives on
+        // the gold plate at the grille's lower-right (Asato style).
+        paintGoldPlate (g);
+    }
 
-        const float cx = (float) gr.getCentreX();
-        const float ly = (float) gr.getY() + 78.0f;
-        g.setColour (skin.logoSub.withAlpha (0.9f));
-        g.fillRect (cx - 200.0f, ly + 6.0f, 80.0f, 1.0f);
-        g.fillRect (cx + 120.0f, ly + 6.0f, 80.0f, 1.0f);
-        g.setFont (F::makeFont (9.5f, true, 0.45f));
-        g.drawText ("HAND-BUILT TONE  *  R&B / NEO-SOUL", juce::Rectangle<float> (cx - 130.0f, ly, 260.0f, 13.0f), juce::Justification::centred, false);
+    // The TLM Signature plate: a gold-tinted brushed plate screwed onto the
+    // grille, the brand script engraved on it, and Sam's mascot sticker ON
+    // the plate at its right side (transparent PNG, no white border).
+    void paintGoldPlate (juce::Graphics& g)
+    {
+        const auto pl = L.goldPlate.toFloat();
+
+        juce::DropShadow (juce::Colours::black.withAlpha (0.45f), 6, { 0, 3 }).drawForRectangle (g, L.goldPlate);
+
+        // brushed gold body: vertical sheen bands over a warm gold gradient
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff3d98b), 0.0f, pl.getY(),
+                                                 juce::Colour (0xffc9962e), 0.0f, pl.getBottom(), false));
+        g.fillRoundedRectangle (pl, 8.0f);
+        {
+            juce::Graphics::ScopedSaveState ss (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (pl, 8.0f);
+            g.reduceClipRegion (clip);
+            juce::Random rng (31);
+            for (int y = L.goldPlate.getY(); y < L.goldPlate.getBottom(); ++y)
+            {
+                g.setColour ((rng.nextBool() ? juce::Colours::white : juce::Colour (0xff8a5c00)).withAlpha (rng.nextFloat() * 0.08f));
+                g.drawHorizontalLine (y, pl.getX(), pl.getRight());
+            }
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.20f), 0.0f, pl.getY(),
+                                                     juce::Colours::transparentWhite, 0.0f, pl.getCentreY(), false));
+            g.fillRect (pl);
+        }
+        g.setColour (juce::Colour (0xff7a5210));
+        g.drawRoundedRectangle (pl, 8.0f, 1.4f);
+        g.setColour (juce::Colour (0xff8a5c10).withAlpha (0.8f));      // engraved inner border
+        g.drawRoundedRectangle (pl.reduced (4.0f), 6.0f, 0.9f);
+
+        // gold screws at the corners
+        for (auto p : { juce::Point<float> (pl.getX() + 10.0f, pl.getY() + 10.0f), juce::Point<float> (pl.getRight() - 10.0f, pl.getY() + 10.0f),
+                        juce::Point<float> (pl.getX() + 10.0f, pl.getBottom() - 10.0f), juce::Point<float> (pl.getRight() - 10.0f, pl.getBottom() - 10.0f) })
+        {
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffffedb5), p.x - 3.0f, p.y - 3.0f,
+                                                     juce::Colour (0xff8a5c10), p.x + 3.5f, p.y + 3.5f, false));
+            g.fillEllipse (p.x - 4.5f, p.y - 4.5f, 9.0f, 9.0f);
+            g.setColour (juce::Colour (0xff5a3c08));
+            g.drawLine (p.x - 2.8f, p.y + 0.8f, p.x + 2.8f, p.y - 0.8f, 1.1f);
+        }
+
+        // engraved script, left of the sticker
+        const auto textArea = juce::Rectangle<int> (L.goldPlate.getX() + 12, L.goldPlate.getY() + 8,
+                                                    L.goldPlate.getWidth() - 92, L.goldPlate.getHeight() - 16);
+        g.setFont (F::makeScript (27.0f));
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.drawText ("TLM Signature", textArea.translated (0, 1), juce::Justification::centredLeft, false);
+        g.setColour (juce::Colour (0xff4a2f08));
+        g.drawText ("TLM Signature", textArea, juce::Justification::centredLeft, false);
+
+        // Sam's mascot on the plate, as large as the plate allows
+        if (stickerImage.isValid())
+        {
+            const int sh = L.goldPlate.getHeight() - 10;
+            const int sw = (int) ((float) sh * (float) stickerImage.getWidth() / (float) stickerImage.getHeight());
+            g.drawImageWithin (stickerImage,
+                               L.goldPlate.getRight() - sw - 8, L.goldPlate.getY() + 5, sw, sh,
+                               juce::RectanglePlacement::centred, false);
+        }
     }
 
     //--------------------------------------------------------------------------
@@ -870,7 +991,8 @@ private:
     int skinIndex = 1;
     AmpSkin skin = AmpSkin::forVoice (1);
 
-    // v0.8: embedded artwork + which view the scene shows (0 amp, 1 pedals, 2 settings)
-    juce::Image bgImage, stickerImage;
+    // v0.9: embedded artwork (mascot only) + which view the scene shows
+    // (0 amp, 1 pedals, 2 settings, 3 EQ)
+    juce::Image stickerImage;
     int viewMode = 0;
 };

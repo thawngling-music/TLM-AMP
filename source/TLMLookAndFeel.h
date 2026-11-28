@@ -248,10 +248,12 @@ public:
             g.fillRoundedRectangle (r, 8.0f);
             if (b.getToggleState())
             {
-                g.setColour (juce::Colours::white.withAlpha (on ? 0.22f : 0.10f));
-                g.fillRoundedRectangle (r, 8.0f);
+                // v0.9: the selected view pill gets a gold rim on the black fill
+                g.setColour (juce::Colour (0xffd9bc7c).withAlpha (on ? 0.95f : 0.4f));
+                g.drawRoundedRectangle (r, 8.0f, 1.6f);
+                return;
             }
-            g.setColour (juce::Colours::white.withAlpha (on ? (b.getToggleState() ? 0.75f : 0.38f) : 0.18f));
+            g.setColour (juce::Colours::white.withAlpha (on ? 0.38f : 0.18f));
             g.drawRoundedRectangle (r, 8.0f, 1.0f);
             return;
         }
@@ -272,10 +274,13 @@ public:
 
     void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool down) override
     {
-        if (isFlatBarButton (b))   // v0.8: plain simple font, one flat colour, no shadow/emboss
+        if (isFlatBarButton (b))   // plain simple font, one flat colour, no shadow/emboss
         {
             g.setFont (makeFont (11.0f, true));
-            g.setColour (b.findColour (juce::TextButton::textColourOffId).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.5f));
+            // v0.9: a toggled flat button (the selected view pill) uses its "on" colour (gold)
+            const auto col = b.getToggleState() ? b.findColour (juce::TextButton::textColourOnId)
+                                                : b.findColour (juce::TextButton::textColourOffId);
+            g.setColour (col.withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.5f));
             g.drawText (b.getButtonText(), b.getLocalBounds().translated (0, down ? 1 : 0), juce::Justification::centred, false);
             return;
         }

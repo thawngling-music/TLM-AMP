@@ -104,14 +104,22 @@ private:
     int draggedPedal = -1;   // index into pedals while a drag is in flight
     void layoutPedals();
 
-    // v0.8: the three views (editor-only state, NOT a processor parameter).
-    // AMP and PEDALS are switched by the pills centred under the top bar;
-    // SETTINGS is switched by the small button in the bottom bar (all views).
-    enum class View { amp, pedals, settings };
+    // Views (editor-only state, NOT processor parameters). AMP, PEDALS and
+    // EQ are switched by the pills centred under the title; SETTINGS is
+    // switched by the small button in the bottom bar (all views).
+    // v0.9 adds the EQ view: four large faders bound to the SAME existing
+    // tone parameters (bass / mid / treble / presence) - a second set of
+    // attachments, no new parameters, no audio change.
+    enum class View { amp, pedals, settings, eq };
     View view = View::amp;
-    juce::TextButton ampViewButton { "AMP" }, pedalsViewButton { "PEDALS" };
+    juce::TextButton ampViewButton { "AMP" }, pedalsViewButton { "PEDALS" }, eqViewButton { "EQ" };
     juce::TextButton settingsButton;
     void applyView();
+
+    // EQ view faders (second attachments onto the existing tone parameters)
+    juce::Slider eqBass, eqMid, eqTreble, eqPresence;
+    std::unique_ptr<SliderAttachment> eqBassAtt, eqMidAtt, eqTrebleAtt, eqPresenceAtt;
+    void setupEqFader (juce::Slider& s, const char* paramId, std::unique_ptr<SliderAttachment>& att);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TLMAmpAudioProcessorEditor)
 };
