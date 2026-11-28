@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.15.1)
+project(TLMAmp VERSION 0.16.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,7 +26,18 @@ FetchContent_Declare(NAMCore
     GIT_SHALLOW ON
     SOURCE_SUBDIR tlm_no_cmake_here)
 
-FetchContent_MakeAvailable(JUCE NAMCore)
+# RTNeural (BSD-3-Clause): real-time neural-network inference for
+# conditioned capture models - GuitarML LSTM captures and AIDA-X
+# (.aidax) models, whose parameter inputs respond to the GAIN knob.
+# The STL backend keeps it dependency-free (no Eigen/xsimd submodules).
+FetchContent_Declare(RTNeural
+    GIT_REPOSITORY https://github.com/jatinchowdhury18/RTNeural.git
+    GIT_TAG 95c3c0f987a6fe903e7eec71e797405dbed7caf7
+    GIT_SHALLOW ON
+    GIT_SUBMODULES "")
+set(RTNEURAL_STL ON CACHE BOOL "" FORCE)
+
+FetchContent_MakeAvailable(JUCE NAMCore RTNeural)
 
 file(GLOB_RECURSE NAM_SOURCES CONFIGURE_DEPENDS "${namcore_SOURCE_DIR}/NAM/*.cpp")
 add_library(NAMCoreLib STATIC ${NAM_SOURCES})
@@ -112,6 +123,7 @@ target_compile_definitions(TLMAmp PUBLIC
 target_link_libraries(TLMAmp
     PRIVATE
         NAMCoreLib
+        RTNeural
         TLMImages
         juce::juce_audio_utils
         juce::juce_dsp
