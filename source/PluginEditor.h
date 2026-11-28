@@ -112,6 +112,13 @@ private:
     // attachments, no new parameters, no audio change.
     enum class View { amp, pedals, settings, eq };
     View view = View::amp;
+    View lastMainView = View::amp;   // v0.10: SETTINGS toggles back to this view
+
+    // v0.10: the window is resizable (fixed 1280:880 aspect). All child
+    // bounds are computed in the 1280x880 design space and passed through
+    // sc(); the backdrop paints in design space under the same scale.
+    float uiScale = 1.0f;
+    juce::Rectangle<int> sc (juce::Rectangle<int> r) const;
     juce::TextButton ampViewButton { "AMP" }, pedalsViewButton { "PEDALS" }, eqViewButton { "EQ" };
     juce::TextButton settingsButton;
     void applyView();

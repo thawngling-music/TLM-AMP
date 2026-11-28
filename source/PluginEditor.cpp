@@ -114,7 +114,13 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
 
     settingsButton.setButtonText (juce::String (juce::CharPointer_UTF8 ("\xe2\x9a\x99")) + " SETTINGS");
     settingsButton.setClickingTogglesState (true);
-    settingsButton.onClick = [this] { view = View::settings; applyView(); };
+    // v0.10: SETTINGS is a toggle - press it again to return to the view
+    // you came from (Sam: "click once opens, click again does not close").
+    settingsButton.onClick = [this]
+    {
+        view = (view == View::settings) ? lastMainView : View::settings;
+        applyView();
+    };
     addAndMakeVisible (settingsButton);
 
     // ---- top bar: presets -----------------------------------------------------------------------
@@ -212,6 +218,12 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     applyAmpHead (juce::jlimit (0, TLMParams::numAmpModels - 1, (int) processor.apvts.getRawParameterValue (TLMParams::voice)->load()));
     applyView();
 
+    // v0.10: resizable window, aspect locked to the 1280x880 design
+    // (Sam: the fixed window could not be made smaller). 70% .. 130%.
+    setResizable (true, true);
+    setResizeLimits (896, 616, 1664, 1144);
+    if (auto* cst = getConstrainer())
+        cst->setFixedAspectRatio ((double) AmpLayout::W / (double) AmpLayout::H);
     setSize (AmpLayout::W, AmpLayout::H);
     startTimerHz (24);
 }
@@ -227,6 +239,9 @@ void TLMAmpAudioProcessorEditor::applyView()
     const bool amp    = (view == View::amp);
     const bool pedals = (view == View::pedals);
     const bool eq     = (view == View::eq);
+
+    if (view != View::settings)
+        lastMainView = view;   // SETTINGS toggles back to here
 
     backdrop.setViewMode (amp ? 0 : pedals ? 1 : view == View::settings ? 2 : 3);
 
@@ -264,7 +279,7 @@ void TLMAmpAudioProcessorEditor::layoutPedals()
     for (int slot = 0; slot < AmpLayout::numPedals; ++slot)
     {
         auto* p = pedals[(size_t) pedalOrder[(size_t) slot]].get();
-        p->setBounds (AmpLayout::pedalX (slot), AmpLayout::pedalY, AmpLayout::pedalW, AmpLayout::pedalH);
+        p->setBounds (sc ({ AmpLayout::pedalX (slot), AmpLayout::pedalY, AmpLayout::pedalW, AmpLayout::pedalH }));
         p->toFront (false);
     }
     tunerDisplay.toFront (false);
@@ -288,13 +303,17 @@ void TLMAmpAudioProcessorEditor::pedalDragEnded (PedalComponent& pedal)
         return;
     }
 
-    // nearest slot to the dragged pedal's centre
+    // nearest slot to the dragged pedal's centre (bounds are UI-scaled)
     const int centreX = pedals[(size_t) draggedPedal]->getBounds().getCentreX();
+    const auto slotCentreX = [this] (int slot)
+    {
+        return juce::roundToInt ((AmpLayout::pedalX (slot) + AmpLayout::pedalW / 2) * uiScale);
+    };
     int target = 0;
-    int best = std::abs (centreX - (AmpLayout::pedalX (0) + AmpLayout::pedalW / 2));
+    int best = std::abs (centreX - slotCentreX (0));
     for (int slot = 1; slot < AmpLayout::numPedals; ++slot)
     {
-        const int d = std::abs (centreX - (AmpLayout::pedalX (slot) + AmpLayout::pedalW / 2));
+        const int d = std::abs (centreX - slotCentreX (slot));
         if (d < best) { best = d; target = slot; }
     }
 
@@ -347,65 +366,75 @@ void TLMAmpAudioProcessorEditor::setupEqFader (juce::Slider& s, const char* para
     att = std::make_unique<SliderAttachment> (processor.apvts, paramId, s);
 }
 
+// v0.10: design-space -> window-space scaler for the resizable window.
+// Edges are scaled (not just the origin) so components tile exactly.
+juce::Rectangle<int> TLMAmpAudioProcessorEditor::sc (juce::Rectangle<int> r) const
+{
+    return { juce::roundToInt (r.getX()     * uiScale), juce::roundToInt (r.getY()      * uiScale),
+             juce::roundToInt (r.getWidth() * uiScale), juce::roundToInt (r.getHeight() * uiScale) };
+}
+
 void TLMAmpAudioProcessorEditor::resized()
 {
+    uiScale = (float) getWidth() / (float) AmpLayout::W;
+    backdrop.setUiScale (uiScale);
     backdrop.setBounds (getLocalBounds());
 
-    // amp knobs
+    // amp knobs on the artwork's blank panel (v0.10 image-based amp)
     int col = 0;
     for (auto* k : { &inputKnob, &gainKnob, &bassKnob, &midKnob, &trebleKnob, &presenceKnob, &outputKnob, &voiceKnob })
     {
-        const auto c = layout.colCentre (col++, AmpLayout::knobY);
-        k->setBounds (juce::Rectangle<int> (62, 62).withCentre (c.toInt()));
+        const auto c = AmpLayout::panelKnobCentre (col++);
+        k->setBounds (sc (juce::Rectangle<int> (62, 62).withCentre (c)));
     }
-    ampNameLabel.setBounds (juce::Rectangle<int> (102, 16).withCentre (layout.colCentre (7, AmpLayout::labelY).toInt()));
+    ampNameLabel.setBounds (sc (juce::Rectangle<int> (102, 16).withCentre ({ AmpLayout::panelKnobCentre (7).x, 362 })));
 
-    powerSwitch.setBounds (juce::Rectangle<int> (36, 48).withCentre (layout.colCentre (8, 92.0f).toInt()));
-    lamp.setBounds (juce::Rectangle<int> (56, 56).withCentre (layout.colCentre (8, 34.0f).toInt()));
+    powerSwitch.setBounds (sc (juce::Rectangle<int> (36, 48).withCentre (AmpLayout::powerCentre())));
+    lamp.setBounds (sc (juce::Rectangle<int> (28, 28).withCentre (AmpLayout::lampCentre())));
 
-    tunerDisplay.setBounds (layout.grille);
+    tunerDisplay.setBounds (sc (layout.tunerRect));
 
     for (size_t i = 0; i < headButtons.size(); ++i)
-        headButtons[i].setBounds (AmpLayout::headButton ((int) i));
-    lockButton.setBounds (AmpLayout::lockButton());
+        headButtons[i].setBounds (sc (AmpLayout::headButton ((int) i)));
+    lockButton.setBounds (sc (AmpLayout::lockButton()));
 
     // pedals, in their saved visual order
     layoutPedals();
 
-    // top bar (v0.8: 1280 wide; the backdrop's group dividers sit at x=584/860)
+    // top bar (the backdrop's group dividers sit at x=584/860)
     const int y = 26, h = 30;
-    prevButton.setBounds (118, y, 24, h);
-    presetBox.setBounds (148, y, 200, h);
-    nextButton.setBounds (354, y, 24, h);
-    saveButton.setBounds (386, y, 52, h);
-    saveAsButton.setBounds (444, y, 62, h);
-    deleteButton.setBounds (512, y, 56, h);
+    prevButton.setBounds (sc ({ 118, y, 24, h }));
+    presetBox.setBounds (sc ({ 148, y, 200, h }));
+    nextButton.setBounds (sc ({ 354, y, 24, h }));
+    saveButton.setBounds (sc ({ 386, y, 52, h }));
+    saveAsButton.setBounds (sc ({ 444, y, 62, h }));
+    deleteButton.setBounds (sc ({ 512, y, 56, h }));
 
-    namLoadButton.setBounds (596, y, 72, h);
-    namLabel.setBounds (674, y, 150, h);
-    namClearButton.setBounds (830, y, 24, h);
+    namLoadButton.setBounds (sc ({ 596, y, 72, h }));
+    namLabel.setBounds (sc ({ 674, y, 150, h }));
+    namClearButton.setBounds (sc ({ 830, y, 24, h }));
 
-    irLoadButton.setBounds (868, y, 64, h);
-    irLabel.setBounds (938, y, 130, h);
-    irClearButton.setBounds (1074, y, 24, h);
+    irLoadButton.setBounds (sc ({ 868, y, 64, h }));
+    irLabel.setBounds (sc ({ 938, y, 130, h }));
+    irClearButton.setBounds (sc ({ 1074, y, 24, h }));
 
-    modeButton.setBounds (1168, y, 72, h);
+    modeButton.setBounds (sc ({ 1168, y, 72, h }));
 
-    // view pills, centred under the TLM Signature title (v0.9: three pills)
-    ampViewButton.setBounds (510, 126, 84, 28);
-    pedalsViewButton.setBounds (602, 126, 96, 28);
-    eqViewButton.setBounds (706, 126, 64, 28);
+    // view pills, centred under the TLM Signature title
+    ampViewButton.setBounds (sc ({ 510, 126, 84, 28 }));
+    pedalsViewButton.setBounds (sc ({ 602, 126, 96, 28 }));
+    eqViewButton.setBounds (sc ({ 706, 126, 64, 28 }));
 
-    // v0.9: TUNER and SETTINGS live in the bottom bar, at its left; the
+    // TUNER and SETTINGS live in the bottom bar, at its left; the
     // "DEVELOPED BY Thawng Ling" credit is drawn at its right by the backdrop.
-    tunerButton.setBounds (44, layout.bottomBar.getY() + 4, 64, 26);
-    settingsButton.setBounds (116, layout.bottomBar.getY() + 4, 108, 26);
+    tunerButton.setBounds (sc ({ 44, layout.bottomBar.getY() + 4, 64, 26 }));
+    settingsButton.setBounds (sc ({ 116, layout.bottomBar.getY() + 4, 108, 26 }));
 
     // EQ faders on the backdrop's EQ panel slots
     {
         juce::Slider* faders[4] = { &eqBass, &eqMid, &eqTreble, &eqPresence };
         for (int i = 0; i < 4; ++i)
-            faders[i]->setBounds (AmpLayout::eqSlotCentreX (i) - 45, AmpLayout::eqFaderY, 90, AmpLayout::eqFaderH);
+            faders[i]->setBounds (sc ({ AmpLayout::eqSlotCentreX (i) - 45, AmpLayout::eqFaderY, 90, AmpLayout::eqFaderH }));
     }
 }
 

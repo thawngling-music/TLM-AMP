@@ -28,7 +28,7 @@ struct AmpLayout
     juce::Rectangle<int> plate   { 238, 214, 804, 162 };
     juce::Rectangle<int> grille  { 238, 386, 804, 102 };
     juce::Rectangle<int> goldPlate { 756, 396, 272, 82 };  // v0.9: engraved TLM Signature plate on the grille (lower-right)
-    juce::Rectangle<int> strip   { 200, 520, 880, 38 };    // amp-head chooser, directly under the head
+    juce::Rectangle<int> strip   { 200, 784, 880, 38 };    // v0.10: amp-head chooser, under the amp image
     juce::Rectangle<int> eqPanel { 240, 216, 800, 440 };   // v0.9: EQ view panel (faders placed by the editor)
 
     // EQ view: four fader slots across the panel (BASS / MID / TREBLE / PRESENCE)
@@ -58,8 +58,22 @@ struct AmpLayout
     }
 
     // amp-head chooser buttons (3 wide ones since v0.6) and the LOCK button, inside the strip
-    static juce::Rectangle<int> headButton (int i) { return { 214 + i * 210, 526, 198, 26 }; }
-    static juce::Rectangle<int> lockButton() { return { 848, 526, 124, 26 }; }
+    static juce::Rectangle<int> headButton (int i) { return { 214 + i * 210, 790, 198, 26 }; }
+    static juce::Rectangle<int> lockButton() { return { 848, 790, 124, 26 }; }
+
+    // v0.10: the amp is a rendered artwork image drawn into ampScene (its own
+    // background continues the room, so there is no seam). The real knobs sit
+    // on the artwork's blank panel: centres measured from the artwork (the
+    // baked jack + cable are at the panel's left, purely decorative).
+    juce::Rectangle<int> ampScene { 0, 68, 1280, 770 };
+    juce::Rectangle<int> tunerRect { 210, 469, 882, 210 };   // over the artwork's grille
+    static juce::Point<int> panelKnobCentre (int i)
+    {
+        static const int xs[8] = { 550, 622, 693, 765, 836, 908, 979, 1051 };
+        return { xs[juce::jlimit (0, 7, i)], 315 };
+    }
+    static juce::Point<int> powerCentre() { return { 1120, 325 }; }
+    static juce::Point<int> lampCentre()  { return { 1150, 290 }; }
 };
 
 // Colour scheme of each amp head (index = amp model). Since v0.6 each of the
@@ -102,6 +116,12 @@ public:
         // on the amp's gold plate). It may come back invalid (missing data) -
         // the plate painter then just draws the script on its own.
         stickerImage = juce::ImageFileFormat::loadFrom (BinaryData::samsticker_png, (size_t) BinaryData::samsticker_pngSize);
+
+        // v0.10: the three amp artworks (same geometry, one per voice). JUCE
+        // strips '-' from file names: amp-clean.jpg -> BinaryData::ampclean_jpg.
+        ampImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::ampclean_jpg,   (size_t) BinaryData::ampclean_jpgSize);
+        ampImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::ampwarm_jpg,    (size_t) BinaryData::ampwarm_jpgSize);
+        ampImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::ampcrimson_jpg, (size_t) BinaryData::ampcrimson_jpgSize);
     }
 
     void setSkin (int voice)
@@ -127,9 +147,24 @@ public:
         }
     }
 
+    // v0.10: the editor is resizable; the backdrop always paints in the
+    // 1280x880 design space and the editor sets this scale to match.
+    void setUiScale (float newScale)
+    {
+        if (std::abs (newScale - uiScale) > 0.001f)
+        {
+            uiScale = newScale;
+            repaint();
+        }
+    }
+
     void paint (juce::Graphics& g) override
     {
+        g.addTransform (juce::AffineTransform::scale (uiScale));
+
         paintWindow (g);
+        if (viewMode == 0)
+            paintAmpArtwork (g);
         paintBarShade (g);
         paintBarText (g);
         paintTitle (g);
@@ -149,11 +184,35 @@ public:
         }
         else
         {
-            paintScene (g);
             paintStrip (g);
             paintStripText (g);
-            paintHead (g);
+            paintKnobLabels (g);
         }
+    }
+
+    // v0.10: the amp itself is the rendered artwork for the current voice -
+    // body, grille, gold plate, mascot, jack and cable are all in the image;
+    // only the knobs / power / lamp are real controls, overlaid by the editor.
+    void paintAmpArtwork (juce::Graphics& g)
+    {
+        const auto& im = ampImages[juce::jlimit (0, 2, skinIndex)];
+        if (im.isValid())
+            g.drawImage (im, L.ampScene.toFloat(), juce::RectanglePlacement::stretchToFit, false);
+    }
+
+    // Knob captions on the artwork's panel (the voice knob's caption is the
+    // editor's ampNameLabel, so only the seven parameter knobs + POWER here).
+    void paintKnobLabels (juce::Graphics& g)
+    {
+        static const char* names[7] = { "INPUT LVL", "GAIN", "BASS", "MID", "TREBLE", "PRESENCE", "OUTPUT" };
+        g.setColour (skin.ink);
+        g.setFont (F::makeFont (10.5f, true, 0.14f));
+        for (int i = 0; i < 7; ++i)
+        {
+            const auto c = AmpLayout::panelKnobCentre (i);
+            g.drawText (names[i], juce::Rectangle<int> (c.x - 51, 352, 102, 16), juce::Justification::centred, false);
+        }
+        g.drawText ("POWER", juce::Rectangle<int> (AmpLayout::powerCentre().x - 51, 352, 102, 16), juce::Justification::centred, false);
     }
 
 private:
@@ -204,13 +263,13 @@ private:
         // soft periwinkle blue-grey wall melting into a pale warm floor, with
         // a gentle pool of light behind the centre where the amp stands.
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xffaebadd), 0.0f, 0.0f,
-                                                 juce::Colour (0xffdfe3f2), 0.0f, (float) getHeight() * 0.62f, false));
-        g.fillAll();
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff2e9d8), 0.0f, (float) getHeight() * 0.62f,
-                                                 juce::Colour (0xffe3d3b8), 0.0f, (float) getHeight(), false));
-        g.fillRect (0.0f, (float) getHeight() * 0.62f, (float) getWidth(), (float) getHeight() * 0.38f);
+                                                 juce::Colour (0xffdfe3f2), 0.0f, (float) AmpLayout::H * 0.62f, false));
+        g.fillRect (0.0f, 0.0f, (float) AmpLayout::W, (float) AmpLayout::H);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff2e9d8), 0.0f, (float) AmpLayout::H * 0.62f,
+                                                 juce::Colour (0xffe3d3b8), 0.0f, (float) AmpLayout::H, false));
+        g.fillRect (0.0f, (float) AmpLayout::H * 0.62f, (float) AmpLayout::W, (float) AmpLayout::H * 0.38f);
 
-        const float cx = (float) getWidth() * 0.5f;
+        const float cx = (float) AmpLayout::W * 0.5f;
         g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.20f), cx, 330.0f,
                                                  juce::Colours::transparentWhite, cx + 520.0f, 330.0f, true));
         g.fillEllipse (cx - 520.0f, -40.0f, 1040.0f, 740.0f);
@@ -424,7 +483,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.9.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.10.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -991,8 +1050,10 @@ private:
     int skinIndex = 1;
     AmpSkin skin = AmpSkin::forVoice (1);
 
-    // v0.9: embedded artwork (mascot only) + which view the scene shows
+    // Embedded artwork + which view the scene shows
     // (0 amp, 1 pedals, 2 settings, 3 EQ)
     juce::Image stickerImage;
+    juce::Image ampImages[3];   // v0.10: one rendered amp artwork per voice
+    float uiScale = 1.0f;       // v0.10: editor resize scale (design space is 1280x880)
     int viewMode = 0;
 };
