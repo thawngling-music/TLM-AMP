@@ -57,9 +57,36 @@ struct AmpLayout
         return { (float) plate.getX() + 16.0f + jackW * 0.5f, (float) plate.getY() + knobY };
     }
 
-    // amp-head chooser buttons (3 wide ones since v0.6) and the LOCK button, inside the strip
-    static juce::Rectangle<int> headButton (int i) { return { 214 + i * 210, 790, 198, 26 }; }
-    static juce::Rectangle<int> lockButton() { return { 848, 790, 124, 26 }; }
+    // amp-head chooser (v0.13): the three head names are plain transparent
+    // text centred under the amp (no black strip any more - Sam), and LOCK
+    // HEAD sits on its own at the right-hand side.
+    static juce::Rectangle<int> headButton (int i) { return { 385 + i * 180, 790, 170, 26 }; }
+    static juce::Rectangle<int> lockButton() { return { 1130, 790, 124, 26 }; }
+
+    // CAB view (v0.13): the head stacked on its cab, centred; mic controls
+    // in the left (A) and right (B) columns. The cab artwork is baked with
+    // the cab body's top edge at 4.9% of the image height.
+    static juce::Rectangle<int> cabStackAmp() { return { 335, 150, 610, 291 }; }
+    static juce::Rectangle<int> cabStackCab() { return { 280, 420, 720, 419 }; }
+    static constexpr float cabBodyTopFrac = 0.049f;
+    static juce::Point<int> micKnobCentre (bool micB, int i)   // i: 0 position, 1 distance, 2 level
+    {
+        return { micB ? 1130 : 150, 372 + i * 110 };
+    }
+    static juce::Point<int> roomKnobCentre() { return { 150, 716 }; }
+    static juce::Rectangle<int> micTypeBox (bool micB) { return { micB ? 1016 : 36, 276, 228, 28 }; }
+
+    // EQ view (v0.13): one rack panel, two switchable units.
+    juce::Rectangle<int> eqUnitPanel { 150, 196, 980, 486 };
+    static juce::Point<int> paraFreqCentre (int i) { return { 400 + i * 160, 340 }; }
+    static juce::Point<int> paraGainCentre (int i) { return { 400 + i * 160, 520 }; }
+    static juce::Point<int> paraHpCentre() { return { 245, 340 }; }
+    static juce::Point<int> paraLpCentre() { return { 1035, 340 }; }
+    static juce::Point<int> pultKnobCentre (int i) { return { 350 + i * 170, 334 }; }   // boost, atten, boost, atten
+    static juce::Point<int> pultBandwidthCentre() { return { 565, 512 }; }
+    static juce::Rectangle<int> pultLowFreqBox()  { return { 262, 486, 150, 30 }; }
+    static juce::Rectangle<int> pultHighFreqBox() { return { 718, 486, 150, 30 }; }
+    static juce::Rectangle<int> pultAttenSelBox() { return { 906, 486, 120, 30 }; }
 
     // v0.10: the amp is a rendered artwork image drawn into ampScene (its own
     // background continues the room, so there is no seam). The real knobs sit
@@ -126,9 +153,19 @@ public:
         // the images fine but loaded them via getNamedResource with the
         // ORIGINAL file name, which never matches - that lookup compares
         // against these mangled names, so the scene came up blank.)
-        ampImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4017_JPG, (size_t) BinaryData::IMG_4017_JPGSize);
-        ampImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4018_JPG, (size_t) BinaryData::IMG_4018_JPGSize);
-        ampImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4019_JPG, (size_t) BinaryData::IMG_4019_JPGSize);
+        // v0.13: new amp artworks (small grille plate, sticker touching it)
+        // and the three matching dual-mic cab artworks. File names in the
+        // repo landed as IMG_4024.JPG .. IMG_4029.JPG (iOS renames chat
+        // uploads; Muse verified each file visually on 2026-11-28:
+        // 4024 Clean pink, 4025 Warm tweed, 4026 Crimson charcoal,
+        // 4027/4028/4029 the matching cabs by exact height); JUCE's symbol
+        // rule ('-' dropped, '.' -> '_', case kept) gives the names below.
+        ampImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4024_JPG,   (size_t) BinaryData::IMG_4024_JPGSize);
+        ampImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4025_JPG,    (size_t) BinaryData::IMG_4025_JPGSize);
+        ampImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4026_JPG, (size_t) BinaryData::IMG_4026_JPGSize);
+        cabImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4027_JPG,   (size_t) BinaryData::IMG_4027_JPGSize);
+        cabImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4028_JPG,    (size_t) BinaryData::IMG_4028_JPGSize);
+        cabImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4029_JPG, (size_t) BinaryData::IMG_4029_JPGSize);
     }
 
     void setSkin (int voice)
@@ -171,7 +208,14 @@ public:
 
         paintWindow (g);
         if (viewMode == 0)
+        {
             paintAmpArtwork (g);
+            paintCabTip (g);   // v0.13: the head sits on its cab's top tip
+        }
+        else if (viewMode == 4)
+        {
+            paintCabView (g);
+        }
         // v0.11: no top bar background - the preset row floats directly on
         // the room background (Sam: "transparency, just text").
         paintBarText (g);
@@ -190,11 +234,22 @@ public:
         {
             paintEq (g);
         }
-        else
+        else if (viewMode == 0)
         {
-            paintStrip (g);
-            paintStripText (g);
+            // v0.13: no chooser strip - the head names are transparent
+            // text buttons floating on the floor (editor children).
             paintKnobLabels (g);
+        }
+    }
+
+    // v0.13 EQ view state: which unit is shown + each unit's power, set by
+    // the editor (the switch is editor-only; the powers are parameters).
+    void setEqUnit (int unit, bool paraOnIn, bool pultOnIn)
+    {
+        if (unit != eqUnit || paraOnIn != eqParaOn || pultOnIn != eqPultOn)
+        {
+            eqUnit = unit; eqParaOn = paraOnIn; eqPultOn = pultOnIn;
+            repaint();
         }
     }
 
@@ -206,6 +261,68 @@ public:
         const auto& im = ampImages[juce::jlimit (0, 2, skinIndex)];
         if (im.isValid())
             g.drawImage (im, L.ampScene.toFloat(), juce::RectanglePlacement::stretchToFit, false);
+    }
+
+    // v0.13 AMP view: a sliver of the matching cab under the head - only
+    // its top tip (rim + a hair of grille + the speaker arcs' tops), the
+    // way Sam approved it from the Asato reference. The strip is the top
+    // 10.7% of the cab artwork, laid so the head's feet land on the rim.
+    void paintCabTip (juce::Graphics& g)
+    {
+        const auto& im = cabImages[juce::jlimit (0, 2, skinIndex)];
+        if (! im.isValid())
+            return;
+        const int sh = (int) (im.getHeight() * 0.107f);
+        g.drawImage (im, 175, 708, 930, 62, 0, 0, im.getWidth(), sh);
+    }
+
+    // v0.13 CAB view: the head stacked physically on its cab (feet on the
+    // cab's top edge), dual mics baked into the artwork, control captions
+    // for the editor's mic knobs / type boxes in the side columns.
+    void paintCabView (juce::Graphics& g)
+    {
+        const int v = juce::jlimit (0, 2, skinIndex);
+        const auto& cab = cabImages[v];
+        if (cab.isValid())
+            g.drawImage (cab, AmpLayout::cabStackCab().toFloat(), juce::RectanglePlacement::stretchToFit, false);
+
+        const auto& amp = ampImages[v];
+        if (amp.isValid())
+        {
+            // the amp body only (fractions of the scene artwork), drawn so
+            // its feet bottom lands exactly on the cab's top edge
+            const auto d = AmpLayout::cabStackAmp();
+            g.drawImage (amp, d.getX(), d.getY(), d.getWidth(), d.getHeight(),
+                         (int) (amp.getWidth() * 0.030f), (int) (amp.getHeight() * 0.098f),
+                         (int) (amp.getWidth() * 0.940f), (int) (amp.getHeight() * 0.745f));
+        }
+
+        const auto ink = juce::Colour (0xff43301d);
+        g.setColour (ink);
+        g.setFont (F::makeFont (13.0f, true, 0.22f));
+        g.drawText ("MIC A", juce::Rectangle<int> (36, 246, 228, 20), juce::Justification::centred, false);
+        g.drawText ("MIC B", juce::Rectangle<int> (1016, 246, 228, 20), juce::Justification::centred, false);
+
+        static const char* caps[3] = { "POSITION", "DISTANCE", "MIC LEVEL" };
+        g.setFont (F::makeFont (10.5f, true, 0.16f));
+        for (int i = 0; i < 3; ++i)
+        {
+            for (bool b : { false, true })
+            {
+                const auto c = AmpLayout::micKnobCentre (b, i);
+                g.drawText (caps[i], juce::Rectangle<int> (c.x - 70, c.y + 34, 140, 16), juce::Justification::centred, false);
+            }
+        }
+        const auto rc = AmpLayout::roomKnobCentre();
+        g.setFont (F::makeFont (13.0f, true, 0.22f));
+        g.drawText ("ROOM SEND", juce::Rectangle<int> (rc.x - 90, rc.y - 62, 180, 20), juce::Justification::centred, false);
+        g.setFont (F::makeFont (10.5f, true, 0.16f));
+        g.drawText ("LEVEL", juce::Rectangle<int> (rc.x - 70, rc.y + 34, 140, 16), juce::Justification::centred, false);
+
+        g.setColour (ink.withAlpha (0.75f));
+        g.setFont (F::makeFont (11.0f, false));
+        g.drawText ("Cab follows the amp head - mics are EQ-modelled, settings are kept per mic",
+                    juce::Rectangle<int> (340, 196, 600, 18), juce::Justification::centred, false);
     }
 
     // Knob captions on the artwork's panel (the voice knob's caption is the
@@ -407,58 +524,151 @@ private:
                     juce::Justification::centredRight, false);
     }
 
-    // EQ view: a black panel with gold trim; the editor places six large
-    // vertical faders on the slots - the amp's BASS / MID / TREBLE /
-    // PRESENCE plus the v0.11 master HIGH PASS / LOW PASS filters at the
-    // two ends. This painter draws the panel, the tracks and the captions;
-    // the HP/LP Hz readouts are editor labels under slots 0 and 5.
+    // EQ view (v0.13): one brushed rack panel carrying two switchable
+    // hardware-style units - the parametric (Mayer layout) and the Pultec-
+    // style program EQ. The backdrop draws the panel, scales and captions;
+    // the knobs and selectors are editor children on the AmpLayout centres.
     void paintEq (juce::Graphics& g)
     {
-        const auto p = L.eqPanel;
+        const auto p = L.eqUnitPanel;
 
         juce::DropShadow (juce::Colours::black.withAlpha (0.45f), 18, { 0, 8 }).drawForRectangle (g, p);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff232328), 0.0f, (float) p.getY(),
-                                                 juce::Colour (0xff101013), 0.0f, (float) p.getBottom(), false));
+        if (eqUnit == 1)
+        {
+            // Pultec unit: deep blue-grey faceplate, vintage hardware feel
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff46586a), 0.0f, (float) p.getY(),
+                                                     juce::Colour (0xff2c3a49), 0.0f, (float) p.getBottom(), false));
+        }
+        else
+        {
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff232328), 0.0f, (float) p.getY(),
+                                                     juce::Colour (0xff101013), 0.0f, (float) p.getBottom(), false));
+        }
         g.fillRoundedRectangle (p.toFloat(), 14.0f);
         g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.65f));
         g.drawRoundedRectangle (p.toFloat().reduced (0.5f), 14.0f, 1.0f);
+        g.fillRect ((float) p.getX() + 14.0f, (float) p.getY() + 9.0f, (float) p.getWidth() - 28.0f, 1.0f);
 
-        g.setColour (juce::Colour (0xffd9bc7c));
-        g.setFont (F::makeFont (15.0f, true, 0.30f));
-        g.drawText ("EQ", juce::Rectangle<int> (p.getX(), p.getY() + 18, p.getWidth(), 22), juce::Justification::centred, false);
+        // corner screws
+        for (auto pt : { juce::Point<float> ((float) p.getX() + 16.0f, (float) p.getY() + 16.0f),
+                         juce::Point<float> ((float) p.getRight() - 16.0f, (float) p.getY() + 16.0f),
+                         juce::Point<float> ((float) p.getX() + 16.0f, (float) p.getBottom() - 16.0f),
+                         juce::Point<float> ((float) p.getRight() - 16.0f, (float) p.getBottom() - 16.0f) })
+            rivet (g, pt, 4.5f);
+
+        if (eqUnit == 0) paintEqPara (g, p);
+        else             paintEqPultec (g, p);
+    }
+
+    // tick ring + a few printed values around an EQ knob
+    static void knobScale (juce::Graphics& g, juce::Point<int> c, float r, const juce::StringArray& vals)
+    {
         g.setColour (juce::Colours::white.withAlpha (0.55f));
-        g.setFont (F::makeFont (10.5f, false));
-        g.drawText ("Tone stack + master high-pass / low-pass filters",
-                    juce::Rectangle<int> (p.getX(), p.getY() + 44, p.getWidth(), 16), juce::Justification::centred, false);
-
-        static const char* names[6] = { "HIGH PASS", "BASS", "MID", "TREBLE", "PRESENCE", "LOW PASS" };
-        static const char* subs[6]  = { "CUT LOWS", "LOW", "MIDRANGE", "HIGH", "AIR", "CUT HIGHS" };
-        for (int i = 0; i < 6; ++i)
+        for (int t = 0; t <= 10; ++t)
         {
-            const float cx = (float) AmpLayout::eqSlotCentreX (i);
-            const float y0 = (float) AmpLayout::eqFaderY, y1 = y0 + (float) AmpLayout::eqFaderH;
-
-            // fader track groove + centre detent + scale ticks
-            g.setColour (juce::Colours::black.withAlpha (0.85f));
-            g.fillRoundedRectangle (cx - 3.0f, y0, 6.0f, y1 - y0, 3.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.14f));
-            g.fillRoundedRectangle (cx - 3.0f, y0, 2.0f, y1 - y0, 1.0f);
-            for (int t = 0; t <= 10; ++t)
-            {
-                const float y = y0 + (y1 - y0) * (float) t / 10.0f;
-                g.setColour (juce::Colours::white.withAlpha (t == 5 ? 0.65f : 0.30f));
-                g.fillRect (cx - 16.0f, y - 0.5f, (t == 5 ? 10.0f : 7.0f), 1.0f);
-                g.fillRect (cx + (t == 5 ? 6.0f : 9.0f), y - 0.5f, (t == 5 ? 10.0f : 7.0f), 1.0f);
-            }
-
-            g.setColour (juce::Colour (0xfff5eeda));
-            g.setFont (F::makeFont (13.0f, true, 0.18f));
-            g.drawText (names[i], juce::Rectangle<int> ((int) cx - 70, (int) y1 + 16, 140, 18), juce::Justification::centred, false);
-            g.setColour (juce::Colours::white.withAlpha (0.45f));
-            g.setFont (F::makeFont (9.0f, true, 0.22f));
-            g.drawText (subs[i], juce::Rectangle<int> ((int) cx - 70, (int) y1 + 36, 140, 14), juce::Justification::centred, false);
+            const float a = juce::degreesToRadians (225.0f) + (float) t / 10.0f * juce::degreesToRadians (270.0f);
+            const float sn = std::sin (a), cs = -std::cos (a);
+            g.fillRect (c.x + sn * r - 0.5f, c.y + cs * r - 0.5f, 1.2f, 1.2f);
+        }
+        g.setFont (TLMLookAndFeel::makeFont (9.5f, true));
+        g.setColour (juce::Colour (0xfff5eeda).withAlpha (0.9f));
+        const int n = vals.size();
+        for (int i = 0; i < n; ++i)
+        {
+            const float a = juce::degreesToRadians (225.0f) + (float) i / (float) (n - 1) * juce::degreesToRadians (270.0f);
+            const float sn = std::sin (a), cs = -std::cos (a);
+            const float rr = r + 13.0f;
+            g.drawText (vals[i], juce::Rectangle<int> ((int) (c.x + sn * rr) - 22, (int) (c.y + cs * rr) - 8, 44, 16),
+                        juce::Justification::centred, false);
         }
     }
+
+    void paintEqPara (juce::Graphics& g, juce::Rectangle<int> p)
+    {
+        g.setColour (juce::Colour (0xffd9bc7c));
+        g.setFont (F::makeScript (30.0f));
+        g.drawText ("TLM", juce::Rectangle<int> (p.getX() + 34, p.getY() + 20, 120, 40), juce::Justification::centredLeft, false);
+        g.setFont (F::makeFont (11.0f, true, 0.30f));
+        g.drawText ("EQUALIZER", juce::Rectangle<int> (p.getX() + 36, p.getY() + 58, 160, 16), juce::Justification::centredLeft, false);
+
+        g.setColour (eqParaOn ? juce::Colour (0xff7ee787) : juce::Colour (0xff274d2d));
+        g.fillEllipse ((float) p.getRight() - 52.0f, (float) p.getY() + 30.0f, 11.0f, 11.0f);
+
+        static const char* bandNames[4] = { "LO", "LO MID", "HI MID", "HI" };
+        static const juce::StringArray freqVals[4] = {
+            { "20", "50", "100", "200" }, { "100", "300", "600", "1k" },
+            { "500", "1.5k", "3k", "5k" }, { "2k", "6k", "12k", "20k" } };
+        static const juce::StringArray gainVals = { "-12", "-6", "0", "+6", "+12" };
+
+        g.setColour (juce::Colours::white.withAlpha (0.6f));
+        g.setFont (F::makeFont (10.0f, true, 0.24f));
+        g.drawText ("FREQUENCY", juce::Rectangle<int> (400 - 60, 252, 120, 14), juce::Justification::centred, false);
+
+        for (int i = 0; i < 4; ++i)
+        {
+            knobScale (g, AmpLayout::paraFreqCentre (i), 44.0f, freqVals[i]);
+            knobScale (g, AmpLayout::paraGainCentre (i), 44.0f, gainVals);
+            g.setColour (juce::Colour (0xfff5eeda));
+            g.setFont (F::makeFont (13.0f, true, 0.18f));
+            const auto gc = AmpLayout::paraGainCentre (i);
+            g.drawText (bandNames[i], juce::Rectangle<int> (gc.x - 70, gc.y + 62, 140, 18), juce::Justification::centred, false);
+        }
+
+        knobScale (g, AmpLayout::paraHpCentre(), 32.0f, { "10", "100", "1k" });
+        knobScale (g, AmpLayout::paraLpCentre(), 32.0f, { "1k", "6k", "20k" });
+        g.setColour (juce::Colour (0xfff5eeda));
+        g.setFont (F::makeFont (11.0f, true, 0.16f));
+        g.drawText ("HIGH PASS", juce::Rectangle<int> (AmpLayout::paraHpCentre().x - 60, AmpLayout::paraHpCentre().y + 48, 120, 16), juce::Justification::centred, false);
+        g.drawText ("LOW PASS", juce::Rectangle<int> (AmpLayout::paraLpCentre().x - 60, AmpLayout::paraLpCentre().y + 48, 120, 16), juce::Justification::centred, false);
+        g.setColour (juce::Colours::white.withAlpha (0.45f));
+        g.setFont (F::makeFont (9.5f, false));
+        g.drawText ("GAIN", juce::Rectangle<int> (400 - 60, 520 + 88, 120, 14), juce::Justification::centred, false);
+    }
+
+    void paintEqPultec (juce::Graphics& g, juce::Rectangle<int> p)
+    {
+        g.setColour (juce::Colour (0xfff3d9a0));
+        g.setFont (F::makeScript (30.0f));
+        g.drawText ("TLM", juce::Rectangle<int> (p.getX() + 34, p.getY() + 20, 120, 40), juce::Justification::centredLeft, false);
+        g.setFont (F::makeFont (10.5f, true, 0.26f));
+        g.drawText ("SIGNATURE PROGRAM EQUALIZER", juce::Rectangle<int> (p.getX() + 36, p.getY() + 58, 320, 16), juce::Justification::centredLeft, false);
+
+        // red jewel pilot lamp (lit while the unit is on)
+        const juce::Point<float> lampC ((float) p.getRight() - 46.0f, (float) p.getY() + 40.0f);
+        if (eqPultOn)
+        {
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffff4030).withAlpha (0.5f), lampC.x, lampC.y,
+                                                     juce::Colour (0x00ff4030), lampC.x + 26.0f, lampC.y, true));
+            g.fillEllipse (lampC.x - 26.0f, lampC.y - 26.0f, 52.0f, 52.0f);
+        }
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff3dc9e), lampC.x - 9.0f, lampC.y - 9.0f,
+                                                 juce::Colour (0xff7d5a22), lampC.x + 9.0f, lampC.y + 9.0f, false));
+        g.fillEllipse (lampC.x - 9.0f, lampC.y - 9.0f, 18.0f, 18.0f);
+        g.setColour (eqPultOn ? juce::Colour (0xffff4a36) : juce::Colour (0xff571a12));
+        g.fillEllipse (lampC.x - 6.5f, lampC.y - 6.5f, 13.0f, 13.0f);
+
+        static const char* topCaps[4] = { "BOOST", "ATTEN", "BOOST", "ATTEN" };
+        for (int i = 0; i < 4; ++i)
+        {
+            knobScale (g, AmpLayout::pultKnobCentre (i), 44.0f, { "0", "5", "10" });
+            g.setColour (juce::Colour (0xfff5eeda));
+            g.setFont (F::makeFont (12.5f, true, 0.18f));
+            const auto c = AmpLayout::pultKnobCentre (i);
+            g.drawText (topCaps[i], juce::Rectangle<int> (c.x - 60, c.y + 56, 120, 16), juce::Justification::centred, false);
+        }
+
+        knobScale (g, AmpLayout::pultBandwidthCentre(), 40.0f, { "SHARP", "BROAD" });
+        g.setColour (juce::Colour (0xfff5eeda));
+        g.setFont (F::makeFont (11.0f, true, 0.16f));
+        g.drawText ("BANDWIDTH", juce::Rectangle<int> (AmpLayout::pultBandwidthCentre().x - 60, AmpLayout::pultBandwidthCentre().y + 52, 120, 16), juce::Justification::centred, false);
+        g.drawText ("LOW FREQUENCY", juce::Rectangle<int> (AmpLayout::pultLowFreqBox().getX(), AmpLayout::pultLowFreqBox().getY() - 24, 150, 16), juce::Justification::centred, false);
+        g.drawText ("CPS", juce::Rectangle<int> (AmpLayout::pultLowFreqBox().getX(), AmpLayout::pultLowFreqBox().getBottom() + 6, 150, 14), juce::Justification::centred, false);
+        g.drawText ("HIGH FREQUENCY", juce::Rectangle<int> (AmpLayout::pultHighFreqBox().getX(), AmpLayout::pultHighFreqBox().getY() - 24, 150, 16), juce::Justification::centred, false);
+        g.drawText ("KCS", juce::Rectangle<int> (AmpLayout::pultHighFreqBox().getX(), AmpLayout::pultHighFreqBox().getBottom() + 6, 150, 14), juce::Justification::centred, false);
+        g.drawText ("ATTEN SEL", juce::Rectangle<int> (AmpLayout::pultAttenSelBox().getX(), AmpLayout::pultAttenSelBox().getY() - 24, 120, 16), juce::Justification::centred, false);
+        g.drawText ("KCS", juce::Rectangle<int> (AmpLayout::pultAttenSelBox().getX(), AmpLayout::pultAttenSelBox().getBottom() + 6, 120, 14), juce::Justification::centred, false);
+    }
+
 
     // SETTINGS view: a simple About panel - flat plain text on a dark panel.
     // The version text here is a literal that must stay in sync with the
@@ -482,7 +692,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.11.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.13.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -497,6 +707,29 @@ private:
         g.setFont (F::makeFont (10.5f, false));
         g.drawText ("Built with JUCE " + juce::String (juce::CharPointer_UTF8 ("\xc2\xb7")) + " NAM engine: NeuralAmpModelerCore (MIT)",
                     juce::Rectangle<int> (p.getX() + 20, p.getY() + 232, p.getWidth() - 40, 18), juce::Justification::centred, false);
+
+        // Sam's line, small, with a tiny hand-drawn Myanmar flag (drawn in
+        // code so it looks right in every font setup): yellow / green /
+        // red stripes with a white star.
+        {
+            const juce::String made = "This plugin is made in Myanmar";
+            const auto madeFont = F::makeFont (11.0f, false);
+            const int tw = madeFont.getStringWidth (made);
+            const int fy = p.getY() + 262;
+            g.setColour (cream.withAlpha (0.80f));
+            g.setFont (madeFont);
+            g.drawText (made, juce::Rectangle<int> (p.getX(), fy, p.getWidth(), 16), juce::Justification::centred, false);
+
+            const float fx = (float) cx - (float) tw * 0.5f - 34.0f;
+            const float fw = 26.0f, fh = 15.0f;
+            g.setColour (juce::Colour (0xfffecb00)); g.fillRect (fx, (float) fy + 1.0f, fw, fh / 3.0f);
+            g.setColour (juce::Colour (0xff34b233)); g.fillRect (fx, (float) fy + 1.0f + fh / 3.0f, fw, fh / 3.0f);
+            g.setColour (juce::Colour (0xffea2839)); g.fillRect (fx, (float) fy + 1.0f + 2.0f * fh / 3.0f, fw, fh / 3.0f);
+            juce::Path star;
+            star.addStar (juce::Point<float> (fx + fw * 0.5f, (float) fy + 1.0f + fh * 0.5f), 5, fh * 0.20f, fh * 0.42f, -juce::MathConstants<float>::halfPi);
+            g.setColour (juce::Colours::white);
+            g.fillPath (star);
+        }
 
         // Sam's mascot, small, standing at the panel's lower-right side
         if (stickerImage.isValid())
@@ -1053,6 +1286,9 @@ private:
     // (0 amp, 1 pedals, 2 settings, 3 EQ)
     juce::Image stickerImage;
     juce::Image ampImages[3];   // v0.10: one rendered amp artwork per voice
+    juce::Image cabImages[3];   // v0.13: one dual-mic cab artwork per voice
     float uiScale = 1.0f;       // v0.10: editor resize scale (design space is 1280x880)
-    int viewMode = 0;
+    int viewMode = 0;           // 0 amp, 1 pedals, 2 settings, 3 EQ, 4 cab
+    int eqUnit = 0;             // v0.13 EQ view: 0 = parametric, 1 = Pultec
+    bool eqParaOn = false, eqPultOn = false;
 };

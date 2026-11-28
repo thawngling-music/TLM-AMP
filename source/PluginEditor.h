@@ -104,13 +104,11 @@ private:
     int draggedPedal = -1;   // index into pedals while a drag is in flight
     void layoutPedals();
 
-    // Views (editor-only state, NOT processor parameters). AMP, PEDALS and
-    // EQ are switched by the pills centred under the title; SETTINGS is
-    // switched by the small button in the bottom bar (all views).
-    // v0.9 adds the EQ view: four large faders bound to the SAME existing
-    // tone parameters (bass / mid / treble / presence) - a second set of
-    // attachments, no new parameters, no audio change.
-    enum class View { amp, pedals, settings, eq };
+    // Views (editor-only state, NOT processor parameters). v0.13 view
+    // order follows the signal chain (Sam): PEDALS | AMP | CAB | EQ,
+    // switched by the pills centred under the title; SETTINGS is switched
+    // by the small button in the bottom bar (all views).
+    enum class View { amp, pedals, settings, eq, cab };
     View view = View::amp;
     View lastMainView = View::amp;   // v0.10: SETTINGS toggles back to this view
 
@@ -119,21 +117,41 @@ private:
     // sc(); the backdrop paints in design space under the same scale.
     float uiScale = 1.0f;
     juce::Rectangle<int> sc (juce::Rectangle<int> r) const;
-    juce::TextButton ampViewButton { "AMP" }, pedalsViewButton { "PEDALS" }, eqViewButton { "EQ" };
+    juce::TextButton ampViewButton { "AMP" }, pedalsViewButton { "PEDALS" }, eqViewButton { "EQ" }, cabViewButton { "CAB" };
     juce::TextButton settingsButton;
     void applyView();
 
-    // EQ view faders (second attachments onto the existing tone parameters)
-    juce::Slider eqBass, eqMid, eqTreble, eqPresence;
-    std::unique_ptr<SliderAttachment> eqBassAtt, eqMidAtt, eqTrebleAtt, eqPresenceAtt;
-    void setupEqFader (juce::Slider& s, const char* paramId, std::unique_ptr<SliderAttachment>& att);
+    // EQ view (v0.13): two switchable hardware-style units. The unit
+    // switch is editor-only; each unit's knobs bind its own parameters.
+    int eqUnit = 0;   // 0 = parametric, 1 = Pultec
+    juce::TextButton paraUnitButton { "PARAMETRIC" }, pultUnitButton { "PULTEC" };
+    juce::TextButton paraOnButton { "ON" }, pultOnButton { "ON" };
+    std::unique_ptr<ButtonAttachment> paraOnAtt, pultOnAtt;
+    void setupUnitKnob (juce::Slider& s, const char* paramId, std::unique_ptr<SliderAttachment>& att);
 
-    // v0.11: master high-pass / low-pass faders at the two ends of the EQ
-    // view (their own new Hz parameters), with live Hz readouts beneath.
+    // Parametric unit: 4 x (FREQ + GAIN) knobs, plus the v0.11 master
+    // high-pass / low-pass as the unit's side knobs (same eq_hp / eq_lp
+    // parameters, now rotary knobs instead of faders) with Hz readouts.
+    juce::Slider paraFreq[4], paraGain[4];
+    std::unique_ptr<SliderAttachment> paraFreqAtt[4], paraGainAtt[4];
     juce::Slider eqHp, eqLp;
     std::unique_ptr<SliderAttachment> eqHpAtt, eqLpAtt;
     juce::Label eqHpValue, eqLpValue;
     void refreshEqReadouts();
+
+    // Pultec unit: BOOST / ATTEN / BOOST / ATTEN knobs + BANDWIDTH, and
+    // three stepped selectors (combo boxes on the choice parameters).
+    juce::Slider pultLowBoost, pultLowAtten, pultHighBoost, pultBandwidth, pultHighAtten;
+    std::unique_ptr<SliderAttachment> pultLowBoostAtt, pultLowAttenAtt, pultHighBoostAtt, pultBandwidthAtt, pultHighAttenAtt;
+    juce::ComboBox pultLowFreqBox, pultHighFreqBox, pultAttenSelBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> pultLowFreqAtt, pultHighFreqAtt, pultAttenSelAtt;
+
+    // CAB view (v0.13): two mic columns - type selector + POSITION /
+    // DISTANCE / LEVEL knobs each - plus the ROOM SEND knob.
+    juce::ComboBox micATypeBox, micBTypeBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> micATypeAtt, micBTypeAtt;
+    juce::Slider micAPos, micADist, micALevel, micBPos, micBDist, micBLevel, roomSendKnob;
+    std::unique_ptr<SliderAttachment> micAPosAtt, micADistAtt, micALevelAtt, micBPosAtt, micBDistAtt, micBLevelAtt, roomSendAtt;
 
     // v0.11 SETTINGS view: Audio/MIDI device settings. In the standalone
     // app the button opens JUCE's device dialog; inside a DAW the host owns

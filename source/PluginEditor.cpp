@@ -40,13 +40,22 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     powerAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::power, powerSwitch);
     addAndMakeVisible (lamp);
 
-    // ---- amp-head chooser strip: pick any head directly, no preset needed ------------------------
+    // ---- amp-head chooser: pick any head directly, no preset needed.
+    // v0.13: plain transparent text (no black strip - Sam); the selected
+    // head reads gold, the others dark ink on the room floor.
     for (size_t i = 0; i < headButtons.size(); ++i)
     {
         headButtons[i].setButtonText (juce::String (TLMParams::ampModelNames[i]).toUpperCase());
+        headButtons[i].getProperties().set ("plainText", 1);
+        headButtons[i].setColour (juce::TextButton::textColourOffId, juce::Colour (0xff43301d));
+        headButtons[i].setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffa87c1e));
+        headButtons[i].setClickingTogglesState (true);
         headButtons[i].onClick = [this, i] { selectHead ((int) i); };
         addAndMakeVisible (headButtons[i]);
     }
+    lockButton.getProperties().set ("flatBar", 1);
+    lockButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+    lockButton.setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffd9bc7c));
     lockButton.setClickingTogglesState (true);
     lockButton.onClick = [this] { processor.setHeadLock (lockButton.getToggleState()); };
     addAndMakeVisible (lockButton);
@@ -58,32 +67,33 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // (body top, body bottom, lettering, band, band lettering)
     const std::vector<Spec> specs
     {
-        // v0.9: the confirmed TLM Signature pedal colours (deliberately unlike
-        // Cory Wong's): Compressor orange, Overdrive crimson, Chorus violet,
-        // Delay teal, Reverb champagne gold, Noise Gate slate grey.
-        { "Noise Gate", "TLM  *  SILENCER", juce::Colour (0xffb9c2cc), juce::Colour (0xff59636f), juce::Colour (0xff14161a),
+        // v0.13: matte solid nature tones (Sam's approved lineup):
+        // Gate stone grey, Overdrive terracotta, Compressor sage green,
+        // Chorus dusty blue, Delay moss green, Reverb warm sand. Plain
+        // printed names, black barrel knobs, chrome switches, gold TLM.
+        { "Noise Gate", "TLM  *  SILENCER", juce::Colour (0xffb0aca2), juce::Colour (0xff847c72), juce::Colour (0xff221e1a),
           juce::Colour (0xff39424e), juce::Colour (0xfff2f0e6),
-          TLMParams::gateOn, { TLMParams::gateThresh, TLMParams::gateRelease, TLMParams::gateDepth }, { "THRESH", "RELEASE", "DEPTH" } },
+          TLMParams::gateOn, { TLMParams::gateThresh, TLMParams::gateRelease, TLMParams::gateDepth }, { "THRESH", "RELEASE", "DEPTH" }, false },
 
-        { "Overdrive", "TLM  *  DRIVE", juce::Colour (0xffe2483d), juce::Colour (0xff8f130d), juce::Colour (0xffffece2),
+        { "Overdrive", "TLM  *  DRIVE", juce::Colour (0xffcf8663), juce::Colour (0xffa05f3d), juce::Colour (0xff2b1a10),
           juce::Colour (0xff5d0a06), juce::Colour (0xffffe3d8),
-          TLMParams::driveOn, { TLMParams::drive, TLMParams::driveTone, TLMParams::driveLevel }, { "DRIVE", "TONE", "LEVEL" } },
+          TLMParams::driveOn, { TLMParams::drive, TLMParams::driveTone, TLMParams::driveLevel }, { "DRIVE", "TONE", "LEVEL" }, false },
 
-        { "Compressor", "TLM  *  OPTICAL COMP", juce::Colour (0xffffb03a), juce::Colour (0xffd96c06), juce::Colour (0xff33200a),
+        { "Compressor", "TLM  *  OPTICAL COMP", juce::Colour (0xffb3c4a5), juce::Colour (0xff7e9470), juce::Colour (0xff1d2618),
           juce::Colour (0xff9a4d00), juce::Colour (0xfffff3da),
-          TLMParams::compOn, { TLMParams::comp, TLMParams::compAttack, TLMParams::compLevel }, { "COMP", "ATTACK", "LEVEL" } },
+          TLMParams::compOn, { TLMParams::comp, TLMParams::compAttack, TLMParams::compLevel }, { "COMP", "ATTACK", "LEVEL" }, true },
 
-        { "Chorus", "TLM  *  ANALOG CHORUS", juce::Colour (0xffb07fe8), juce::Colour (0xff6d28b8), juce::Colour (0xfff6ecff),
+        { "Chorus", "TLM  *  ANALOG CHORUS", juce::Colour (0xff9db1c9), juce::Colour (0xff6b84a3), juce::Colour (0xff18222e),
           juce::Colour (0xff43136e), juce::Colour (0xfff0e2ff),
-          TLMParams::chorusOn, { TLMParams::chorus, TLMParams::chorusRate, TLMParams::chorusDepth }, { "MIX", "RATE", "DEPTH" } },
+          TLMParams::chorusOn, { TLMParams::chorus, TLMParams::chorusRate, TLMParams::chorusDepth }, { "MIX", "RATE", "DEPTH" }, false },
 
-        { "Delay", "TLM  *  ANALOG DELAY", juce::Colour (0xff3fd4c5), juce::Colour (0xff0a7d74), juce::Colour (0xff0c2a26),
+        { "Delay", "TLM  *  ANALOG DELAY", juce::Colour (0xff87a37e), juce::Colour (0xff57704f), juce::Colour (0xff16211a),
           juce::Colour (0xff065a52), juce::Colour (0xffd8fffa),
-          TLMParams::delayOn, { TLMParams::dtime, TLMParams::dmix, TLMParams::dfb }, { "TIME", "MIX", "REPEATS" } },
+          TLMParams::delayOn, { TLMParams::dtime, TLMParams::dmix, TLMParams::dfb }, { "TIME", "MIX", "REPEATS" }, false },
 
-        { "Reverb", "TLM  *  SPRING ROOM", juce::Colour (0xfff7e3ae), juce::Colour (0xffcfa14e), juce::Colour (0xff33270f),
+        { "Reverb", "TLM  *  SPRING ROOM", juce::Colour (0xffdec9a3), juce::Colour (0xffb8935e), juce::Colour (0xff2e2110),
           juce::Colour (0xff8a6420), juce::Colour (0xfffff6da),
-          TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" } }
+          TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" }, false }
     };
 
     for (auto& s : specs)
@@ -98,29 +108,35 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     ampViewButton.setClickingTogglesState (true);
     pedalsViewButton.setClickingTogglesState (true);
     eqViewButton.setClickingTogglesState (true);
+    cabViewButton.setClickingTogglesState (true);
     ampViewButton.onClick    = [this] { view = View::amp;    applyView(); };
     pedalsViewButton.onClick = [this] { view = View::pedals; applyView(); };
     eqViewButton.onClick     = [this] { view = View::eq;     applyView(); };
+    cabViewButton.onClick    = [this] { view = View::cab;    applyView(); };
     addAndMakeVisible (ampViewButton);
     addAndMakeVisible (pedalsViewButton);
     addAndMakeVisible (eqViewButton);
+    addAndMakeVisible (cabViewButton);
 
     // the selected pill reads gold (TLMLookAndFeel uses textColourOnId for toggled flat buttons)
     {
-        juce::TextButton* pills[3] = { &ampViewButton, &pedalsViewButton, &eqViewButton };
+        juce::TextButton* pills[4] = { &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton };
         for (auto* b : pills)
             b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
     }
 
-    // ---- v0.9 EQ view: big faders on the SAME tone parameters ----------------
-    setupEqFader (eqBass,     TLMParams::bass,     eqBassAtt);
-    setupEqFader (eqMid,      TLMParams::mid,      eqMidAtt);
-    setupEqFader (eqTreble,   TLMParams::treble,   eqTrebleAtt);
-    setupEqFader (eqPresence, TLMParams::presence, eqPresenceAtt);
-
-    // ---- v0.11 EQ view: master high-pass / low-pass faders + Hz readouts ----
-    setupEqFader (eqHp, TLMParams::eqHp, eqHpAtt);
-    setupEqFader (eqLp, TLMParams::eqLp, eqLpAtt);
+    // ---- v0.13 EQ view: two switchable units (parametric + Pultec) ------
+    {
+        const char* freqIds[4] = { TLMParams::paraFreq1, TLMParams::paraFreq2, TLMParams::paraFreq3, TLMParams::paraFreq4 };
+        const char* gainIds[4] = { TLMParams::paraGain1, TLMParams::paraGain2, TLMParams::paraGain3, TLMParams::paraGain4 };
+        for (int i = 0; i < 4; ++i)
+        {
+            setupUnitKnob (paraFreq[i], freqIds[i], paraFreqAtt[i]);
+            setupUnitKnob (paraGain[i], gainIds[i], paraGainAtt[i]);
+        }
+    }
+    setupUnitKnob (eqHp, TLMParams::eqHp, eqHpAtt);   // the parametric unit's side knobs
+    setupUnitKnob (eqLp, TLMParams::eqLp, eqLpAtt);
     eqHp.onValueChange = [this] { refreshEqReadouts(); };
     eqLp.onValueChange = [this] { refreshEqReadouts(); };
     for (auto* l : { &eqHpValue, &eqLpValue })
@@ -131,6 +147,56 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         addChildComponent (l);
     }
     refreshEqReadouts();
+
+    setupUnitKnob (pultLowBoost,  TLMParams::pultLowBoost,  pultLowBoostAtt);
+    setupUnitKnob (pultLowAtten,  TLMParams::pultLowAtten,  pultLowAttenAtt);
+    setupUnitKnob (pultHighBoost, TLMParams::pultHighBoost, pultHighBoostAtt);
+    setupUnitKnob (pultBandwidth, TLMParams::pultBandwidth, pultBandwidthAtt);
+    setupUnitKnob (pultHighAtten, TLMParams::pultHighAtten, pultHighAttenAtt);
+
+    paraUnitButton.setClickingTogglesState (true);
+    pultUnitButton.setClickingTogglesState (true);
+    paraUnitButton.onClick = [this] { eqUnit = 0; applyView(); };
+    pultUnitButton.onClick = [this] { eqUnit = 1; applyView(); };
+    for (auto* b : { &paraUnitButton, &pultUnitButton, &paraOnButton, &pultOnButton })
+    {
+        b->getProperties().set ("flatBar", 1);
+        b->setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+        b->setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffd9bc7c));
+        addChildComponent (b);
+    }
+    paraOnButton.setClickingTogglesState (true);
+    pultOnButton.setClickingTogglesState (true);
+    paraOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::paraOn, paraOnButton);
+    pultOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::pultOn, pultOnButton);
+
+    // stepped selectors (choice parameters) on both EQ units + cab mics
+    auto setupChoice = [this] (juce::ComboBox& box, const char* paramId,
+                               std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>& att)
+    {
+        if (auto* prm = processor.apvts.getParameter (paramId))
+            box.addItemList (prm->getAllValueStrings(), 1);
+        box.setColour (juce::ComboBox::backgroundColourId, juce::Colours::black.withAlpha (0.45f));
+        box.setColour (juce::ComboBox::outlineColourId, juce::Colours::white.withAlpha (0.35f));
+        box.setColour (juce::ComboBox::textColourId, juce::Colour (0xfff5eeda));
+        box.setColour (juce::ComboBox::arrowColourId, juce::Colour (0xfff5eeda));
+        addChildComponent (box);
+        att = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, paramId, box);
+    };
+    setupChoice (pultLowFreqBox,  TLMParams::pultLowFreq,  pultLowFreqAtt);
+    setupChoice (pultHighFreqBox, TLMParams::pultHighFreq, pultHighFreqAtt);
+    setupChoice (pultAttenSelBox, TLMParams::pultAttenSel, pultAttenSelAtt);
+
+    // ---- v0.13 CAB view: mic columns + room send -------------------------
+    setupChoice (micATypeBox, TLMParams::micAType, micATypeAtt);
+    setupChoice (micBTypeBox, TLMParams::micBType, micBTypeAtt);
+    setupUnitKnob (micAPos,      TLMParams::micAPos,   micAPosAtt);
+    setupUnitKnob (micADist,     TLMParams::micADist,  micADistAtt);
+    setupUnitKnob (micALevel,    TLMParams::micALevel, micALevelAtt);
+    setupUnitKnob (micBPos,      TLMParams::micBPos,   micBPosAtt);
+    setupUnitKnob (micBDist,     TLMParams::micBDist,  micBDistAtt);
+    setupUnitKnob (micBLevel,    TLMParams::micBLevel, micBLevelAtt);
+    setupUnitKnob (roomSendKnob, TLMParams::roomSend,  roomSendAtt);
 
     // ---- v0.11 SETTINGS view: Audio/MIDI device settings -------------------
     audioSettingsButton.getProperties().set ("flatBar", 1);   // same flat pill style as the bar buttons
@@ -179,7 +245,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     {
         const auto barText = juce::Colour (0xfff5eeda);
         for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton,
-                         &ampViewButton, &pedalsViewButton, &eqViewButton, &settingsButton })
+                         &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton, &settingsButton })
         {
             b->getProperties().set ("flatBar", 1);   // TLMLookAndFeel draws these flat (see isFlatBarButton)
             b->setColour (juce::TextButton::textColourOffId, barText);
@@ -208,7 +274,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // (re-assert after the flat-bar styling above, which sets both text
     // colours on every bar button including the pills)
     {
-        juce::TextButton* pills[3] = { &ampViewButton, &pedalsViewButton, &eqViewButton };
+        juce::TextButton* pills[4] = { &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton };
         for (auto* b : pills)
             b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
     }
@@ -291,11 +357,15 @@ void TLMAmpAudioProcessorEditor::applyView()
     const bool amp    = (view == View::amp);
     const bool pedals = (view == View::pedals);
     const bool eq     = (view == View::eq);
+    const bool cab    = (view == View::cab);
 
     if (view != View::settings)
         lastMainView = view;   // SETTINGS toggles back to here
 
-    backdrop.setViewMode (amp ? 0 : pedals ? 1 : view == View::settings ? 2 : 3);
+    backdrop.setViewMode (amp ? 0 : pedals ? 1 : view == View::settings ? 2 : eq ? 3 : 4);
+    backdrop.setEqUnit (eqUnit,
+                        processor.apvts.getRawParameterValue (TLMParams::paraOn)->load() > 0.5f,
+                        processor.apvts.getRawParameterValue (TLMParams::pultOn)->load() > 0.5f);
 
     for (auto* k : { &inputKnob, &gainKnob, &bassKnob, &midKnob, &trebleKnob, &presenceKnob, &outputKnob, &voiceKnob })
         k->setVisible (amp);
@@ -311,19 +381,45 @@ void TLMAmpAudioProcessorEditor::applyView()
     if (pedals)
         layoutPedals();
 
+    // EQ view: the unit switch + the shown unit's controls
+    paraUnitButton.setVisible (eq);
+    pultUnitButton.setVisible (eq);
+    paraUnitButton.setToggleState (eqUnit == 0, juce::dontSendNotification);
+    pultUnitButton.setToggleState (eqUnit == 1, juce::dontSendNotification);
+    const bool para = eq && eqUnit == 0, pult = eq && eqUnit == 1;
+    for (int i = 0; i < 4; ++i)
     {
-        juce::Slider* eqFaders[6] = { &eqHp, &eqBass, &eqMid, &eqTreble, &eqPresence, &eqLp };
-        for (auto* f : eqFaders)
-            f->setVisible (eq);
+        paraFreq[i].setVisible (para);
+        paraGain[i].setVisible (para);
     }
-    eqHpValue.setVisible (eq);
-    eqLpValue.setVisible (eq);
+    eqHp.setVisible (para);
+    eqLp.setVisible (para);
+    eqHpValue.setVisible (para);
+    eqLpValue.setVisible (para);
+    paraOnButton.setVisible (para);
+    pultLowBoost.setVisible (pult);
+    pultLowAtten.setVisible (pult);
+    pultHighBoost.setVisible (pult);
+    pultBandwidth.setVisible (pult);
+    pultHighAtten.setVisible (pult);
+    pultLowFreqBox.setVisible (pult);
+    pultHighFreqBox.setVisible (pult);
+    pultAttenSelBox.setVisible (pult);
+    pultOnButton.setVisible (pult);
+
+    // CAB view
+    micATypeBox.setVisible (cab);
+    micBTypeBox.setVisible (cab);
+    for (auto* k : { &micAPos, &micADist, &micALevel, &micBPos, &micBDist, &micBLevel, &roomSendKnob })
+        k->setVisible (cab);
+
     audioSettingsButton.setVisible (view == View::settings);
     audioSettingsNote.setVisible (view == View::settings);
 
     ampViewButton.setToggleState (amp, juce::dontSendNotification);
     pedalsViewButton.setToggleState (pedals, juce::dontSendNotification);
     eqViewButton.setToggleState (eq, juce::dontSendNotification);
+    cabViewButton.setToggleState (cab, juce::dontSendNotification);
     settingsButton.setToggleState (view == View::settings, juce::dontSendNotification);
 }
 
@@ -410,15 +506,16 @@ void TLMAmpAudioProcessorEditor::setupAmpKnob (juce::Slider& s, const char* para
     att = std::make_unique<SliderAttachment> (processor.apvts, paramId, s);
 }
 
-void TLMAmpAudioProcessorEditor::setupEqFader (juce::Slider& s, const char* paramId, std::unique_ptr<SliderAttachment>& att)
+// v0.13: the EQ units and the CAB view use rotary knobs in the black
+// barrel style (the pedal knob painter) - hardware, not faders.
+void TLMAmpAudioProcessorEditor::setupUnitKnob (juce::Slider& s, const char* paramId, std::unique_ptr<SliderAttachment>& att)
 {
-    s.setSliderStyle (juce::Slider::LinearVertical);
+    s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    s.setColour (juce::Slider::backgroundColourId, juce::Colours::transparentBlack);
-    s.setColour (juce::Slider::trackColourId, juce::Colours::transparentBlack);
-    s.setColour (juce::Slider::thumbColourId, juce::Colour (0xffd9bc7c));
+    s.setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
+    s.getProperties().set ("knob", "pedal");
     s.setPopupDisplayEnabled (true, true, this);
-    addChildComponent (s);   // applyView() reveals it on the EQ view
+    addChildComponent (s);   // applyView() reveals it on its view
     att = std::make_unique<SliderAttachment> (processor.apvts, paramId, s);
 }
 
@@ -476,24 +573,57 @@ void TLMAmpAudioProcessorEditor::resized()
 
     modeButton.setBounds (sc ({ 1168, y, 72, h }));
 
-    // view pills, centred under the TLM Signature title
-    ampViewButton.setBounds (sc ({ 510, 126, 84, 28 }));
-    pedalsViewButton.setBounds (sc ({ 602, 126, 96, 28 }));
-    eqViewButton.setBounds (sc ({ 706, 126, 64, 28 }));
+    // view pills, centred under the TLM Signature title (v0.13 order:
+    // PEDALS | AMP | CAB | EQ, following the signal chain)
+    pedalsViewButton.setBounds (sc ({ 464, 126, 96, 28 }));
+    ampViewButton.setBounds (sc ({ 568, 126, 84, 28 }));
+    cabViewButton.setBounds (sc ({ 660, 126, 84, 28 }));
+    eqViewButton.setBounds (sc ({ 752, 126, 64, 28 }));
 
     // TUNER and SETTINGS live in the bottom bar, at its left; the
     // "DEVELOPED BY Thawng Ling" credit is drawn at its right by the backdrop.
     tunerButton.setBounds (sc ({ 44, layout.bottomBar.getY() + 7, 64, 26 }));
     settingsButton.setBounds (sc ({ 116, layout.bottomBar.getY() + 7, 108, 26 }));
 
-    // EQ faders on the backdrop's EQ panel slots (six since v0.11)
+    // EQ view (v0.13): unit knobs on the backdrop's AmpLayout centres
+    for (int i = 0; i < 4; ++i)
     {
-        juce::Slider* faders[6] = { &eqHp, &eqBass, &eqMid, &eqTreble, &eqPresence, &eqLp };
-        for (int i = 0; i < 6; ++i)
-            faders[i]->setBounds (sc ({ AmpLayout::eqSlotCentreX (i) - 45, AmpLayout::eqFaderY, 90, AmpLayout::eqFaderH }));
+        paraFreq[i].setBounds (sc (juce::Rectangle<int> (76, 76).withCentre (AmpLayout::paraFreqCentre (i))));
+        paraGain[i].setBounds (sc (juce::Rectangle<int> (76, 76).withCentre (AmpLayout::paraGainCentre (i))));
     }
-    eqHpValue.setBounds (sc ({ AmpLayout::eqSlotCentreX (0) - 70, AmpLayout::eqFaderY + AmpLayout::eqFaderH + 54, 140, 18 }));
-    eqLpValue.setBounds (sc ({ AmpLayout::eqSlotCentreX (5) - 70, AmpLayout::eqFaderY + AmpLayout::eqFaderH + 54, 140, 18 }));
+    eqHp.setBounds (sc (juce::Rectangle<int> (56, 56).withCentre (AmpLayout::paraHpCentre())));
+    eqLp.setBounds (sc (juce::Rectangle<int> (56, 56).withCentre (AmpLayout::paraLpCentre())));
+    eqHpValue.setBounds (sc ({ AmpLayout::paraHpCentre().x - 60, AmpLayout::paraHpCentre().y + 66, 120, 18 }));
+    eqLpValue.setBounds (sc ({ AmpLayout::paraLpCentre().x - 60, AmpLayout::paraLpCentre().y + 66, 120, 18 }));
+    {
+        juce::Slider* pk[5] = { &pultLowBoost, &pultLowAtten, &pultHighBoost, &pultHighAtten, &pultBandwidth };
+        const juce::Point<int> pc[5] = { AmpLayout::pultKnobCentre (0), AmpLayout::pultKnobCentre (1),
+                                         AmpLayout::pultKnobCentre (2), AmpLayout::pultKnobCentre (3),
+                                         AmpLayout::pultBandwidthCentre() };
+        for (int i = 0; i < 5; ++i)
+            pk[i]->setBounds (sc (juce::Rectangle<int> (76, 76).withCentre (pc[i])));
+    }
+    pultLowFreqBox.setBounds (sc (AmpLayout::pultLowFreqBox()));
+    pultHighFreqBox.setBounds (sc (AmpLayout::pultHighFreqBox()));
+    pultAttenSelBox.setBounds (sc (AmpLayout::pultAttenSelBox()));
+    paraUnitButton.setBounds (sc ({ 830, 156, 130, 26 }));
+    pultUnitButton.setBounds (sc ({ 968, 156, 110, 26 }));
+    paraOnButton.setBounds (sc ({ 190, 156, 64, 26 }));
+    pultOnButton.setBounds (sc ({ 190, 156, 64, 26 }));
+
+    // CAB view (v0.13): mic type boxes + knobs on the backdrop's centres
+    micATypeBox.setBounds (sc (AmpLayout::micTypeBox (false)));
+    micBTypeBox.setBounds (sc (AmpLayout::micTypeBox (true)));
+    {
+        juce::Slider* mk[3] = { &micAPos, &micADist, &micALevel };
+        juce::Slider* mkB[3] = { &micBPos, &micBDist, &micBLevel };
+        for (int i = 0; i < 3; ++i)
+        {
+            mk[i]->setBounds (sc (juce::Rectangle<int> (56, 56).withCentre (AmpLayout::micKnobCentre (false, i))));
+            mkB[i]->setBounds (sc (juce::Rectangle<int> (56, 56).withCentre (AmpLayout::micKnobCentre (true, i))));
+        }
+    }
+    roomSendKnob.setBounds (sc (juce::Rectangle<int> (56, 56).withCentre (AmpLayout::roomKnobCentre())));
 
     // SETTINGS view: the Audio/MIDI button inside the About panel
     audioSettingsButton.setBounds (sc ({ 490, 478, 300, 36 }));
@@ -521,6 +651,15 @@ void TLMAmpAudioProcessorEditor::timerCallback()
 {
     for (auto& p : pedals)
         p->pollLed();
+
+    // v0.13: compressor gain-reduction meter (pedal index 2 = Compressor)
+    if (pedals.size() > 2)
+        pedals[2]->setCompGr (processor.compGrDb.load());
+
+    // v0.13: keep the EQ backdrop's unit lamps in sync with the parameters
+    backdrop.setEqUnit (eqUnit,
+                        processor.apvts.getRawParameterValue (TLMParams::paraOn)->load() > 0.5f,
+                        processor.apvts.getRawParameterValue (TLMParams::pultOn)->load() > 0.5f);
 
     // v0.8: adopt a pedal order loaded from DAW state while the editor is open
     // (preset loads replace the APVTS state directly, bypassing the processor's

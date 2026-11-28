@@ -235,6 +235,11 @@ public:
 
     void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool highlighted, bool down) override
     {
+        // v0.13: "plainText" buttons (the amp-head chooser) draw no pill at
+        // all - just their text on the background (Sam: transparency).
+        if ((int) b.getProperties().getWithDefault ("plainText", juce::var (0)) == 1)
+            return;
+
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
 
         if (isFlatBarButton (b))

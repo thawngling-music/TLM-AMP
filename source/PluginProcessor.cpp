@@ -112,6 +112,57 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
             ParameterID { TLMParams::eqLp, 1 }, "EQ Low Pass", lpRange, 20000.0f));
     }
 
+    // Parametric EQ (v0.13): four sweep bands, Mayer 3-in-1 ranges.
+    sw (TLMParams::paraOn, "Parametric EQ On", false);
+    {
+        auto band = [&params] (const char* id, const char* name, float lo, float hi, float centre, float def)
+        {
+            auto r = NormalisableRange<float> (lo, hi, 0.5f);
+            r.setSkewForCentre (centre);
+            params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, r, def));
+        };
+        band (TLMParams::paraFreq1, "Para Lo Freq",     20.0f,   200.0f,    63.0f,   100.0f);
+        band (TLMParams::paraFreq2, "Para Lo Mid Freq", 100.0f, 1000.0f,   316.0f,   400.0f);
+        band (TLMParams::paraFreq3, "Para Hi Mid Freq", 500.0f, 5000.0f,  1581.0f,  1600.0f);
+        band (TLMParams::paraFreq4, "Para Hi Freq",    2000.0f, 20000.0f, 6325.0f,  6300.0f);
+        auto gain = [&params] (const char* id, const char* name)
+        {
+            params.push_back (std::make_unique<AudioParameterFloat> (
+                ParameterID { id, 1 }, name, NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f));
+        };
+        gain (TLMParams::paraGain1, "Para Lo Gain");
+        gain (TLMParams::paraGain2, "Para Lo Mid Gain");
+        gain (TLMParams::paraGain3, "Para Hi Mid Gain");
+        gain (TLMParams::paraGain4, "Para Hi Gain");
+    }
+
+    // Pultec-style program EQ (v0.13)
+    sw   (TLMParams::pultOn,        "Pultec EQ On",   false);
+    knob (TLMParams::pultLowBoost,  "Pult Low Boost",  0.0f);
+    knob (TLMParams::pultLowAtten,  "Pult Low Atten",  0.0f);
+    knob (TLMParams::pultHighBoost, "Pult High Boost", 0.0f);
+    knob (TLMParams::pultBandwidth, "Pult Bandwidth",  5.0f);
+    knob (TLMParams::pultHighAtten, "Pult High Atten", 0.0f);
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::pultLowFreq, 1 },
+                      "Pult Low Freq", StringArray { "20", "30", "60", "100" }, 2));
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::pultHighFreq, 1 },
+                      "Pult High Freq", StringArray { "3", "4", "5", "8", "10", "12", "16" }, 3));
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::pultAttenSel, 1 },
+                      "Pult Atten Sel", StringArray { "5", "10", "20" }, 1));
+
+    // Cab mics (v0.13)
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::micAType, 1 },
+                      "Mic A Type", StringArray { "Dynamic 57", "Ribbon 160", "Condenser" }, 0));
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::micBType, 1 },
+                      "Mic B Type", StringArray { "Dynamic 57", "Ribbon 160", "Condenser" }, 1));
+    knob (TLMParams::micAPos,   "Mic A Position", 2.0f);
+    knob (TLMParams::micADist,  "Mic A Distance", 2.0f);
+    knob (TLMParams::micALevel, "Mic A Level",    8.0f);
+    knob (TLMParams::micBPos,   "Mic B Position", 5.0f);
+    knob (TLMParams::micBDist,  "Mic B Distance", 3.0f);
+    knob (TLMParams::micBLevel, "Mic B Level",    0.0f);
+    knob (TLMParams::roomSend,  "Room Send",      0.0f);
+
     StringArray models;
     for (auto* n : TLMParams::ampModelNames)
         models.add (n);
@@ -173,6 +224,24 @@ TLMAmpAudioProcessor::TLMAmpAudioProcessor()
     p.presence = get (TLMParams::presence); p.output   = get (TLMParams::output);
     p.eqHp     = get (TLMParams::eqHp);     p.eqLp     = get (TLMParams::eqLp);
 
+    p.paraOn   = get (TLMParams::paraOn);
+    p.paraFreq1 = get (TLMParams::paraFreq1); p.paraFreq2 = get (TLMParams::paraFreq2);
+    p.paraFreq3 = get (TLMParams::paraFreq3); p.paraFreq4 = get (TLMParams::paraFreq4);
+    p.paraGain1 = get (TLMParams::paraGain1); p.paraGain2 = get (TLMParams::paraGain2);
+    p.paraGain3 = get (TLMParams::paraGain3); p.paraGain4 = get (TLMParams::paraGain4);
+
+    p.pultOn = get (TLMParams::pultOn);
+    p.pultLowBoost = get (TLMParams::pultLowBoost);   p.pultLowAtten = get (TLMParams::pultLowAtten);
+    p.pultLowFreq  = get (TLMParams::pultLowFreq);    p.pultHighBoost = get (TLMParams::pultHighBoost);
+    p.pultBandwidth = get (TLMParams::pultBandwidth); p.pultHighFreq = get (TLMParams::pultHighFreq);
+    p.pultHighAtten = get (TLMParams::pultHighAtten); p.pultAttenSel = get (TLMParams::pultAttenSel);
+
+    p.micAType = get (TLMParams::micAType);   p.micAPos = get (TLMParams::micAPos);
+    p.micADist = get (TLMParams::micADist);   p.micALevel = get (TLMParams::micALevel);
+    p.micBType = get (TLMParams::micBType);   p.micBPos = get (TLMParams::micBPos);
+    p.micBDist = get (TLMParams::micBDist);   p.micBLevel = get (TLMParams::micBLevel);
+    p.roomSend = get (TLMParams::roomSend);
+
     p.gateOn   = get (TLMParams::gateOn);   p.gateThresh  = get (TLMParams::gateThresh);
     p.gateRelease = get (TLMParams::gateRelease); p.gateDepth = get (TLMParams::gateDepth);
 
@@ -226,8 +295,19 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     compressor.setRelease (180.0f);
 
     for (auto* f : { &driveHP, &driveLP, &inputHP, &dcBlock, &lowShelf, &midPeak, &highShelf, &presenceShelf,
-                     &cabHP, &cabBody, &cabNotch, &cabPres, &cabLP, &cabLP2, &eqHpFilter, &eqLpFilter })
+                     &cabHP, &cabBody, &cabNotch, &cabPres, &cabLP, &cabLP2, &eqHpFilter, &eqLpFilter,
+                     &pultLowBoostF, &pultLowAttenF, &pultLowDipF, &pultHighBoostF, &pultHighAttenF })
         f->prepare (spec);
+
+    // v0.13: EQ units + cab mics
+    for (auto& f : paraFilters)  f.prepare (spec);
+    for (auto& f : micAFilters)  f.prepare (spec);
+    for (auto& f : micBFilters)  f.prepare (spec);
+    roomFx.prepare (spec);
+    roomFx.reset();
+    micScratchA.setSize ((int) numCh, samplesPerBlock);
+    micScratchB.setSize ((int) numCh, samplesPerBlock);
+    lastPara[0] = 1e9f;   // force a coefficient refresh on the first block
 
     *eqHpFilter.state = *Coeffs::makeHighPass (sr, 10.0f, 0.707f);      // v0.11 master EQ (defaults = open)
     *eqLpFilter.state = *Coeffs::makeLowPass  (sr, 20000.0f, 0.707f);
@@ -308,8 +388,13 @@ void TLMAmpAudioProcessor::updateParameters()
     compressor.setAttack (2.0f + p.compAttack->load() * 6.0f);
     compMakeup.setGainDecibels (compAmt * 7.0f + knobToDb (p.compLevel->load(), 1.5f));
 
-    // Built-in preamp
-    ampDriveSmooth.setTargetValue (vo.driveMul * (0.6f + p.gain->load() * 0.95f));
+    // Built-in preamp. v0.12 gain staging (Sam's ear-test: "Gain mostly
+    // raises volume"): the drive target is tapered - unchanged at gain 0,
+    // about x1.19 at the 3.5 default, about x1.59 at gain 10 - and the
+    // makeup below compensates with a gentler exponent, so turning Gain up
+    // adds saturation much faster than loudness.
+    const float gainKnob = p.gain->load();
+    ampDriveSmooth.setTargetValue (vo.driveMul * (0.6f + gainKnob * 0.95f + gainKnob * gainKnob * 0.06f));
     driveBias = vo.bias;
     ampStage2 = vo.stage2;
     ampSag = vo.sag;
@@ -401,6 +486,78 @@ void TLMAmpAudioProcessor::updateParameters()
         const float lpHz = p.eqLp->load();
         if (changed (lpHz, lastEqLp))
             *eqLpFilter.state = *Coeffs::makeLowPass (sampleRate, juce::jmin (lpHz, (float) (sampleRate * 0.49)), 0.707f);
+    }
+
+    // Parametric EQ (v0.13): four peaking bands, broad musical Q
+    {
+        Atom freqs[4] = { p.paraFreq1, p.paraFreq2, p.paraFreq3, p.paraFreq4 };
+        Atom gains[4] = { p.paraGain1, p.paraGain2, p.paraGain3, p.paraGain4 };
+        static constexpr float bandQ[4] = { 0.85f, 0.9f, 0.9f, 0.85f };
+        for (int i = 0; i < 4; ++i)
+        {
+            const float f = freqs[i]->load(), gDb = gains[i]->load();
+            if (changed (f, lastPara[i]) | changed (gDb, lastPara[4 + i]))
+                *paraFilters[i].state = *Coeffs::makePeakFilter (sampleRate, f, bandQ[i],
+                                                                 Decibels::decibelsToGain (gDb));
+        }
+    }
+
+    // Pultec-style EQ (v0.13). Knob 0..10 maps: low boost up to +13.5 dB,
+    // low atten up to -15 dB shelf PLUS a dip peak just above the shelf
+    // (that interaction is the low-end trick), high boost up to +16 dB
+    // peak whose Q narrows/widens with BANDWIDTH, high atten shelf -14 dB.
+    {
+        static constexpr float lowHz[4]   = { 20.0f, 30.0f, 60.0f, 100.0f };
+        static constexpr float highHz[7]  = { 3000.0f, 4000.0f, 5000.0f, 8000.0f, 10000.0f, 12000.0f, 16000.0f };
+        static constexpr float attenHz[3] = { 5000.0f, 10000.0f, 20000.0f };
+        const float vals[8] = { p.pultLowBoost->load(), p.pultLowAtten->load(), p.pultLowFreq->load(),
+                                p.pultHighBoost->load(), p.pultBandwidth->load(), p.pultHighFreq->load(),
+                                p.pultHighAtten->load(), p.pultAttenSel->load() };
+        bool any = false;
+        for (int i = 0; i < 8; ++i) any |= changed (vals[i], lastPult[i]);
+        if (any)
+        {
+            const float lf = lowHz[juce::jlimit (0, 3, (int) vals[2])];
+            const float hf = highHz[juce::jlimit (0, 6, (int) vals[5])];
+            const float af = attenHz[juce::jlimit (0, 2, (int) vals[7])];
+            *pultLowBoostF.state  = *Coeffs::makeLowShelf  (sampleRate, lf, 0.7f, Decibels::decibelsToGain (vals[0] * 1.35f));
+            *pultLowAttenF.state  = *Coeffs::makeLowShelf  (sampleRate, lf, 0.7f, Decibels::decibelsToGain (-vals[1] * 1.50f));
+            *pultLowDipF.state    = *Coeffs::makePeakFilter (sampleRate, juce::jmin (lf * 2.2f, (float) (sampleRate * 0.40)), 1.1f,
+                                                             Decibels::decibelsToGain (-vals[1] * 0.55f));
+            *pultHighBoostF.state = *Coeffs::makePeakFilter (sampleRate, juce::jmin (hf, (float) (sampleRate * 0.45)),
+                                                             3.4f - vals[4] * 0.27f, Decibels::decibelsToGain (vals[3] * 1.6f));
+            *pultHighAttenF.state = *Coeffs::makeHighShelf (sampleRate, juce::jmin (af, (float) (sampleRate * 0.45)), 0.7f,
+                                                            Decibels::decibelsToGain (-vals[6] * 1.4f));
+        }
+    }
+
+    // Cab mics (v0.13): per mic - a presence peak (type + position), a low
+    // shelf (proximity + type warmth), a high shelf (type air/darkness) and
+    // a distance low-pass. Position 0 = cone centre (bright, full bass),
+    // 10 = cone edge (soft, lean). Distance 0 = on the grille, 10 = back.
+    {
+        auto updateMic = [this, &changed] (Atom typeA, Atom posA, Atom distA, Duplicator* filters, float* last)
+        {
+            const float type = typeA->load(), pos = posA->load(), dist = distA->load();
+            if (! (changed (type, last[0]) | changed (pos, last[1]) | changed (dist, last[2])))
+                return;
+            const int t = juce::jlimit (0, 2, (int) type);
+            const float centre = 1.0f - pos / 10.0f;                    // 1 at the cone centre
+            static constexpr float peakHz[3]  = { 4800.0f, 3000.0f, 3200.0f };
+            static constexpr float peakDb[3]  = { 3.2f, 0.8f, 1.6f };
+            static constexpr float lowDb[3]   = { -0.8f, 1.5f, 0.3f };
+            static constexpr float highDb[3]  = { 0.0f, -4.0f, 2.8f };
+            static constexpr float highHzT[3] = { 9000.0f, 7500.0f, 10500.0f };
+            *filters[0].state = *Coeffs::makePeakFilter (sampleRate, peakHz[t], 0.9f,
+                                                         Decibels::decibelsToGain (peakDb[t] + centre * 2.2f));
+            *filters[1].state = *Coeffs::makeLowShelf (sampleRate, 160.0f, 0.7f,
+                                                       Decibels::decibelsToGain (lowDb[t] + centre * 2.4f));
+            *filters[2].state = *Coeffs::makeHighShelf (sampleRate, highHzT[t], 0.7f,
+                                                        Decibels::decibelsToGain (highDb[t]));
+            *filters[3].state = *Coeffs::makeLowPass (sampleRate, juce::jmin (17000.0f - dist * 1050.0f, (float) (sampleRate * 0.45)), 0.707f);
+        };
+        updateMic (p.micAType, p.micAPos, p.micADist, micAFilters, lastMicA);
+        updateMic (p.micBType, p.micBPos, p.micBDist, micBFilters, lastMicB);
     }
 
     // Chorus pedal
@@ -555,11 +712,25 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         driveKSmooth.skip (numSamples * 2);
     }
 
-    // 3) Compressor pedal (optical-style)
+    // 3) Compressor pedal (optical-style). v0.13: the gain reduction is
+    // measured around the compressor (peak in vs peak out) and published
+    // for the pedal's LED meter row.
     if (p.compOn->load() > 0.5f && compAmt > 0.001f)
     {
+        const float inPeak = monoBlock.getMagnitude();
         compressor.process (mctx);
         compMakeup.process (mctx);
+        const float outPeak = monoBlock.getMagnitude();
+        float gr = 0.0f;
+        if (inPeak > 1.0e-5f && outPeak > 1.0e-5f)
+            gr = juce::jmax (0.0f, juce::Decibels::gainToDecibels (inPeak) - juce::Decibels::gainToDecibels (outPeak));
+        compGrSmooth = juce::jmax (gr, compGrSmooth * 0.92f);
+        compGrDb.store (compGrSmooth);
+    }
+    else
+    {
+        compGrSmooth *= 0.92f;
+        compGrDb.store (compGrSmooth);
     }
 
     // 4) Amp head: NAM model if one is loaded, otherwise the built-in tube-style preamp
@@ -584,7 +755,7 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         {
             const float k = ampDriveSmooth.getNextValue();
             const float g = std::cbrt (k);                    // total drive split geometrically over 3 stages
-            const float makeup = 0.9f / std::sqrt (k + 1e-4f);
+            const float makeup = 0.9f / std::pow (k + 1e-4f, 0.60f);   // v0.12: gentler than sqrt, so drive outgrows loudness
 
             // stage 1: asymmetric tanh (even harmonics, warmth)
             float y = std::tanh (d[i] * g + driveBias) - tanhBias;
@@ -670,6 +841,71 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     if (irLoaded.load())
         cabIR.process (fctx);
 
+    // 6.2) Cab mics (v0.13, CAB view): each mic re-voices the cab signal
+    // through its own EQ chain (see updateParameters), the two are blended
+    // by their LEVEL knobs, and the room send adds a small-room ambience.
+    // With both levels at 0 and no room, the section passes the cab signal
+    // through untouched (the dry path below is only replaced when a mic
+    // is actually up).
+    {
+        auto micGain = [] (float knob) { const float n = knob / 10.0f; return std::pow (n, 1.5f) * 1.15f; };
+        const float gA = micGain (p.micALevel->load());
+        const float gB = micGain (p.micBLevel->load());
+        const float room = p.roomSend->load() / 10.0f;
+
+        if (gA > 0.001f || gB > 0.001f || room > 0.001f)
+        {
+            const int nCh = stereoOut ? juce::jmin (2, numCh) : 1;
+
+            if (gB > 0.001f && numSamples <= micScratchB.getNumSamples())
+            {
+                for (int ch = 0; ch < nCh; ++ch)
+                    micScratchB.copyFrom (ch, 0, buffer, ch, 0, numSamples);
+                juce::dsp::AudioBlock<float> bBlock (micScratchB.getArrayOfWritePointers(), (size_t) nCh, (size_t) numSamples);
+                juce::dsp::ProcessContextReplacing<float> bctx (bBlock);
+                for (auto& f : micBFilters)
+                    f.process (bctx);
+            }
+
+            if (gA > 0.001f)
+            {
+                for (auto& f : micAFilters)
+                    f.process (fctx);
+                for (int ch = 0; ch < nCh; ++ch)
+                {
+                    float* d = buffer.getWritePointer (ch);
+                    const float* b = micScratchB.getReadPointer (ch);
+                    if (gB > 0.001f && numSamples <= micScratchB.getNumSamples())
+                        for (int i = 0; i < numSamples; ++i) d[i] = d[i] * gA + b[i] * gB;
+                    else
+                        for (int i = 0; i < numSamples; ++i) d[i] *= gA;
+                }
+            }
+            else if (gB > 0.001f && numSamples <= micScratchB.getNumSamples())
+            {
+                for (int ch = 0; ch < nCh; ++ch)
+                {
+                    float* d = buffer.getWritePointer (ch);
+                    const float* b = micScratchB.getReadPointer (ch);
+                    for (int i = 0; i < numSamples; ++i) d[i] = b[i] * gB;
+                }
+            }
+
+            if (room > 0.001f)
+            {
+                juce::dsp::Reverb::Parameters rp;
+                rp.roomSize = 0.32f;
+                rp.damping = 0.55f;
+                rp.wetLevel = room * 0.55f;
+                rp.dryLevel = 1.0f;          // send-style: dry stays, room is added
+                rp.width = 1.0f;
+                rp.freezeMode = 0.0f;
+                roomFx.setParameters (rp);
+                roomFx.process (fctx);
+            }
+        }
+    }
+
     // Chorus
     if (p.chorusOn->load() > 0.5f && chorusAmt > 0.001f)
         chorusFx.process (left, right, numSamples);
@@ -718,6 +954,31 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         eqHpFilter.process (fctx);
     if (p.eqLp->load() < 19990.0f)
         eqLpFilter.process (fctx);
+
+    // 6.6) EQ units (v0.13, EQ view). Both default OFF, so older presets
+    // and states are bit-identical. Parametric first, then the Pultec -
+    // precise correction before program colour, like a real chain.
+    if (p.paraOn->load() > 0.5f)
+        for (auto& f : paraFilters)
+            f.process (fctx);
+
+    if (p.pultOn->load() > 0.5f)
+    {
+        pultLowBoostF.process (fctx);
+        pultLowAttenF.process (fctx);
+        pultLowDipF.process (fctx);
+        pultHighBoostF.process (fctx);
+        pultHighAttenF.process (fctx);
+
+        // the Pultec's tube stage: a whisper of even-order warmth
+        const float bias = 0.015f, biasComp = std::tanh (bias);
+        for (int ch = 0; ch < (stereoOut ? juce::jmin (2, numCh) : 1); ++ch)
+        {
+            float* d = buffer.getWritePointer (ch);
+            for (int i = 0; i < numSamples; ++i)
+                d[i] = (std::tanh (d[i] * 1.12f + bias) - biasComp) * 0.95f;
+        }
+    }
 
     // 7) Output
     outputGain.process (fctx);

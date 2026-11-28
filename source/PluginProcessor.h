@@ -26,6 +26,52 @@ namespace TLMParams
     inline constexpr const char* eqHp = "eq_hp";   // high-pass, 10..1000 Hz
     inline constexpr const char* eqLp = "eq_lp";   // low-pass, 1000..20000 Hz
 
+    // Parametric EQ (v0.13, EQ view PARAMETRIC unit): four peaking bands in
+    // the layout Sam approved from the John Mayer 3-in-1 - each band sweeps
+    // a frequency and boosts/cuts +/-12 dB. The unit's side knobs are the
+    // v0.11 eq_hp / eq_lp filters above. paraOn defaults OFF, so states and
+    // presets written before v0.13 sound exactly as before.
+    inline constexpr const char* paraOn    = "para_on";
+    inline constexpr const char* paraFreq1 = "para_freq1";   // 20..200 Hz
+    inline constexpr const char* paraFreq2 = "para_freq2";   // 100..1000 Hz
+    inline constexpr const char* paraFreq3 = "para_freq3";   // 500..5000 Hz
+    inline constexpr const char* paraFreq4 = "para_freq4";   // 2000..20000 Hz
+    inline constexpr const char* paraGain1 = "para_gain1";   // -12..+12 dB
+    inline constexpr const char* paraGain2 = "para_gain2";
+    inline constexpr const char* paraGain3 = "para_gain3";
+    inline constexpr const char* paraGain4 = "para_gain4";
+
+    // Pultec-style program EQ (v0.13, EQ view PULTEC unit): TLM's own
+    // "Signature Program Equalizer" - low BOOST + ATTEN at one selected
+    // frequency (the famous boost-and-cut low-end trick), high BOOST with a
+    // BANDWIDTH control, high ATTEN on a selected shelf. pultOn defaults OFF.
+    inline constexpr const char* pultOn        = "pult_on";
+    inline constexpr const char* pultLowBoost  = "pult_low_boost";   // knob 0..10
+    inline constexpr const char* pultLowAtten  = "pult_low_atten";   // knob 0..10
+    inline constexpr const char* pultLowFreq   = "pult_low_freq";    // choice 20/30/60/100 CPS
+    inline constexpr const char* pultHighBoost = "pult_high_boost";  // knob 0..10
+    inline constexpr const char* pultBandwidth = "pult_bandwidth";   // knob 0..10 (sharp..broad)
+    inline constexpr const char* pultHighFreq  = "pult_high_freq";   // choice 3/4/5/8/10/12/16 KCS
+    inline constexpr const char* pultHighAtten = "pult_high_atten";  // knob 0..10
+    inline constexpr const char* pultAttenSel  = "pult_atten_sel";   // choice 5/10/20 KCS
+
+    // Cab mics (v0.13, CAB view): two EQ-modelled microphones in front of
+    // the cab (one per speaker) plus a room send. Each mic has a type
+    // (Dynamic 57 / Ribbon 160 / Condenser), a POSITION (centre..edge), a
+    // DISTANCE and a LEVEL. Defaults: mic A up (level 8), mic B off, room
+    // off - and with B and room at 0 the section still re-voices the cab
+    // through mic A, which is the point of the view; presets written before
+    // v0.13 get mic A at its defaults.
+    inline constexpr const char* micAType  = "mic_a_type";
+    inline constexpr const char* micAPos   = "mic_a_pos";
+    inline constexpr const char* micADist  = "mic_a_dist";
+    inline constexpr const char* micALevel = "mic_a_level";
+    inline constexpr const char* micBType  = "mic_b_type";
+    inline constexpr const char* micBPos   = "mic_b_pos";
+    inline constexpr const char* micBDist  = "mic_b_dist";
+    inline constexpr const char* micBLevel = "mic_b_level";
+    inline constexpr const char* roomSend  = "room_send";
+
     // Gate pedal
     inline constexpr const char* gateOn      = "gate_on";
     inline constexpr const char* gateThresh  = "gate_thresh";
@@ -165,6 +211,10 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<float> outLevel { 0.0f };
 
+    // v0.13: compressor gain reduction in dB (smoothed estimate measured
+    // around the compressor in processBlock) for the pedal's LED meter row.
+    std::atomic<float> compGrDb { 0.0f };
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     void updateParameters();
@@ -180,6 +230,9 @@ private:
     struct Ptrs
     {
         Atom power, stereo, input, gain, voice, bass, mid, treble, presence, output, eqHp, eqLp,
+             paraOn, paraFreq1, paraFreq2, paraFreq3, paraFreq4, paraGain1, paraGain2, paraGain3, paraGain4,
+             pultOn, pultLowBoost, pultLowAtten, pultLowFreq, pultHighBoost, pultBandwidth, pultHighFreq, pultHighAtten, pultAttenSel,
+             micAType, micAPos, micADist, micALevel, micBType, micBPos, micBDist, micBLevel, roomSend,
              gateOn, gateThresh, gateRelease, gateDepth,
              driveOn, drive, driveTone, driveLevel,
              compOn, comp, compAttack, compLevel,
@@ -218,6 +271,15 @@ private:
     Duplicator cabHP, cabBody, cabNotch, cabPres, cabLP, cabLP2;
     // master EQ filters (v0.11): run on the stereo FX block, after reverb, before the output gain
     Duplicator eqHpFilter, eqLpFilter;
+
+    // v0.13 EQ units + cab section (all run on the stereo FX block)
+    Duplicator paraFilters[4];                                   // parametric bands
+    Duplicator pultLowBoostF, pultLowAttenF, pultLowDipF,        // Pultec: boost shelf, atten shelf, atten dip peak
+               pultHighBoostF, pultHighAttenF;                   //         boost peak, atten shelf
+    Duplicator micAFilters[4], micBFilters[4];                   // per mic: peak, low shelf, high shelf, distance LP
+    juce::dsp::Reverb roomFx;                                    // CAB view room send
+    juce::AudioBuffer<float> micScratchA, micScratchB;           // mic blend work buffers
+    float compGrSmooth = 0.0f;                                   // gain-reduction meter smoothing (audio thread)
     juce::dsp::Oversampling<float> ampOS   { 2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };   // 4x (amp only)
     juce::dsp::Oversampling<float> driveOS { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };
     ModChorus chorusFx;
@@ -251,6 +313,9 @@ private:
 
     // Last-applied values so filter coefficients only update when something changes
     float lastEqHp = 1e9f, lastEqLp = 1e9f;
+    float lastPara[8] = { 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f };   // freq1..4, gain1..4
+    float lastPult[8] = { 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f };   // lowBoost, lowAtten, lowFreq, highBoost, bw, highFreq, highAtten, attenSel
+    float lastMicA[3] = { 1e9f, 1e9f, 1e9f }, lastMicB[3] = { 1e9f, 1e9f, 1e9f };   // type, pos, dist per mic
     float lastBass = 1e9f, lastMid = 1e9f, lastTreble = 1e9f, lastPres = 1e9f, lastCab = 1e9f,
           lastDriveTone = 1e9f, lastHp = 1e9f, lastMidHz = 1e9f,
           lastCabBody = 1e9f, lastCabDip = 1e9f, lastCabPres = 1e9f;

@@ -137,7 +137,8 @@ public:
     {
         juce::String name, subtitle;
         juce::Colour top, bottom, text;      // enclosure gradient + control lettering
-        juce::Colour band, bandText;         // name band across the lower middle
+        juce::Colour band, bandText;         // (v0.13: no name band any more - kept for layout compat)
+        bool showGr = false;                 // v0.13: compressor only - blue gain-reduction LED row
         const char* onId;
         std::array<const char*, 3> ids;
         std::array<const char*, 3> labels;
@@ -161,6 +162,17 @@ public:
 
         addAndMakeVisible (footSwitch);
         onAttachment = std::make_unique<ButtonAttachment> (apvts, spec.onId, footSwitch);
+    }
+
+    // v0.13: the editor timer feeds the compressor's measured gain
+    // reduction (dB) here for its LED meter row.
+    void setCompGr (float db)
+    {
+        if (std::abs (db - grDb) > 0.4f)
+        {
+            grDb = db;
+            repaint();
+        }
     }
 
     // called from the editor timer so the LED follows host automation / preset changes
@@ -266,8 +278,10 @@ public:
         // v0.8: the finish is pushed more saturated and glossier ("wet" look) than
         // the dry matte v0.7 rendering - richer colour, stronger sheen and a
         // distinct vertical gloss streak down the face.
-        const auto bodyTop = spec.top.withMultipliedSaturation (1.35f).brighter (0.05f);
-        const auto bodyBot = spec.bottom.withMultipliedSaturation (1.35f);
+        // v0.13: matte solid nature tones (Sam) - no saturation push, the
+        // colours in the Spec are used as-is.
+        const auto bodyTop = spec.top;
+        const auto bodyBot = spec.bottom;
         g.setGradientFill (juce::ColourGradient (bodyTop, 0.0f, r.getY(), bodyBot, 0.0f, r.getBottom(), false));
         g.fillRoundedRectangle (r, 12.0f);
         {
@@ -276,21 +290,15 @@ public:
             clip.addRoundedRectangle (r, 12.0f);
             g.reduceClipRegion (clip);
 
-            juce::ColourGradient sheen (juce::Colours::black.withAlpha (0.15f), r.getX(), 0.0f,
-                                        juce::Colours::black.withAlpha (0.15f), r.getRight(), 0.0f, false);
-            sheen.addColour (0.28, juce::Colours::white.withAlpha (0.24f));
-            sheen.addColour (0.55, juce::Colours::white.withAlpha (0.05f));
-            sheen.addColour (0.85, juce::Colours::black.withAlpha (0.08f));
+            juce::ColourGradient sheen (juce::Colours::black.withAlpha (0.10f), r.getX(), 0.0f,
+                                        juce::Colours::black.withAlpha (0.10f), r.getRight(), 0.0f, false);
+            sheen.addColour (0.28, juce::Colours::white.withAlpha (0.09f));   // v0.13: matte - just a breath of sheen
+            sheen.addColour (0.55, juce::Colours::white.withAlpha (0.02f));
+            sheen.addColour (0.85, juce::Colours::black.withAlpha (0.05f));
             g.setGradientFill (sheen);
             g.fillRect (r);
 
-            // gloss streak: a soft vertical band of reflected light, left of centre
-            juce::ColourGradient streak (juce::Colours::transparentWhite, r.getX() + r.getWidth() * 0.22f, 0.0f,
-                                         juce::Colours::transparentWhite, r.getX() + r.getWidth() * 0.52f, 0.0f, false);
-            streak.addColour (0.45, juce::Colours::white.withAlpha (0.15f));
-            streak.addColour (0.62, juce::Colours::white.withAlpha (0.10f));
-            g.setGradientFill (streak);
-            g.fillRect (r);
+            // (v0.13: the v0.8 gloss streak is gone - matte finish)
 
             juce::Random rng (spec.name.hashCode());
             for (int i = 0; i < 260; ++i)
@@ -307,8 +315,8 @@ public:
                 g.fillRect (x, y, 1.0f, 1.0f);
             }
 
-            // top edge catch-light (stronger in v0.8) + a floor bounce along the bottom
-            g.setColour (juce::Colours::white.withAlpha (0.34f));
+            // top edge catch-light (soft in v0.13) + a floor bounce along the bottom
+            g.setColour (juce::Colours::white.withAlpha (0.16f));
             g.fillRect (r.getX() + 8.0f, r.getY(), r.getWidth() - 16.0f, 2.0f);
             g.setColour (juce::Colours::white.withAlpha (0.07f));
             g.fillRect (r.getX() + 10.0f, r.getBottom() - 3.0f, r.getWidth() - 20.0f, 2.0f);
@@ -374,22 +382,35 @@ public:
         g.setColour (juce::Colours::white.withAlpha (ledOn ? 0.55f : 0.2f));
         g.fillEllipse (led.x - 3.0f, led.y - 4.0f, 3.5f, 2.5f);
 
-        // bold name band across the lower middle, with the pedal's name
-        auto band = juce::Rectangle<float> (12.0f, 164.0f * yS, w - 24.0f, 38.0f * yS);
-        g.setColour (juce::Colours::black.withAlpha (0.35f));
-        g.fillRoundedRectangle (band.translated (0.0f, 2.0f), 4.0f);
-        const auto bandCol = spec.band.withMultipliedSaturation (1.3f);
-        g.setGradientFill (juce::ColourGradient (bandCol.brighter (0.12f), 0.0f, band.getY(), bandCol.darker (0.25f), 0.0f, band.getBottom(), false));
-        g.fillRoundedRectangle (band, 4.0f);
-        // wet gloss across the band's top half (v0.8)
-        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.20f), 0.0f, band.getY(),
-                                                 juce::Colours::transparentWhite, 0.0f, band.getCentreY(), false));
-        g.fillRoundedRectangle (band.withHeight (band.getHeight() * 0.5f), 4.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.18f));
-        g.drawRoundedRectangle (band.reduced (0.75f), 4.0f, 1.0f);
-        g.setColour (spec.bandText);
+        // v0.13: the name is plain printed text now (Sam) - no banner plate.
+        g.setColour (spec.text);
         g.setFont (TLMLookAndFeel::makeFont (15.5f * wS, true, 0.10f));
-        g.drawText (spec.name.toUpperCase(), band.toNearestInt(), juce::Justification::centred, false);
+        g.drawText (spec.name.toUpperCase(), juce::Rectangle<int> (0, (int) std::lround (148.0f * yS), (int) w, 22), juce::Justification::centred, false);
+
+        // v0.13: compressor gain-reduction meter - a row of blue LEDs lit
+        // by the processor's measured GR (0..20 dB across 8 LEDs).
+        if (spec.showGr)
+        {
+            const int lit = juce::jlimit (0, 8, (int) std::lround (grDb / 20.0f * 8.0f));
+            const float rowY = 181.0f * yS, spacing = 13.0f * wS, x0 = w * 0.5f - spacing * 3.5f;
+            g.setColour (spec.text.withAlpha (0.75f));
+            g.setFont (TLMLookAndFeel::makeFont (6.5f, true, 0.18f));
+            g.drawText ("GAIN REDUCTION", juce::Rectangle<int> (0, (int) std::lround (168.0f * yS), (int) w, 9), juce::Justification::centred, false);
+            for (int i = 0; i < 8; ++i)
+            {
+                const float lx = x0 + (float) i * spacing;
+                g.setColour (juce::Colour (0xff10131c));
+                g.fillEllipse (lx - 4.0f, rowY - 4.0f, 8.0f, 8.0f);
+                g.setColour (i < lit ? juce::Colour (0xff5aa2ff) : juce::Colour (0xff223349));
+                g.fillEllipse (lx - 3.0f, rowY - 3.0f, 6.0f, 6.0f);
+            }
+        }
+
+        // v0.13: small gold script TLM above the footswitch, on every pedal
+        // (same script + gold as the amp panel logo).
+        g.setColour (juce::Colour (0xffc9a227));
+        g.setFont (TLMLookAndFeel::makeScript (16.0f * wS));
+        g.drawText ("TLM", juce::Rectangle<int> (0, (int) std::lround ((spec.showGr ? 190.0f : 184.0f) * yS), (int) w, 18), juce::Justification::centred, false);
 
         // maker's brand line at the very bottom
         g.setColour (spec.text.withAlpha (0.85f));
@@ -407,6 +428,7 @@ private:
     }
 
     Spec spec;
+    float grDb = 0.0f;   // v0.13: compressor gain reduction for the LED row
     std::array<juce::Slider, 3> knobs;
     std::array<std::unique_ptr<SliderAttachment>, 3> attachments;
     FootSwitch footSwitch;
