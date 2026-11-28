@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.13.0)
+project(TLMAmp VERSION 0.14.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -74,24 +74,33 @@ juce_add_plugin(TLMAmp
 # drawn by AmpBackdrop with the real knobs overlaid on the blank panel.
 # v0.13: new amp artworks (small grille plate, sticker touching it) and
 # one dual-mic cab artwork per voice for the CAB view. File names in the
-# repo landed as IMG_4024.JPG (Clean) / IMG_4025.JPG (Warm) /
-# IMG_4026.JPG (Crimson) and IMG_4027.JPG / IMG_4028.JPG /
-# IMG_4029.JPG (the matching cabs) - iOS renames chat uploads, and
-# Muse verified each file visually before pointing the code at it.
-# Their BinaryData symbols, per JUCE 8.0.4's generator ('.' -> '_',
-# '-' dropped, case kept), are IMG_4024_JPG .. IMG_4029_JPG, and
+# repo are amp-clean.png (Clean) / amp-warm.png (Warm) /
+# amp-crimson.png (Crimson) and cab-clean.png / cab-warm.png /
+# cab-crimson.png - v0.14 transparent PNGs (baked backgrounds keyed
+# out by Muse, warm body colours verified fully opaque). Their
+# BinaryData symbols, per JUCE 8.0.4's generator ('.' -> '_',
+# '-' dropped, case kept), are ampclean_png / ampwarm_png /
+# ampcrimson_png / cabclean_png / cabwarm_png / cabcrimson_png, and
 # AmpBackdrop loads them by those symbols directly, like the sticker.
 juce_add_binary_data(TLMImages
     HEADER_NAME BinaryData.h
     NAMESPACE BinaryData
     SOURCES
         source/sam-sticker.png
-        source/IMG_4024.JPG
-        source/IMG_4025.JPG
-        source/IMG_4026.JPG
-        source/IMG_4027.JPG
-        source/IMG_4028.JPG
-        source/IMG_4029.JPG)
+        source/IMG_4033.PNG
+        source/IMG_4034.PNG
+        source/IMG_4035.PNG
+        source/IMG_4036.PNG
+        source/IMG_4037.PNG
+        source/IMG_4038.PNG
+        source/pedal-gate.png
+        source/pedal-drive.png
+        source/pedal-comp.png
+        source/pedal-chorus.png
+        source/pedal-delay.png
+        source/pedal-reverb.png
+        source/knob.png
+        source/switch.png)
 
 target_sources(TLMAmp PRIVATE
     source/PluginProcessor.cpp
