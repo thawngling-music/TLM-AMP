@@ -530,8 +530,8 @@ private:
 
         // faint separators between the row's control groups
         g.setColour (juce::Colour (0xff43301d).withAlpha (0.28f));
-        g.fillRect (584, L.bar.getY() + 10, 1, 34);
-        g.fillRect (860, L.bar.getY() + 10, 1, 34);
+        g.fillRect (584, L.bar.getY() + 6, 1, 58);
+        g.fillRect (860, L.bar.getY() + 6, 1, 58);
     }
 
     void paintStripText (juce::Graphics& g)
@@ -731,7 +731,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.15.1", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.16.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);

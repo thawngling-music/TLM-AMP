@@ -363,7 +363,9 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     lastCabBody = lastCabDip = lastCabPres = 1e9f;
 
     nam.prepare (sr, samplesPerBlock);
+    rtn.prepare (sr, samplesPerBlock);
     restoreNamFromState();
+    restoreRtnFromState();
     restoreIrFromState();
 }
 
@@ -378,7 +380,7 @@ void TLMAmpAudioProcessor::updateParameters()
     const auto& vo = voicings[v];
 
     inputGain.setGainDecibels  (knobToDb (p.input->load(),  2.4f));
-    outputGain.setGainDecibels (knobToDb (p.output->load(), 2.4f) + (nam.isLoaded() ? 0.0f : vo.trimDb));
+    outputGain.setGainDecibels (knobToDb (p.output->load(), 2.4f) + ((nam.isLoaded() || rtn.isLoaded()) ? 0.0f : vo.trimDb));
     namInGain.setGainDecibels  ((p.gain->load() - 3.5f) * 2.4f);
 
     // Compressor pedal: one knob controls threshold / ratio / makeup
@@ -749,12 +751,23 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
-    // 4) Amp head: NAM model if one is loaded, otherwise the built-in tube-style preamp
+    // 4) Amp head: NAM model if one is loaded, else an RTNeural
+    // capture (v0.16), otherwise the built-in tube-style preamp
     const bool useNam = nam.isLoaded();
+    const bool useRtn = ! useNam && rtn.isLoaded();
     if (useNam)
     {
         namInGain.process (mctx);
         nam.process (mono, numSamples);
+    }
+    else if (useRtn)
+    {
+        // Conditioned models take the GAIN knob as their parameter and
+        // manage drive themselves, so the input stays at unity; plain
+        // (unconditioned) captures get the NAM-style input drive.
+        if (! rtn.isConditioned())
+            namInGain.process (mctx);
+        rtn.process (mono, numSamples, juce::jlimit (0.0f, 1.0f, p.gain->load() / 10.0f));
     }
     else
     {
@@ -1042,6 +1055,42 @@ void TLMAmpAudioProcessor::restoreNamFromState()
 }
 
 //==============================================================================
+// RTNeural captures (v0.16)
+void TLMAmpAudioProcessor::loadRtnFile (const juce::File& file)
+{
+    lastRtnFolder = file.getParentDirectory();
+    apvts.state.setProperty ("rtnPath", file.getFullPathName(), nullptr);
+    rtn.loadAsync (file);
+}
+
+void TLMAmpAudioProcessor::clearRtn()
+{
+    apvts.state.removeProperty ("rtnPath", nullptr);
+    rtn.clear();
+}
+
+void TLMAmpAudioProcessor::restoreRtnFromState()
+{
+    const auto path = apvts.state.getProperty ("rtnPath").toString();
+    if (path.isEmpty())
+    {
+        rtn.clear();
+        return;
+    }
+
+    const juce::File f (path);
+    if (f.existsAsFile())
+    {
+        if (path != rtn.getLoadedPath())
+            rtn.loadAsync (f);
+    }
+    else
+    {
+        rtn.setMissing (f.getFileNameWithoutExtension());
+    }
+}
+
+//==============================================================================
 // Cab IR (v0.5)
 void TLMAmpAudioProcessor::loadIrFile (const juce::File& file)
 {
@@ -1144,6 +1193,7 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
                 pedalOrderFromString (apvts.state.getProperty ("pedalOrder").toString(), pedalOrder);
             migrateLegacyVoice();
             restoreNamFromState();
+    restoreRtnFromState();
             restoreIrFromState();
         }
 }

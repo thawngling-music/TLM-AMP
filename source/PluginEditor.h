@@ -47,6 +47,8 @@ private:
     // NAM
     void chooseNam();
     void updateNamDisplay();
+    void chooseRtn();
+    void updateRtnDisplay();
 
     // Cab IR
     void chooseIr();
@@ -79,6 +81,9 @@ private:
     juce::TextButton namLoadButton { "LOAD NAM" }, namClearButton { "X" };
     juce::Label namLabel;
     std::unique_ptr<juce::FileChooser> namChooser;
+    juce::TextButton rtnLoadButton { "LOAD RTN" }, rtnClearButton { "X" };
+    juce::Label rtnLabel;
+    std::unique_ptr<juce::FileChooser> rtnChooser;
 
     juce::TextButton irLoadButton { "LOAD IR" }, irClearButton { "X" };
     juce::Label irLabel;

@@ -231,16 +231,17 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     addAndMakeVisible (settingsButton);
 
     // ---- top bar: presets -----------------------------------------------------------------------
-    for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton })
+    for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &rtnLoadButton, &rtnClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton })
         addAndMakeVisible (b);
     addAndMakeVisible (presetBox);
     addAndMakeVisible (namLabel);
+    addAndMakeVisible (rtnLabel);
     addAndMakeVisible (irLabel);
 
     // ---- top bar: v0.8 flat styling - translucent pills + plain text over the photo ----
     {
         const auto barText = juce::Colour (0xfff5eeda);
-        for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton,
+        for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &rtnLoadButton, &rtnClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton,
                          &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton, &settingsButton })
         {
             b->getProperties().set ("flatBar", 1);   // TLMLookAndFeel draws these flat (see isFlatBarButton)
@@ -252,7 +253,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         presetBox.setColour (juce::ComboBox::textColourId, barText);
         presetBox.setColour (juce::ComboBox::arrowColourId, barText);
 
-        for (auto* l : { &namLabel, &irLabel })
+        for (auto* l : { &namLabel, &irLabel, &rtnLabel })
         {
             l->setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
             l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
@@ -295,10 +296,16 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // ---- top bar: NAM ---------------------------------------------------------------------------
     namLoadButton.onClick  = [this] { chooseNam(); };
     namClearButton.onClick = [this] { processor.clearNam(); };
+    rtnLoadButton.onClick  = [this] { chooseRtn(); };
+    rtnClearButton.onClick = [this] { processor.clearRtn(); };
     namLabel.setJustificationType (juce::Justification::centredLeft);
     namLabel.setFont (TLMLookAndFeel::makeFont (12.0f, true));   // v0.8: plain simple font
     namLabel.setMinimumHorizontalScale (0.7f);
     namLabel.setBorderSize ({ 0, 8, 0, 8 });
+    rtnLabel.setJustificationType (juce::Justification::centredLeft);
+    rtnLabel.setFont (TLMLookAndFeel::makeFont (12.0f, true));
+    rtnLabel.setMinimumHorizontalScale (0.7f);
+    rtnLabel.setBorderSize ({ 0, 8, 0, 8 });
 
     // ---- top bar: cab IR ------------------------------------------------------------------------
     irLoadButton.onClick  = [this] { chooseIr(); };
@@ -325,9 +332,11 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     modeAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::stereo, modeButton);
 
     processor.getNam().addChangeListener (this);
+    processor.getRtn().addChangeListener (this);
 
     refreshPresetList();
     updateNamDisplay();
+    updateRtnDisplay();
     updateIrDisplay();
     applyAmpHead (juce::jlimit (0, TLMParams::numAmpModels - 1, (int) processor.apvts.getRawParameterValue (TLMParams::voice)->load()));
     applyView();
@@ -578,9 +587,13 @@ void TLMAmpAudioProcessorEditor::resized()
     saveAsButton.setBounds (sc ({ 444, y, 62, h }));
     deleteButton.setBounds (sc ({ 512, y, 56, h }));
 
-    namLoadButton.setBounds (sc ({ 596, y, 72, h }));
-    namLabel.setBounds (sc ({ 674, y, 150, h }));
-    namClearButton.setBounds (sc ({ 830, y, 24, h }));
+    // v0.16: the capture loaders stack in two slim rows (NAM over RTN)
+    namLoadButton.setBounds (sc ({ 596, 20, 72, 24 }));
+    namLabel.setBounds (sc ({ 674, 20, 150, 24 }));
+    namClearButton.setBounds (sc ({ 830, 20, 24, 24 }));
+    rtnLoadButton.setBounds (sc ({ 596, 48, 72, 24 }));
+    rtnLabel.setBounds (sc ({ 674, 48, 150, 24 }));
+    rtnClearButton.setBounds (sc ({ 830, 48, 24, 24 }));
 
     irLoadButton.setBounds (sc ({ 868, y, 64, h }));
     irLabel.setBounds (sc ({ 938, y, 130, h }));
@@ -769,6 +782,7 @@ void TLMAmpAudioProcessorEditor::updateTuner()
 void TLMAmpAudioProcessorEditor::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     updateNamDisplay();
+    updateRtnDisplay();
 }
 
 void TLMAmpAudioProcessorEditor::updateNamDisplay()
@@ -776,6 +790,13 @@ void TLMAmpAudioProcessorEditor::updateNamDisplay()
     auto& nam = processor.getNam();
     namLabel.setText (nam.getDisplayText(), juce::dontSendNotification);
     namClearButton.setEnabled (nam.isLoaded() || processor.apvts.state.hasProperty ("namPath"));
+}
+
+void TLMAmpAudioProcessorEditor::updateRtnDisplay()
+{
+    auto& rtn = processor.getRtn();
+    rtnLabel.setText (rtn.getDisplayText(), juce::dontSendNotification);
+    rtnClearButton.setEnabled (rtn.isLoaded() || processor.apvts.state.hasProperty ("rtnPath"));
 }
 
 //==============================================================================
@@ -919,6 +940,24 @@ void TLMAmpAudioProcessorEditor::chooseNam()
 }
 
 //==============================================================================
+// RTNeural models (v0.16): RTNeural JSON (.json) and AIDA-X (.aidax)
+void TLMAmpAudioProcessorEditor::chooseRtn()
+{
+    rtnChooser = std::make_unique<juce::FileChooser> ("Choose an RTNeural / AIDA-X model (.json / .aidax)", processor.getLastRtnFolder(), "*.json;*.aidax");
+
+    rtnChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe = juce::Component::SafePointer<TLMAmpAudioProcessorEditor> (this)] (const juce::FileChooser& fc)
+        {
+            if (safe == nullptr)
+                return;
+
+            const auto f = fc.getResult();
+            if (f.existsAsFile())
+                safe->processor.loadRtnFile (f);
+        });
+}
+
+//==============================================================================
 // Cab IR files
 void TLMAmpAudioProcessorEditor::chooseIr()
 {
@@ -958,7 +997,7 @@ namespace
 bool TLMAmpAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files)
-        if (f.endsWithIgnoreCase (".nam") || isIrFileName (f))
+        if (f.endsWithIgnoreCase (".nam") || f.endsWithIgnoreCase (".json") || f.endsWithIgnoreCase (".aidax") || isIrFileName (f))
             return true;
     return false;
 }
@@ -969,6 +1008,13 @@ void TLMAmpAudioProcessorEditor::filesDropped (const juce::StringArray& files, i
         if (f.endsWithIgnoreCase (".nam"))
         {
             processor.loadNamFile (juce::File (f));
+            return;
+        }
+
+    for (auto& f : files)
+        if (f.endsWithIgnoreCase (".json") || f.endsWithIgnoreCase (".aidax"))
+        {
+            processor.loadRtnFile (juce::File (f));
             return;
         }
 

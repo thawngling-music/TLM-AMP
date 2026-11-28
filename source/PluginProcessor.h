@@ -3,6 +3,7 @@
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include "NamEngine.h"
+#include "RtNeuralEngine.h"
 #include "ModChorus.h"
 
 namespace TLMParams
@@ -171,11 +172,19 @@ public:
     void clearNam();
     void restoreNamFromState();
 
+    // v0.16: RTNeural captures (.json / .aidax) - conditioned models
+    // take the GAIN knob as their parameter input (see RtNeuralEngine.h)
+    void loadRtnFile (const juce::File& file);
+    void clearRtn();
+    void restoreRtnFromState();
+
     // v0.6: if the current state came from a pre-v0.6 file (no ampLayout marker),
     // remap its stored 6-head voice index to the nearest of the 3 new heads.
     void migrateLegacyVoice();
     NamEngine& getNam() { return nam; }
     juce::File getLastNamFolder() const { return lastNamFolder; }
+    RtNeuralEngine& getRtn() { return rtn; }
+    juce::File getLastRtnFolder() const { return lastRtnFolder; }
 
     // Cab IR handling (message thread). A loaded IR replaces the built-in cab voicing
     // network on the built-in path and is also applied on the NAM path (amp + IR cab).
@@ -246,8 +255,9 @@ private:
     std::atomic<double> currentSR { 44100.0 };
 
     NamEngine nam;
+    RtNeuralEngine rtn;
     std::unique_ptr<PresetManager> presets;
-    juce::File lastNamFolder, lastIrFolder;
+    juce::File lastNamFolder, lastIrFolder, lastRtnFolder;
 
     // Cab IR (v0.5): stereo convolution, fed from the mono amp signal duplicated to
     // both channels (see processBlock step 6). irStatus mirrors the NAM status text.
