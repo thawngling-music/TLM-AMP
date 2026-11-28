@@ -101,7 +101,7 @@ public:
         // v0.9: the only embedded artwork left is Sam's mascot sticker (drawn
         // on the amp's gold plate). It may come back invalid (missing data) -
         // the plate painter then just draws the script on its own.
-        stickerImage = juce::ImageFileFormat::loadFrom (BinaryData::sam_sticker_png, (size_t) BinaryData::sam_sticker_pngSize);
+        stickerImage = juce::ImageFileFormat::loadFrom (BinaryData::samsticker_png, (size_t) BinaryData::samsticker_pngSize);
     }
 
     void setSkin (int voice)

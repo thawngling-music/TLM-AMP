@@ -100,8 +100,11 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     addAndMakeVisible (eqViewButton);
 
     // the selected pill reads gold (TLMLookAndFeel uses textColourOnId for toggled flat buttons)
-    for (auto* b : { &ampViewButton, &pedalsViewButton, &eqViewButton })
-        b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
+    {
+        juce::TextButton* pills[3] = { &ampViewButton, &pedalsViewButton, &eqViewButton };
+        for (auto* b : pills)
+            b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
+    }
 
     // ---- v0.9 EQ view: big faders on the SAME tone parameters ----------------
     setupEqFader (eqBass,     TLMParams::bass,     eqBassAtt);
@@ -146,8 +149,11 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
 
     // (re-assert after the flat-bar styling above, which sets both text
     // colours on every bar button including the pills)
-    for (auto* b : { &ampViewButton, &pedalsViewButton, &eqViewButton })
-        b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
+    {
+        juce::TextButton* pills[3] = { &ampViewButton, &pedalsViewButton, &eqViewButton };
+        for (auto* b : pills)
+            b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
+    }
 
     presetBox.setTextWhenNothingSelected ("- INIT -");
     presetBox.onChange = [this]
@@ -238,8 +244,11 @@ void TLMAmpAudioProcessorEditor::applyView()
     if (pedals)
         layoutPedals();
 
-    for (auto* f : { &eqBass, &eqMid, &eqTreble, &eqPresence })
-        f->setVisible (eq);
+    {
+        juce::Slider* eqFaders[4] = { &eqBass, &eqMid, &eqTreble, &eqPresence };
+        for (auto* f : eqFaders)
+            f->setVisible (eq);
+    }
 
     ampViewButton.setToggleState (amp, juce::dontSendNotification);
     pedalsViewButton.setToggleState (pedals, juce::dontSendNotification);
@@ -394,7 +403,7 @@ void TLMAmpAudioProcessorEditor::resized()
 
     // EQ faders on the backdrop's EQ panel slots
     {
-        auto* faders[4] = { &eqBass, &eqMid, &eqTreble, &eqPresence };
+        juce::Slider* faders[4] = { &eqBass, &eqMid, &eqTreble, &eqPresence };
         for (int i = 0; i < 4; ++i)
             faders[i]->setBounds (AmpLayout::eqSlotCentreX (i) - 45, AmpLayout::eqFaderY, 90, AmpLayout::eqFaderH);
     }
