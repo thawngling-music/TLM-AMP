@@ -62,37 +62,35 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
 
     // ---- pedals ---------------------------------------------------------------------------------
     using Spec = PedalComponent::Spec;
-    // v0.7: brushed-metal enclosure colours + a bold name band per pedal
-    // v0.8: richer, more vivid finishes (the painter adds gloss on top)
-    // (body top, body bottom, lettering, band, band lettering)
     const std::vector<Spec> specs
     {
-        // v0.14: the pedals are Sam's photo (imageIndex into PedalArt) -
-        // matte nature-tone bodies with the gold TLM script and printed
-        // names baked in; the LED colour is the only finish left in code.
-        // Overdrive labels follow the photo: GAIN / TONE / VOLUME.
-        { "Noise Gate", 0, juce::Colour (0xff5aa2ff),
+        // v0.15: code-drawn compact stompboxes in the Asato language -
+        // cream bodies, teal knobs, gold switches; each pedal's bottom
+        // plate carries its own pattern in its own colour (plate,
+        // plateKind). The printed name is the Spec name; the bypass LED
+        // colour is spec.band (orange on the Overdrive, blue elsewhere).
+        { "NOISE GATE", juce::Colour (0xff7a6a62), 0, juce::Colour (0xff5aa2ff),
           TLMParams::gateOn, { TLMParams::gateThresh, TLMParams::gateRelease, TLMParams::gateDepth }, { "THRESH", "RELEASE", "DEPTH" }, false },
 
-        { "Overdrive", 1, juce::Colour (0xffff8c3a),
+        { "OVERDRIVE", juce::Colour (0xffa85c3a), 1, juce::Colour (0xffff8c3a),
           TLMParams::driveOn, { TLMParams::drive, TLMParams::driveTone, TLMParams::driveLevel }, { "GAIN", "TONE", "VOLUME" }, false },
 
-        { "Compressor", 2, juce::Colour (0xff5aa2ff),
+        { "COMPRESSOR", juce::Colour (0xff7e946e), 2, juce::Colour (0xff5aa2ff),
           TLMParams::compOn, { TLMParams::comp, TLMParams::compAttack, TLMParams::compLevel }, { "COMP", "ATTACK", "LEVEL" }, true },
 
-        { "Chorus", 3, juce::Colour (0xff5aa2ff),
+        { "CHORUS", juce::Colour (0xff607a9c), 3, juce::Colour (0xff5aa2ff),
           TLMParams::chorusOn, { TLMParams::chorus, TLMParams::chorusRate, TLMParams::chorusDepth }, { "MIX", "RATE", "DEPTH" }, false },
 
-        { "Delay", 4, juce::Colour (0xff5aa2ff),
+        { "DELAY", juce::Colour (0xff56704e), 4, juce::Colour (0xff5aa2ff),
           TLMParams::delayOn, { TLMParams::dtime, TLMParams::dmix, TLMParams::dfb }, { "TIME", "MIX", "REPEATS" }, false },
 
-        { "Reverb", 5, juce::Colour (0xff5aa2ff),
+        { "REVERB", juce::Colour (0xffb28e60), 5, juce::Colour (0xff5aa2ff),
           TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" }, false }
     };
 
-    for (auto& s : specs)
+    for (size_t i = 0; i < specs.size(); ++i)
     {
-        pedals.push_back (std::make_unique<PedalComponent> (processor.apvts, s, this, this));
+        pedals.push_back (std::make_unique<PedalComponent> (processor.apvts, specs[i], this, this, (int) i));
         addAndMakeVisible (*pedals.back());
     }
 
@@ -191,6 +189,10 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     setupUnitKnob (micBDist,     TLMParams::micBDist,  micBDistAtt);
     setupUnitKnob (micBLevel,    TLMParams::micBLevel, micBLevelAtt);
     setupUnitKnob (roomSendKnob, TLMParams::roomSend,  roomSendAtt);
+    // v0.15: the CAB knobs use the black knurled "mic" painter (their
+    // tick rings are painted by the backdrop around them)
+    for (auto* k : { &micAPos, &micADist, &micALevel, &micBPos, &micBDist, &micBLevel, &roomSendKnob })
+        k->getProperties().set ("knob", "mic");
 
     // ---- v0.11 SETTINGS view: Audio/MIDI device settings -------------------
     audioSettingsButton.getProperties().set ("flatBar", 1);   // same flat pill style as the bar buttons

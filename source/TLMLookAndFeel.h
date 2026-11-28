@@ -1,6 +1,5 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
-#include "BinaryData.h"   // v0.14: pedal knob sprite (knob.png)
 
 // Vintage look: black tolex, brushed gold faceplate, fluted black amp knobs, chrome pedal knobs,
 // amber "VFD" displays and brass buttons.
@@ -79,8 +78,10 @@ public:
         const float angle = startAngle + pos * (endAngle - startAngle);
         const bool hot = s.isMouseOverOrDragging();
 
-        if (s.getProperties()["knob"].toString() == "sprite")
-            drawSpriteKnob (g, (float) x, (float) y, (float) w, (float) h, angle);
+        if (s.getProperties()["knob"].toString() == "teal")
+            drawTealKnob (g, (float) x, (float) y, (float) w, (float) h, angle, hot);
+        else if (s.getProperties()["knob"].toString() == "mic")
+            drawMicKnob (g, c, r, angle, hot);
         else if (s.getProperties()["knob"].toString() == "pedal")
             drawPedalKnob (g, c, r, angle, hot);
         else
@@ -116,104 +117,113 @@ public:
         g.fillEllipse (c.x - r * 1.45f + r * 0.08f, c.y - r * 1.45f + r * 0.22f, r * 2.9f, r * 2.9f);
     }
 
-    // Vintage "Plexi" style knob: black fluted skirt, stepped dome, brushed gold cap, inlaid pointer line.
+    // v0.15 (Sam asked Muse to pick the knob design): a vintage CREAM
+    // BARREL knob, like the knobs on a real tweed amp - straight ivory
+    // sides lit by vertical streaks, a dark base ring, a gently domed
+    // top face and a brown pointer line. Only the pointer turns; the
+    // light stays fixed, so it reads as a real object at any angle.
     static void drawAmpKnob (juce::Graphics& g, juce::Point<float> c, float r, float angle, bool hot)
     {
         using juce::Colour;
         using juce::ColourGradient;
-        const auto ell = [&g] (juce::Point<float> p, float rad) { g.fillEllipse (p.x - rad, p.y - rad, rad * 2.0f, rad * 2.0f); };
-        const auto ring = [&g] (juce::Point<float> p, float rad, float w) { g.drawEllipse (p.x - rad, p.y - rad, rad * 2.0f, rad * 2.0f, w); };
 
-        drawContactShadow (g, c, r, 0.68f);
+        // contact shadow on the panel
+        g.setGradientFill (ColourGradient (juce::Colours::black.withAlpha (0.26f), c.x, c.y + r * 0.78f,
+                                           juce::Colours::transparentBlack, c.x + r * 0.95f, c.y + r * 0.78f, true));
+        g.fillEllipse (c.x - r * 0.95f, c.y + r * 0.52f, r * 1.90f, r * 0.52f);
 
-        // skirt (bakelite): lit sphere-ish gradient
-        g.setGradientFill (ColourGradient (Colour (0xff6a6157), c.x - r * 0.55f, c.y - r * 0.7f,
-                                           Colour (0xff050403), c.x + r * 0.8f, c.y + r * 0.95f, true));
-        ell (c, r);
-        drawKnurl (g, c, r * 0.80f, r * 0.985f, 36, 0.62f, 0.20f);
+        // barrel wall: vertical light streaks on ivory
+        const auto wall = juce::Rectangle<float> (c.x - r * 0.92f, c.y - r * 0.62f, r * 1.84f, r * 1.58f);
+        juce::ColourGradient wg (Colour (0xffc4b594), wall.getX(), 0.0f, Colour (0xffbcab8a), wall.getRight(), 0.0f, false);
+        wg.addColour (0.30, Colour (0xfff0e4c4));
+        wg.addColour (0.55, Colour (0xffd6c6a2));
+        wg.addColour (0.74, Colour (0xffe2d2ae));
+        g.setGradientFill (wg);
+        g.fillRoundedRectangle (wall, r * 0.16f);
 
-        // outer lip highlight / shadow
-        g.setColour (juce::Colours::white.withAlpha (0.14f));
-        g.drawEllipse (c.x - r + 0.5f, c.y - r + 0.5f, r * 2.0f - 1.0f, r * 2.0f - 1.0f, 1.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.85f));
-        ring (c, r, 1.0f);
+        // dark base ring
+        g.setColour (Colour (0xff4a3822));
+        g.fillRoundedRectangle (juce::Rectangle<float> (c.x - r * 0.92f, c.y + r * 0.74f, r * 1.84f, r * 0.23f), r * 0.08f);
 
-        // stepped dome
-        const float r2 = r * 0.78f;
-        g.setColour (juce::Colours::black.withAlpha (0.8f));
-        ell (c, r2 + 0.8f);
-        g.setGradientFill (ColourGradient (Colour (0xff5c544a), c.x - r2 * 0.45f, c.y - r2 * 0.55f,
-                                           Colour (0xff0b0a08), c.x + r2 * 0.7f, c.y + r2 * 0.85f, true));
-        ell (c, r2);
-        g.setColour (juce::Colours::white.withAlpha (0.10f));
-        ring (c, r2 - 0.5f, 1.0f);
+        // top face: gently domed ivory disc
+        const auto fc = juce::Point<float> (c.x, c.y - r * 0.34f);
+        g.setGradientFill (ColourGradient (Colour (0xfff6eac2), fc.x - r * 0.35f, fc.y - r * 0.25f,
+                                           Colour (0xffceb98c), fc.x + r * 0.55f, fc.y + r * 0.40f, true));
+        g.fillEllipse (fc.x - r * 0.92f, fc.y - r * 0.57f, r * 1.84f, r * 1.14f);
+        g.setColour (juce::Colours::white.withAlpha (hot ? 0.30f : 0.22f));
+        g.fillEllipse (fc.x - r * 0.55f, fc.y - r * 0.42f, r * 0.52f, r * 0.26f);
 
-        // brushed gold cap
-        const float cr = r * 0.54f;
-        g.setColour (juce::Colours::black.withAlpha (0.65f));
-        ell (c, cr + 1.0f);
-        g.setGradientFill (ColourGradient (Colour (0xfffbeab0), c.x - cr * 0.5f, c.y - cr * 0.65f,
-                                           Colour (0xff7a5a22), c.x + cr * 0.7f, c.y + cr * 0.85f, true));
-        ell (c, cr);
-        for (int i = 1; i <= 7; ++i)                                       // concentric brushing
-        {
-            g.setColour ((i % 2 ? juce::Colours::black : juce::Colours::white).withAlpha (0.10f));
-            ring (c, cr * (float) i / 7.6f, 0.8f);
-        }
-        g.setColour (Colour (0xff3b2a10));
-        ring (c, cr, 1.1f);
-
-        // specular glints
-        {
-            juce::Path arc;
-            arc.addCentredArc (c.x, c.y, r * 0.90f, r * 0.90f, 0.0f, juce::degreesToRadians (-105.0f), juce::degreesToRadians (-25.0f), true);
-            g.setColour (juce::Colours::white.withAlpha (0.30f));
-            g.strokePath (arc, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-            g.setGradientFill (ColourGradient (juce::Colours::white.withAlpha (0.55f), c.x - cr * 0.35f, c.y - cr * 0.45f,
-                                               juce::Colours::transparentWhite, c.x - cr * 0.35f, c.y - cr * 0.45f + cr * 0.6f, true));
-            g.fillEllipse (c.x - cr * 0.75f, c.y - cr * 0.85f, cr * 0.9f, cr * 0.6f);
-        }
-
-        // pointer: dark groove + cream inlay, running from the cap across the skirt
-        juce::Path groove, inlay;
-        groove.addRoundedRectangle (-r * 0.085f, -r * 0.985f, r * 0.17f, r * 0.70f, r * 0.05f);
-        inlay.addRoundedRectangle (-r * 0.052f, -r * 0.955f, r * 0.104f, r * 0.64f, r * 0.04f);
-        const auto tf = juce::AffineTransform::rotation (angle).translated (c.x, c.y);
-        g.setColour (juce::Colours::black.withAlpha (0.55f));
-        g.fillPath (groove, tf);
-        g.setColour ((hot ? juce::Colours::white : Colour (0xfffff3d6)).withAlpha (0.97f));
-        g.fillPath (inlay, tf);
+        // brown pointer on the top face + centre dot
+        const float ex = fc.x + std::sin (angle) * r * 0.66f;
+        const float ey = fc.y - std::cos (angle) * r * 0.41f;
+        g.setColour (Colour (0xff5c3e1e));
+        g.drawLine (fc.x, fc.y, ex, ey, juce::jmax (1.6f, r * 0.10f));
+        g.fillEllipse (fc.x - r * 0.07f, fc.y - r * 0.07f, r * 0.14f, r * 0.14f);
     }
 
     // Black knurled stompbox knob on a thin chrome washer, with a white indicator
     // line - the classic metal-pedal control (v0.7 pedal restyle).
     // v0.14: the pedal knob sprite - Sam's photo knob (knob.png).
-    static juce::Image pedalKnobImage()
+    // v0.15 pedal knob: a knurled TEAL knob in the Mateus Asato pedal
+    // language Sam chose - tick ring and shading stay fixed, only the
+    // white pointer turns. Drawn in the slider's box (64 design px:
+    // tick ring in the margin, the knob in the middle).
+    static void drawTealKnob (juce::Graphics& g, float x, float y, float w, float h, float angle, bool hot)
     {
-        static juce::Image img = juce::ImageFileFormat::loadFrom (BinaryData::knob_png, (size_t) BinaryData::knob_pngSize);
-        return img;
+        using juce::Colour;
+        using juce::ColourGradient;
+        const auto c = juce::Point<float> (x + w * 0.5f, y + h * 0.5f);
+        const float box = juce::jmin (w, h);
+
+        // tick ring on the enclosure (11 ticks, gap at the bottom)
+        g.setColour (Colour (0xff60543f));
+        for (int i = 0; i < 11; ++i)
+        {
+            const float a = juce::degreesToRadians (-135.0f + (float) i * 27.0f);
+            const float sn = std::sin (a), cs = -std::cos (a);
+            g.drawLine (c.x + sn * box * 0.415f, c.y + cs * box * 0.415f,
+                        c.x + sn * box * 0.475f, c.y + cs * box * 0.475f, juce::jmax (1.0f, box * 0.022f));
+        }
+
+        // contact shadow
+        g.setColour (juce::Colours::black.withAlpha (0.22f));
+        g.fillEllipse (c.x - box * 0.33f, c.y + box * 0.20f, box * 0.66f, box * 0.20f);
+
+        // knurled rim + teal face
+        const float kr = box * 0.355f;
+        g.setGradientFill (ColourGradient (Colour (0xff5f9c8e), c.x - kr * 0.5f, c.y - kr * 0.6f,
+                                           Colour (0xff1f4a42), c.x + kr * 0.6f, c.y + kr * 0.7f, true));
+        g.fillEllipse (c.x - kr, c.y - kr, kr * 2.0f, kr * 2.0f);
+        drawKnurl (g, c, kr * 0.84f, kr * 0.99f, 40, 0.50f, 0.16f);
+        g.setColour (juce::Colours::white.withAlpha (0.16f));
+        g.fillEllipse (c.x - kr * 0.52f, c.y - kr * 0.68f, kr * 0.62f, kr * 0.40f);
+
+        // white pointer
+        const float ex = c.x + std::sin (angle) * kr * 0.62f;
+        const float ey = c.y - std::cos (angle) * kr * 0.62f;
+        g.setColour ((hot ? juce::Colours::white : Colour (0xfff0f6f2)).withAlpha (0.97f));
+        g.drawLine (c.x, c.y, ex, ey, juce::jmax (1.8f, box * 0.045f));
     }
 
-    static void drawSpriteKnob (juce::Graphics& g, float x, float y, float w, float h, float angle)
+    // v0.15 CAB mic knob: a chunky black knurled studio knob (the tick
+    // ring around it is painted by the backdrop, which owns the CAB
+    // view's captions and rings).
+    static void drawMicKnob (juce::Graphics& g, juce::Point<float> c, float r, float angle, bool hot)
     {
-        // static contact shadow first (it does not rotate with the knob)
-        g.setColour (juce::Colours::black.withAlpha (0.20f));
-        g.fillEllipse (x + w * 0.17f, y + h * 0.76f, w * 0.66f, h * 0.17f);
-        g.setColour (juce::Colours::black.withAlpha (0.30f));
-        g.fillEllipse (x + w * 0.23f, y + h * 0.79f, w * 0.54f, h * 0.12f);
-
-        auto img = pedalKnobImage();
-        if (! img.isValid())
-            return;
-
-        // rotate about the knob's true axis: the top-face centre, at
-        // (0.51, 0.18) of the sprite box
-        const float px = x + w * 0.51f, py = y + h * 0.18f;
-        auto t = juce::AffineTransform::scale (w / (float) img.getWidth(), h / (float) img.getHeight())
-                     .followedBy (juce::AffineTransform::translation (x, y))
-                     .followedBy (juce::AffineTransform::rotation (angle, px, py));
-        g.drawImageTransformed (img, t, false);
+        using juce::Colour;
+        using juce::ColourGradient;
+        drawContactShadow (g, c, r, 0.5f);
+        const float kr = r * 0.94f;
+        g.setGradientFill (ColourGradient (Colour (0xff585860), c.x - kr * 0.5f, c.y - kr * 0.6f,
+                                           Colour (0xff101013), c.x + kr * 0.6f, c.y + kr * 0.75f, true));
+        g.fillEllipse (c.x - kr, c.y - kr, kr * 2.0f, kr * 2.0f);
+        drawKnurl (g, c, kr * 0.85f, kr * 0.995f, 40, 0.55f, 0.18f);
+        g.setColour (juce::Colours::white.withAlpha (0.13f));
+        g.fillEllipse (c.x - kr * 0.50f, c.y - kr * 0.66f, kr * 0.58f, kr * 0.36f);
+        const float ex = c.x + std::sin (angle) * kr * 0.60f;
+        const float ey = c.y - std::cos (angle) * kr * 0.60f;
+        g.setColour ((hot ? juce::Colours::white : Colour (0xfff5f5f8)).withAlpha (0.97f));
+        g.drawLine (c.x, c.y, ex, ey, juce::jmax (1.8f, r * 0.11f));
     }
 
     static void drawPedalKnob (juce::Graphics& g, juce::Point<float> c, float r, float angle, bool hot)
