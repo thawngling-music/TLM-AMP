@@ -40,7 +40,7 @@ struct AmpLayout
 
     // on the pedals view, a channel above the enclosures (y 308..330) carries
     // the patch cables between pedals
-    static constexpr int numPedals = 6, pedalW = 158, pedalH = 300, pedalGap = 24, pedalY = 500;   // v0.15: compact stompboxes (158x300) standing on the floor, no board
+    static constexpr int numPedals = 6, pedalW = 158, pedalH = 300, pedalGap = 24, pedalY = 300;   // v0.15: compact stompboxes (158x300), no board; fix round: row centred in the window (Sam)
     static constexpr int pedalJackIn = 0;                  // v0.15: the input jack is the pedal's left edge (side jacks now)
     static constexpr int pedalJackOut = pedalW;            // v0.15: the output jack is the pedal's right edge
     static int pedalX (int i) { return (W - (numPedals * pedalW + (numPedals - 1) * pedalGap)) / 2 + i * (pedalW + pedalGap); }
@@ -148,7 +148,13 @@ public:
     AmpBackdrop()
     {
         setInterceptsMouseClicks (false, false);
-        setBufferedToImage (true);
+        // v0.15.1: NO setBufferedToImage. On macOS the cached-image path
+        // washed the artwork draws out to a ~10% ghost (the pedal body
+        // images, painted by unbuffered components, were fine - that was
+        // the tell). The backdrop now paints directly like every other
+        // component. Verified with a JUCE 8.0.4 harness: the PNG files,
+        // the loader and both drawImage calls are all correct - only the
+        // buffered macOS render lost the artwork's alpha.
 
         // v0.9: the only embedded artwork left is Sam's mascot sticker (drawn
         // on the amp's gold plate). It may come back invalid (missing data) -
@@ -725,7 +731,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.15.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.15.1", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
