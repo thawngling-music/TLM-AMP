@@ -112,6 +112,19 @@ private:
 };
 
 //==============================================================================
+class PedalComponent;
+
+// Callbacks for dragging a pedal to a different slot (v0.8). Implemented by the
+// editor, which owns the slot layout; the pedal itself only reports the gesture.
+// The drag is VISUAL only - it never changes the audio chain order.
+struct PedalDragHandler
+{
+    virtual ~PedalDragHandler() = default;
+    virtual void pedalDragStarted (PedalComponent& pedal) = 0;
+    virtual void pedalDragEnded   (PedalComponent& pedal) = 0;
+};
+
+//==============================================================================
 // One tall metal stompbox in the classic hardware-pedal language: brushed metal
 // enclosure, two large knobs flanking the LED on the top row, a third knob below,
 // a bold name band across the lower middle, a chrome footswitch and the maker's
@@ -130,8 +143,9 @@ public:
         std::array<const char*, 3> labels;
     };
 
-    PedalComponent (juce::AudioProcessorValueTreeState& apvts, const Spec& s, juce::Component* popupParent)
-        : spec (s)
+    PedalComponent (juce::AudioProcessorValueTreeState& apvts, const Spec& s, juce::Component* popupParent,
+                    PedalDragHandler* dragHandlerIn = nullptr)
+        : spec (s), dragHandler (dragHandlerIn)
     {
         for (size_t i = 0; i < 3; ++i)
         {
@@ -160,41 +174,101 @@ public:
         }
     }
 
+    // --- v0.8 drag to rearrange ---------------------------------------------------
+    // Only clicks that land on the pedal's own painted body reach these handlers -
+    // the knobs and the footswitch are child components and keep their own mouse
+    // behaviour (rotary drag, stomp). Dragging is horizontal, along the pedal row;
+    // the editor works out the drop slot and re-lays out the row on mouse-up.
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (dragHandler == nullptr || ! e.mods.isLeftButtonDown())
+            return;
+
+        dragging = true;
+        dragOrigX = getX();
+        if (auto* parent = getParentComponent())
+            dragStartParentX = e.getEventRelativeTo (parent).getPosition().x;
+
+        toFront (false);   // float above its neighbours while carried
+        repaint();
+        dragHandler->pedalDragStarted (*this);
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (! dragging)
+            return;
+
+        auto* parent = getParentComponent();
+        if (parent == nullptr)
+            return;
+
+        const int dx = e.getEventRelativeTo (parent).getPosition().x - dragStartParentX;
+        const int newX = juce::jlimit (0, juce::jmax (0, parent->getWidth() - getWidth()), dragOrigX + dx);
+        setTopLeftPosition (newX, getY());
+    }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        juce::ignoreUnused (e);
+        if (! dragging)
+            return;
+
+        dragging = false;
+        repaint();
+        if (dragHandler != nullptr)
+            dragHandler->pedalDragEnded (*this);
+    }
+
+    bool isBeingDragged() const { return dragging; }
+
     // knob geometry shared by resized() and paint(): two large knobs on the top
-    // row (LED between them), the third knob centred below
-    static juce::Point<float> knobCentre (int i, float w)
+    // row (LED between them), the third knob centred below. All geometry is
+    // defined at the reference size 160x260 and scaled by the component's actual
+    // bounds, so the same drawing works at any pedal size (185x300 in v0.8).
+    static float yScaleFor (float h) { return h / 260.0f; }
+
+    static juce::Point<float> knobCentre (int i, float w, float h)
     {
         static constexpr float xs[3] = { 0.2625f, 0.7375f, 0.5f };
         static constexpr float ys[3] = { 46.0f, 46.0f, 116.0f };
-        return { w * xs[i], ys[i] };
+        return { w * xs[i], ys[i] * yScaleFor (h) };
     }
 
-    static constexpr int knobSize (int i) { return i < 2 ? 54 : 48; }
+    static int knobSize (int i, float w) { return (int) std::lround ((i < 2 ? 54.0f : 48.0f) * (w / 160.0f)); }
 
     void resized() override
     {
-        const float w = (float) getWidth();
+        const float w = (float) getWidth(), h = (float) getHeight();
         for (size_t i = 0; i < 3; ++i)
         {
-            const auto c = knobCentre ((int) i, w);
-            const int s = knobSize ((int) i);
+            const auto c = knobCentre ((int) i, w, h);
+            const int s = knobSize ((int) i, w);
             knobs[i].setBounds (juce::Rectangle<int> (s, s).withCentre (c.toInt()));
         }
-        footSwitch.setBounds (juce::Rectangle<int> (44, 44).withCentre ({ getWidth() / 2, 225 }));
+        const int fs = (int) std::lround (44.0f * (w / 160.0f));
+        footSwitch.setBounds (juce::Rectangle<int> (fs, fs).withCentre ({ getWidth() / 2, (int) std::lround (225.0f * yScaleFor (h)) }));
     }
 
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (3.0f);
-        const float w = (float) getWidth();
+        const float w = (float) getWidth(), h = (float) getHeight();
+        const float yS = yScaleFor (h);            // v0.8: vertical offsets scale with the pedal's height
+        const float wS = w / 160.0f;               // ...and font sizes with its width
 
-        // shadow
-        g.setColour (juce::Colours::black.withAlpha (0.45f));
-        g.fillRoundedRectangle (r.translated (0.0f, 5.0f), 12.0f);
+        // shadow (deeper and lower while the pedal is being carried, v0.8)
+        g.setColour (juce::Colours::black.withAlpha (dragging ? 0.62f : 0.45f));
+        g.fillRoundedRectangle (r.translated (0.0f, dragging ? 10.0f : 5.0f), 12.0f);
 
         // enclosure: brushed metal - vertical colour gradient, a soft cylindrical
-        // sheen across the face and fine vertical brushing, all clipped to the body
-        g.setGradientFill (juce::ColourGradient (spec.top, 0.0f, r.getY(), spec.bottom, 0.0f, r.getBottom(), false));
+        // sheen across the face and fine vertical brushing, all clipped to the body.
+        // v0.8: the finish is pushed more saturated and glossier ("wet" look) than
+        // the dry matte v0.7 rendering - richer colour, stronger sheen and a
+        // distinct vertical gloss streak down the face.
+        const auto bodyTop = spec.top.withMultipliedSaturation (1.35f).brighter (0.05f);
+        const auto bodyBot = spec.bottom.withMultipliedSaturation (1.35f);
+        g.setGradientFill (juce::ColourGradient (bodyTop, 0.0f, r.getY(), bodyBot, 0.0f, r.getBottom(), false));
         g.fillRoundedRectangle (r, 12.0f);
         {
             juce::Graphics::ScopedSaveState ss (g);
@@ -202,12 +276,20 @@ public:
             clip.addRoundedRectangle (r, 12.0f);
             g.reduceClipRegion (clip);
 
-            juce::ColourGradient sheen (juce::Colours::black.withAlpha (0.16f), r.getX(), 0.0f,
-                                        juce::Colours::black.withAlpha (0.16f), r.getRight(), 0.0f, false);
-            sheen.addColour (0.28, juce::Colours::white.withAlpha (0.13f));
-            sheen.addColour (0.55, juce::Colours::transparentWhite);
+            juce::ColourGradient sheen (juce::Colours::black.withAlpha (0.15f), r.getX(), 0.0f,
+                                        juce::Colours::black.withAlpha (0.15f), r.getRight(), 0.0f, false);
+            sheen.addColour (0.28, juce::Colours::white.withAlpha (0.24f));
+            sheen.addColour (0.55, juce::Colours::white.withAlpha (0.05f));
             sheen.addColour (0.85, juce::Colours::black.withAlpha (0.08f));
             g.setGradientFill (sheen);
+            g.fillRect (r);
+
+            // gloss streak: a soft vertical band of reflected light, left of centre
+            juce::ColourGradient streak (juce::Colours::transparentWhite, r.getX() + r.getWidth() * 0.22f, 0.0f,
+                                         juce::Colours::transparentWhite, r.getX() + r.getWidth() * 0.52f, 0.0f, false);
+            streak.addColour (0.45, juce::Colours::white.withAlpha (0.15f));
+            streak.addColour (0.62, juce::Colours::white.withAlpha (0.10f));
+            g.setGradientFill (streak);
             g.fillRect (r);
 
             juce::Random rng (spec.name.hashCode());
@@ -225,9 +307,11 @@ public:
                 g.fillRect (x, y, 1.0f, 1.0f);
             }
 
-            // top edge catch-light
-            g.setColour (juce::Colours::white.withAlpha (0.20f));
-            g.fillRect (r.getX() + 8.0f, r.getY(), r.getWidth() - 16.0f, 1.5f);
+            // top edge catch-light (stronger in v0.8) + a floor bounce along the bottom
+            g.setColour (juce::Colours::white.withAlpha (0.34f));
+            g.fillRect (r.getX() + 8.0f, r.getY(), r.getWidth() - 16.0f, 2.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.07f));
+            g.fillRect (r.getX() + 10.0f, r.getBottom() - 3.0f, r.getWidth() - 20.0f, 2.0f);
         }
 
         // bevel
@@ -236,8 +320,16 @@ public:
         g.setColour (juce::Colours::black.withAlpha (0.7f));
         g.drawRoundedRectangle (r, 12.0f, 1.5f);
 
+        // while carried, a bright rim so the lifted pedal reads clearly (v0.8)
+        if (dragging)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.55f));
+            g.drawRoundedRectangle (r.reduced (0.75f), 11.5f, 1.8f);
+        }
+
         // top-edge jack sockets: the backdrop's patch-cable plugs land on these
-        for (float jx : { 30.0f, w - 30.0f })
+        // (x positions are width fractions, matching AmpLayout::pedalJackIn/Out)
+        for (float jx : { w * 0.1892f, w * (1.0f - 0.1892f) })
         {
             g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe9e9ee), jx - 6.0f, 0.0f, juce::Colour (0xff5d5d66), jx + 6.0f, 10.0f, false));
             g.fillEllipse (jx - 7.5f, -2.0f, 15.0f, 15.0f);
@@ -253,8 +345,8 @@ public:
         // knob ticks + labels
         for (size_t i = 0; i < 3; ++i)
         {
-            const auto c = knobCentre ((int) i, w);
-            const float tickR = (float) knobSize ((int) i) * 0.5f - 2.0f + 5.5f;
+            const auto c = knobCentre ((int) i, w, h);
+            const float tickR = (float) knobSize ((int) i, w) * 0.5f - 2.0f + 5.5f;
             g.setColour (spec.text.withAlpha (0.75f));
             for (int t = 0; t <= 10; ++t)
             {
@@ -264,11 +356,11 @@ public:
                 g.fillEllipse (c.x + sn * tickR - rr * 0.5f, c.y + cs * tickR - rr * 0.5f, rr, rr);
             }
             g.setFont (TLMLookAndFeel::makeFont (8.5f, true, 0.08f));
-            g.drawText (spec.labels[i], juce::Rectangle<int> ((int) c.x - 32, (int) c.y + (i < 2 ? 34 : 30), 64, 13), juce::Justification::centred, false);
+            g.drawText (spec.labels[i], juce::Rectangle<int> ((int) c.x - 32, (int) c.y + (int) std::lround ((i < 2 ? 34.0f : 30.0f) * yS), 64, 13), juce::Justification::centred, false);
         }
 
         // LED, between the two top knobs
-        const juce::Point<float> led (w * 0.5f, 46.0f);
+        const juce::Point<float> led (w * 0.5f, 46.0f * yS);
         if (ledOn)
         {
             g.setGradientFill (juce::ColourGradient (juce::Colour (0xffff4030).withAlpha (0.55f), led.x, led.y,
@@ -283,21 +375,26 @@ public:
         g.fillEllipse (led.x - 3.0f, led.y - 4.0f, 3.5f, 2.5f);
 
         // bold name band across the lower middle, with the pedal's name
-        auto band = juce::Rectangle<float> (12.0f, 164.0f, w - 24.0f, 38.0f);
+        auto band = juce::Rectangle<float> (12.0f, 164.0f * yS, w - 24.0f, 38.0f * yS);
         g.setColour (juce::Colours::black.withAlpha (0.35f));
         g.fillRoundedRectangle (band.translated (0.0f, 2.0f), 4.0f);
-        g.setGradientFill (juce::ColourGradient (spec.band.brighter (0.12f), 0.0f, band.getY(), spec.band.darker (0.25f), 0.0f, band.getBottom(), false));
+        const auto bandCol = spec.band.withMultipliedSaturation (1.3f);
+        g.setGradientFill (juce::ColourGradient (bandCol.brighter (0.12f), 0.0f, band.getY(), bandCol.darker (0.25f), 0.0f, band.getBottom(), false));
         g.fillRoundedRectangle (band, 4.0f);
+        // wet gloss across the band's top half (v0.8)
+        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.20f), 0.0f, band.getY(),
+                                                 juce::Colours::transparentWhite, 0.0f, band.getCentreY(), false));
+        g.fillRoundedRectangle (band.withHeight (band.getHeight() * 0.5f), 4.0f);
         g.setColour (juce::Colours::white.withAlpha (0.18f));
         g.drawRoundedRectangle (band.reduced (0.75f), 4.0f, 1.0f);
         g.setColour (spec.bandText);
-        g.setFont (TLMLookAndFeel::makeFont (15.5f, true, 0.10f));
+        g.setFont (TLMLookAndFeel::makeFont (15.5f * wS, true, 0.10f));
         g.drawText (spec.name.toUpperCase(), band.toNearestInt(), juce::Justification::centred, false);
 
         // maker's brand line at the very bottom
         g.setColour (spec.text.withAlpha (0.85f));
         g.setFont (TLMLookAndFeel::makeFont (7.5f, true, 0.22f));
-        g.drawText (spec.subtitle, juce::Rectangle<int> (0, 247, (int) w, 11), juce::Justification::centred, false);
+        g.drawText (spec.subtitle, juce::Rectangle<int> (0, (int) std::lround (247.0f * yS), (int) w, 11), juce::Justification::centred, false);
     }
 
 private:
@@ -315,4 +412,9 @@ private:
     FootSwitch footSwitch;
     std::unique_ptr<ButtonAttachment> onAttachment;
     bool ledOn = false;
+
+    // v0.8 drag-to-rearrange state
+    PedalDragHandler* dragHandler = nullptr;
+    bool dragging = false;
+    int dragOrigX = 0, dragStartParentX = 0;
 };

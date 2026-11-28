@@ -9,6 +9,7 @@
 
 class TLMAmpAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    public juce::FileDragAndDropTarget,
+                                   public PedalDragHandler,
                                    private juce::ChangeListener,
                                    private juce::Timer
 {
@@ -20,6 +21,10 @@ public:
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
+
+    // PedalDragHandler (v0.8 drag-to-rearrange; visual order only)
+    void pedalDragStarted (PedalComponent& pedal) override;
+    void pedalDragEnded   (PedalComponent& pedal) override;
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
@@ -92,6 +97,21 @@ private:
 
     // pedals: gate, drive, compressor, chorus, delay, reverb
     std::vector<std::unique_ptr<PedalComponent>> pedals;
+
+    // v0.8: on-screen pedal order (pedalOrder[slot] = pedal index). Visual only;
+    // mirrored to/from the processor's "pedalOrder" state property.
+    std::array<int, 6> pedalOrder { 0, 1, 2, 3, 4, 5 };
+    int draggedPedal = -1;   // index into pedals while a drag is in flight
+    void layoutPedals();
+
+    // v0.8: the three views (editor-only state, NOT a processor parameter).
+    // AMP and PEDALS are switched by the pills centred under the top bar;
+    // SETTINGS is switched by the small button in the bottom bar (all views).
+    enum class View { amp, pedals, settings };
+    View view = View::amp;
+    juce::TextButton ampViewButton { "AMP" }, pedalsViewButton { "PEDALS" };
+    juce::TextButton settingsButton;
+    void applyView();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TLMAmpAudioProcessorEditor)
 };

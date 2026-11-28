@@ -48,39 +48,55 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // ---- pedals ---------------------------------------------------------------------------------
     using Spec = PedalComponent::Spec;
     // v0.7: brushed-metal enclosure colours + a bold name band per pedal
+    // v0.8: richer, more vivid finishes (the painter adds gloss on top)
     // (body top, body bottom, lettering, band, band lettering)
     const std::vector<Spec> specs
     {
-        { "Noise Gate", "TLM  *  SILENCER", juce::Colour (0xffa7adb6), juce::Colour (0xff5b6068), juce::Colour (0xff14161a),
-          juce::Colour (0xff22252a), juce::Colour (0xfff2f0e6),
+        { "Noise Gate", "TLM  *  SILENCER", juce::Colour (0xffc3ccd6), juce::Colour (0xff6d7684), juce::Colour (0xff14161a),
+          juce::Colour (0xff2b3442), juce::Colour (0xfff2f0e6),
           TLMParams::gateOn, { TLMParams::gateThresh, TLMParams::gateRelease, TLMParams::gateDepth }, { "THRESH", "RELEASE", "DEPTH" } },
 
-        { "Overdrive", "TLM  *  DRIVE", juce::Colour (0xff55b183), juce::Colour (0xff1a5c3b), juce::Colour (0xffeaf7ee),
-          juce::Colour (0xff0c2f1f), juce::Colour (0xffd9f2e2),
+        { "Overdrive", "TLM  *  DRIVE", juce::Colour (0xff3fd68a), juce::Colour (0xff0e7a3e), juce::Colour (0xffeaf7ee),
+          juce::Colour (0xff075231), juce::Colour (0xffd9f2e2),
           TLMParams::driveOn, { TLMParams::drive, TLMParams::driveTone, TLMParams::driveLevel }, { "DRIVE", "TONE", "LEVEL" } },
 
-        { "Compressor", "TLM  *  OPTICAL COMP", juce::Colour (0xffeceef2), juce::Colour (0xffb2b8c2), juce::Colour (0xff1d2126),
-          juce::Colour (0xff1f4a8c), juce::Colour (0xffffffff),
+        { "Compressor", "TLM  *  OPTICAL COMP", juce::Colour (0xfff4f6fa), juce::Colour (0xffc2cad6), juce::Colour (0xff1d2126),
+          juce::Colour (0xff1663d9), juce::Colour (0xffffffff),
           TLMParams::compOn, { TLMParams::comp, TLMParams::compAttack, TLMParams::compLevel }, { "COMP", "ATTACK", "LEVEL" } },
 
-        { "Chorus", "TLM  *  ANALOG CHORUS", juce::Colour (0xff57bcbf), juce::Colour (0xff126166), juce::Colour (0xffe8fbfb),
-          juce::Colour (0xff083638), juce::Colour (0xffcfeeef),
+        { "Chorus", "TLM  *  ANALOG CHORUS", juce::Colour (0xff2fd4cf), juce::Colour (0xff0a7d84), juce::Colour (0xffe8fbfb),
+          juce::Colour (0xff065a5e), juce::Colour (0xffcfeeef),
           TLMParams::chorusOn, { TLMParams::chorus, TLMParams::chorusRate, TLMParams::chorusDepth }, { "MIX", "RATE", "DEPTH" } },
 
-        { "Delay", "TLM  *  ANALOG DELAY", juce::Colour (0xfff4ead0), juce::Colour (0xffd2b786), juce::Colour (0xff33270f),
-          juce::Colour (0xff8a5a26), juce::Colour (0xfffff3da),
+        { "Delay", "TLM  *  ANALOG DELAY", juce::Colour (0xffffdf9e), juce::Colour (0xffe0aa4e), juce::Colour (0xff33270f),
+          juce::Colour (0xffa8641c), juce::Colour (0xfffff3da),
           TLMParams::delayOn, { TLMParams::dtime, TLMParams::dmix, TLMParams::dfb }, { "TIME", "MIX", "REPEATS" } },
 
-        { "Reverb", "TLM  *  SPRING ROOM", juce::Colour (0xffd96a58), juce::Colour (0xff8e2418), juce::Colour (0xffffece2),
-          juce::Colour (0xff571209), juce::Colour (0xffffe0d2),
+        { "Reverb", "TLM  *  SPRING ROOM", juce::Colour (0xffff6a4d), juce::Colour (0xffc01607), juce::Colour (0xffffece2),
+          juce::Colour (0xff7d0f04), juce::Colour (0xffffe0d2),
           TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" } }
     };
 
     for (auto& s : specs)
     {
-        pedals.push_back (std::make_unique<PedalComponent> (processor.apvts, s, this));
+        pedals.push_back (std::make_unique<PedalComponent> (processor.apvts, s, this, this));
         addAndMakeVisible (*pedals.back());
     }
+
+    pedalOrder = processor.getPedalOrder();   // v0.8: restore the saved visual pedal order
+
+    // ---- v0.8 view switcher: AMP | PEDALS pills under the top bar, SETTINGS in the bottom bar ----
+    ampViewButton.setClickingTogglesState (true);
+    pedalsViewButton.setClickingTogglesState (true);
+    ampViewButton.onClick    = [this] { view = View::amp;    applyView(); };
+    pedalsViewButton.onClick = [this] { view = View::pedals; applyView(); };
+    addAndMakeVisible (ampViewButton);
+    addAndMakeVisible (pedalsViewButton);
+
+    settingsButton.setButtonText (juce::String (juce::CharPointer_UTF8 ("\xe2\x9a\x99")) + " SETTINGS");
+    settingsButton.setClickingTogglesState (true);
+    settingsButton.onClick = [this] { view = View::settings; applyView(); };
+    addAndMakeVisible (settingsButton);
 
     // ---- top bar: presets -----------------------------------------------------------------------
     for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton })
@@ -88,6 +104,29 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     addAndMakeVisible (presetBox);
     addAndMakeVisible (namLabel);
     addAndMakeVisible (irLabel);
+
+    // ---- top bar: v0.8 flat styling - translucent pills + plain text over the photo ----
+    {
+        const auto barText = juce::Colour (0xfff5eeda);
+        for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton,
+                         &ampViewButton, &pedalsViewButton, &settingsButton })
+        {
+            b->getProperties().set ("flatBar", 1);   // TLMLookAndFeel draws these flat (see isFlatBarButton)
+            b->setColour (juce::TextButton::textColourOffId, barText);
+            b->setColour (juce::TextButton::textColourOnId, barText);
+        }
+        presetBox.setColour (juce::ComboBox::backgroundColourId, juce::Colours::black.withAlpha (0.45f));
+        presetBox.setColour (juce::ComboBox::outlineColourId, juce::Colours::white.withAlpha (0.35f));
+        presetBox.setColour (juce::ComboBox::textColourId, barText);
+        presetBox.setColour (juce::ComboBox::arrowColourId, barText);
+
+        for (auto* l : { &namLabel, &irLabel })
+        {
+            l->setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+            l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
+            l->setColour (juce::Label::textColourId, barText);
+        }
+    }
 
     presetBox.setTextWhenNothingSelected ("- INIT -");
     presetBox.onChange = [this]
@@ -110,7 +149,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     namLoadButton.onClick  = [this] { chooseNam(); };
     namClearButton.onClick = [this] { processor.clearNam(); };
     namLabel.setJustificationType (juce::Justification::centredLeft);
-    namLabel.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::bold)));
+    namLabel.setFont (TLMLookAndFeel::makeFont (12.0f, true));   // v0.8: plain simple font
     namLabel.setMinimumHorizontalScale (0.7f);
     namLabel.setBorderSize ({ 0, 8, 0, 8 });
 
@@ -118,7 +157,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     irLoadButton.onClick  = [this] { chooseIr(); };
     irClearButton.onClick = [this] { processor.clearIr(); updateIrDisplay(); };
     irLabel.setJustificationType (juce::Justification::centredLeft);
-    irLabel.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::bold)));
+    irLabel.setFont (TLMLookAndFeel::makeFont (12.0f, true));   // v0.8: plain simple font
     irLabel.setMinimumHorizontalScale (0.7f);
     irLabel.setBorderSize ({ 0, 8, 0, 8 });
 
@@ -144,9 +183,103 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     updateNamDisplay();
     updateIrDisplay();
     applyAmpHead (juce::jlimit (0, TLMParams::numAmpModels - 1, (int) processor.apvts.getRawParameterValue (TLMParams::voice)->load()));
+    applyView();
 
     setSize (AmpLayout::W, AmpLayout::H);
     startTimerHz (24);
+}
+
+//==============================================================================
+// v0.8 views: AMP (head + sticker + selector strip), PEDALS (board) and
+// SETTINGS (About panel, drawn by the backdrop). Editor-only state - switching
+// is just visibility + a backdrop repaint, so it is instant. The top bar, the
+// view pills, the bottom bar and the tuner overlay are shared by all views
+// (the tuner display's visibility is deliberately NOT touched here).
+void TLMAmpAudioProcessorEditor::applyView()
+{
+    const bool amp    = (view == View::amp);
+    const bool pedals = (view == View::pedals);
+
+    backdrop.setViewMode (amp ? 0 : pedals ? 1 : 2);
+
+    for (auto* k : { &inputKnob, &gainKnob, &bassKnob, &midKnob, &trebleKnob, &presenceKnob, &outputKnob, &voiceKnob })
+        k->setVisible (amp);
+    ampNameLabel.setVisible (amp);
+    powerSwitch.setVisible (amp);
+    lamp.setVisible (amp);
+    for (auto& b : headButtons)
+        b.setVisible (amp);
+    lockButton.setVisible (amp);
+
+    for (auto& p : this->pedals)
+        p->setVisible (pedals);
+    if (pedals)
+        layoutPedals();
+
+    ampViewButton.setToggleState (amp, juce::dontSendNotification);
+    pedalsViewButton.setToggleState (pedals, juce::dontSendNotification);
+    settingsButton.setToggleState (view == View::settings, juce::dontSendNotification);
+}
+
+// v0.8: place the pedals into their slots following pedalOrder[slot] = pedal.
+// Also normalises the stacking order (later slots in front) and keeps the
+// tuner overlay above the pedals.
+void TLMAmpAudioProcessorEditor::layoutPedals()
+{
+    for (int slot = 0; slot < AmpLayout::numPedals; ++slot)
+    {
+        auto* p = pedals[(size_t) pedalOrder[(size_t) slot]].get();
+        p->setBounds (AmpLayout::pedalX (slot), AmpLayout::pedalY, AmpLayout::pedalW, AmpLayout::pedalH);
+        p->toFront (false);
+    }
+    tunerDisplay.toFront (false);
+}
+
+// v0.8 drag-to-rearrange (visual order only - the audio chain never changes)
+void TLMAmpAudioProcessorEditor::pedalDragStarted (PedalComponent& pedal)
+{
+    draggedPedal = -1;
+    for (size_t i = 0; i < pedals.size(); ++i)
+        if (pedals[i].get() == &pedal)
+            draggedPedal = (int) i;
+}
+
+void TLMAmpAudioProcessorEditor::pedalDragEnded (PedalComponent& pedal)
+{
+    juce::ignoreUnused (pedal);
+    if (draggedPedal < 0)
+    {
+        layoutPedals();
+        return;
+    }
+
+    // nearest slot to the dragged pedal's centre
+    const int centreX = pedals[(size_t) draggedPedal]->getBounds().getCentreX();
+    int target = 0;
+    int best = std::abs (centreX - (AmpLayout::pedalX (0) + AmpLayout::pedalW / 2));
+    for (int slot = 1; slot < AmpLayout::numPedals; ++slot)
+    {
+        const int d = std::abs (centreX - (AmpLayout::pedalX (slot) + AmpLayout::pedalW / 2));
+        if (d < best) { best = d; target = slot; }
+    }
+
+    // rebuild the order: remove the dragged pedal, insert it at the target slot
+    std::array<int, 6> next;
+    int w = 0;
+    for (int slot = 0; slot < AmpLayout::numPedals; ++slot)
+    {
+        if (slot == target)
+            next[(size_t) w++] = draggedPedal;
+        const int p = pedalOrder[(size_t) slot];
+        if (p != draggedPedal)
+            next[(size_t) w++] = p;
+    }
+    jassert (w == AmpLayout::numPedals);   // dragged pedal + the other five
+
+    pedalOrder = next;
+    draggedPedal = -1;
+    processor.setPedalOrder (pedalOrder);   // persists via the "pedalOrder" state property
+    layoutPedals();
 }
 
 TLMAmpAudioProcessorEditor::~TLMAmpAudioProcessorEditor()
@@ -189,29 +322,35 @@ void TLMAmpAudioProcessorEditor::resized()
         headButtons[i].setBounds (AmpLayout::headButton ((int) i));
     lockButton.setBounds (AmpLayout::lockButton());
 
-    // pedals
-    for (size_t i = 0; i < pedals.size(); ++i)
-        pedals[i]->setBounds (AmpLayout::pedalX ((int) i), AmpLayout::pedalY, AmpLayout::pedalW, AmpLayout::pedalH);
+    // pedals, in their saved visual order
+    layoutPedals();
 
-    // top bar
-    const int y = layout.bar.getY() + 12, h = 30;
-    prevButton.setBounds (94, y, 22, h);
-    presetBox.setBounds (120, y, 150, h);
-    nextButton.setBounds (274, y, 22, h);
-    saveButton.setBounds (302, y, 46, h);
-    saveAsButton.setBounds (352, y, 56, h);
-    deleteButton.setBounds (412, y, 50, h);
+    // top bar (v0.8: 1280 wide; the backdrop's group dividers sit at x=584/860)
+    const int y = 26, h = 30;
+    prevButton.setBounds (118, y, 24, h);
+    presetBox.setBounds (148, y, 200, h);
+    nextButton.setBounds (354, y, 24, h);
+    saveButton.setBounds (386, y, 52, h);
+    saveAsButton.setBounds (444, y, 62, h);
+    deleteButton.setBounds (512, y, 56, h);
 
-    namLoadButton.setBounds (478, y, 66, h);
-    namLabel.setBounds (548, y, 104, h);
-    namClearButton.setBounds (656, y, 22, h);
+    namLoadButton.setBounds (596, y, 72, h);
+    namLabel.setBounds (674, y, 150, h);
+    namClearButton.setBounds (830, y, 24, h);
 
-    irLoadButton.setBounds (686, y, 60, h);
-    irLabel.setBounds (750, y, 100, h);
-    irClearButton.setBounds (854, y, 22, h);
+    irLoadButton.setBounds (868, y, 64, h);
+    irLabel.setBounds (938, y, 130, h);
+    irClearButton.setBounds (1074, y, 24, h);
 
-    tunerButton.setBounds (884, y, 54, h);
-    modeButton.setBounds (942, y, 62, h);
+    tunerButton.setBounds (1110, y, 52, h);
+    modeButton.setBounds (1168, y, 72, h);
+
+    // view pills, centred under the top bar (clear of the head handle's peak)
+    ampViewButton.setBounds (540, 80, 92, 30);
+    pedalsViewButton.setBounds (640, 80, 100, 30);
+
+    // SETTINGS button in the bottom bar, bottom-right corner
+    settingsButton.setBounds (1140, layout.bottomBar.getY() + 4, 100, 26);
 }
 
 //==============================================================================
@@ -219,6 +358,16 @@ void TLMAmpAudioProcessorEditor::timerCallback()
 {
     for (auto& p : pedals)
         p->pollLed();
+
+    // v0.8: adopt a pedal order loaded from DAW state while the editor is open
+    // (preset loads replace the APVTS state directly, bypassing the processor's
+    // setter, so poll here as the safety net)
+    if (draggedPedal < 0 && processor.getPedalOrder() != pedalOrder)
+    {
+        pedalOrder = processor.getPedalOrder();
+        if (view == View::pedals)
+            layoutPedals();
+    }
 
     updateIrDisplay();
 

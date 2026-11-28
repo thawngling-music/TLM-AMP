@@ -1,30 +1,46 @@
 #pragma once
 #include "TLMLookAndFeel.h"
+#include "BinaryData.h"   // v0.8: embedded artwork (TLMImages CMake target)
 
 // Fixed window geometry (the editor is 1040 x 740)
 // Since v0.7 the amp is drawn as a head unit SITTING in a studio scene - centred
 // with dark backdrop around it, an arched carry handle on top, the control panel
 // as a strip across the upper part of the box and the grille cloth below it -
 // instead of a faceplate filling the whole window edge to edge.
+// Since v0.8 the interface is split into two views over a real studio-room
+// photograph (BinaryData) in a larger 1280x880 window: an AMP view (head unit
+// + mascot sticker on the room's floor line), a PEDALS view (the six pedals
+// on a board slab) and a SETTINGS view (About panel). Per Sam's composition
+// note the head is MODERATE, not huge: 840 px wide (66% of the window) and
+// 302 tall, with open photo around it on every side; the sticker (~280 tall,
+// slightly shorter than the head) stands in that open space to its right.
+// Layout (hand-verified): the head plate's column pitch is
+// (804 - 32 - 84) / 9 = 76.4 px, clear of the 62 px knob bounds and the tick
+// ring (35 px radius); the pedal row is 6 x 185 + 5 x 16 gaps = 1190 px,
+// centred with 45 px margins inside the board slab; the sticker's feet and
+// the head box share the same floor line (y = 452).
 struct AmpLayout
 {
-    static constexpr int W = 1040, H = 740;
+    static constexpr int W = 1280, H = 880;
     static constexpr int numCols = 9;                      // input level | gain | bass | mid | treble | presence | output | amp head | power
-    static constexpr float knobR = 27.0f, knobY = 62.0f, labelY = 126.0f, jackW = 84.0f;
+    static constexpr float knobR = 27.0f, knobY = 68.0f, labelY = 136.0f, jackW = 84.0f;
 
-    juce::Rectangle<int> bar     { 24, 12, 992, 54 };
-    juce::Rectangle<int> handle  { 430, 64, 180, 36 };     // arched strap above the head box
-    juce::Rectangle<int> head    { 70, 92, 900, 276 };
-    juce::Rectangle<int> plate   { 86, 108, 868, 140 };
-    juce::Rectangle<int> grille  { 86, 256, 868, 96 };
-    juce::Rectangle<int> strip   { 24, 394, 992, 38 };     // amp-head chooser
-    juce::Rectangle<int> board   { 0, 440, 1040, 300 };
+    juce::Rectangle<int> bar     { 28, 14, 1224, 54 };
+    juce::Rectangle<int> handle  { 460, 118, 180, 36 };    // arched strap above the head box (drawn from the head's centre)
+    juce::Rectangle<int> head    { 130, 150, 840, 302 };
+    juce::Rectangle<int> plate   { 148, 168, 804, 162 };
+    juce::Rectangle<int> grille  { 148, 340, 804, 102 };
+    juce::Rectangle<int> sticker { 996, 172, 162, 280 };   // v0.8: mascot, feet on the head's floor line (y = 452)
+    juce::Rectangle<int> strip   { 110, 472, 880, 38 };    // amp-head chooser, directly under the head
+    juce::Rectangle<int> board   { 25, 290, 1230, 380 };   // pedalboard slab (pedals view only)
+    juce::Rectangle<int> about   { 365, 215, 550, 410 };   // About panel (settings view only)
+    juce::Rectangle<int> bottomBar { 28, 838, 1224, 34 };  // v0.8: slim bottom strip (SETTINGS button lives here, all views)
 
-    // pedals sit lower since v0.7, leaving a channel above the enclosures
-    // (y 449..468) where the patch cables between pedals are drawn
-    static constexpr int numPedals = 6, pedalW = 160, pedalH = 260, pedalGap = 8, pedalY = 468;
-    static constexpr int pedalJackIn = 30;                 // x offset of a pedal's top input jack
-    static constexpr int pedalJackOut = pedalW - 30;       // x offset of a pedal's top output jack
+    // on the pedals view, a channel above the enclosures (y 308..330) carries
+    // the patch cables between pedals
+    static constexpr int numPedals = 6, pedalW = 185, pedalH = 300, pedalGap = 16, pedalY = 330;
+    static constexpr int pedalJackIn = 35;                 // x offset of a pedal's top input jack
+    static constexpr int pedalJackOut = pedalW - 35;       // x offset of a pedal's top output jack
     static int pedalX (int i) { return (W - (numPedals * pedalW + (numPedals - 1) * pedalGap)) / 2 + i * (pedalW + pedalGap); }
 
     float colWidth() const { return ((float) plate.getWidth() - 32.0f - jackW) / (float) numCols; }
@@ -40,8 +56,8 @@ struct AmpLayout
     }
 
     // amp-head chooser buttons (3 wide ones since v0.6) and the LOCK button, inside the strip
-    static juce::Rectangle<int> headButton (int i) { return { 116 + i * 258, 400, 250, 26 }; }
-    static juce::Rectangle<int> lockButton() { return { 896, 400, 100, 26 }; }
+    static juce::Rectangle<int> headButton (int i) { return { 214 + i * 210, 478, 198, 26 }; }
+    static juce::Rectangle<int> lockButton() { return { 848, 478, 124, 26 }; }
 };
 
 // Colour scheme of each amp head (index = amp model). Since v0.6 each of the
@@ -57,15 +73,17 @@ struct AmpSkin
         switch (v)
         {
             case 0:  // Clean Glass: blonde tolex, light wheat grille cloth, cream/silver panel, dark ink
-                return { C (0xffcdb488), C (0xff6b4a2a), C (0xfff6efdd), C (0xffd8c49a), C (0xff2a2018),
-                         C (0xffbfa071), C (0xffe6cf9e), C (0xff8a6a42), C (0xff4a2f18), C (0xff7a5a30) };
+                     // (v0.8: lifted a touch - cleaner cream panel, less muddy tolex)
+                return { C (0xffdbc79c), C (0xff6b4a2a), C (0xfffcf6e8), C (0xffe6d0a8), C (0xff2a2018),
+                         C (0xffc9ab7c), C (0xfff0d8a8), C (0xff96754a), C (0xff4a2f18), C (0xff7a5a30) };
             case 2:  // Crimson Gain: black tolex, dark brushed panel, red piping/accent
-                return { C (0xff0c0c0e), C (0xffc0392b), C (0xff4a4a52), C (0xff18181b), C (0xffeee6d2),
-                         C (0xff150f0f), C (0xff7a2a24), C (0xff060404), C (0xffffe6d0), C (0xffd94f3d) };
+                return { C (0xff0e0e10), C (0xffc0392b), C (0xff585860), C (0xff1c1c20), C (0xffeee6d2),
+                         C (0xff181212), C (0xff84302a), C (0xff070505), C (0xffffe6d0), C (0xffd94f3d) };
             case 1:
             default: // Warm Blend: warm tweed-brown tolex, brown-gold panel, tan grille cloth
-                return { C (0xff8a5a2e), C (0xffe8d8a8), C (0xffc99a52), C (0xff8a5f26), C (0xff2e1c08),
-                         C (0xff6e4a26), C (0xffb08348), C (0xff3a2410), C (0xfff2ddab), C (0xffd9a95e) };
+                     // (v0.8: lifted a touch so the tweed reads warm, not muddy)
+                return { C (0xff9e6836), C (0xffe8d8a8), C (0xffd9ab60), C (0xff99682c), C (0xff2e1c08),
+                         C (0xff7c522a), C (0xffbe8f52), C (0xff422a12), C (0xfff2ddab), C (0xffd9a95e) };
         }
     }
 };
@@ -78,6 +96,11 @@ public:
     {
         setInterceptsMouseClicks (false, false);
         setBufferedToImage (true);
+
+        // v0.8: load the embedded artwork once. Either may come back invalid
+        // (corrupt/missing data) - the painters fall back gracefully.
+        bgImage      = juce::ImageFileFormat::loadFrom (BinaryData::studio_bg_jpg,  (size_t) BinaryData::studio_bg_jpgSize);
+        stickerImage = juce::ImageFileFormat::loadFrom (BinaryData::sam_sticker_png, (size_t) BinaryData::sam_sticker_pngSize);
     }
 
     void setSkin (int voice)
@@ -91,16 +114,40 @@ public:
         }
     }
 
+    // v0.8: which view the scene shows - 0 = amp head in the room,
+    // 1 = pedalboard, 2 = settings (About panel). The editor calls this on
+    // view switches.
+    void setViewMode (int newMode)
+    {
+        if (newMode != viewMode)
+        {
+            viewMode = newMode;
+            repaint();     // re-renders the cached image
+        }
+    }
+
     void paint (juce::Graphics& g) override
     {
         paintWindow (g);
-        paintScene (g);
-        paintWood (g, L.bar);
+        paintBarShade (g);
         paintBarText (g);
-        paintWood (g, L.strip);
-        paintStripText (g);
-        paintHead (g);
-        paintBoard (g);
+        paintBottomShade (g);
+
+        if (viewMode == 1)
+        {
+            paintBoard (g);
+        }
+        else if (viewMode == 2)
+        {
+            paintAbout (g);
+        }
+        else
+        {
+            paintScene (g);
+            paintWood (g, L.strip);
+            paintStripText (g);
+            paintHead (g);
+        }
     }
 
 private:
@@ -147,39 +194,69 @@ private:
 
     void paintWindow (juce::Graphics& g)
     {
-        // dark studio wall: warm charcoal, lighter behind the amp, vignetted corners
+        // v0.8: the studio-room photograph fills the whole window (cover-fit:
+        // scale to cover, centre-crop). The shipped photo is exactly 1.5x the
+        // window, so in practice nothing is cropped.
+        if (bgImage.isValid())
+        {
+            const float scale = juce::jmax ((float) getWidth()  / (float) bgImage.getWidth(),
+                                            (float) getHeight() / (float) bgImage.getHeight());
+            const float dw = (float) bgImage.getWidth()  * scale;
+            const float dh = (float) bgImage.getHeight() * scale;
+            g.drawImage (bgImage, juce::Rectangle<float> (((float) getWidth() - dw) * 0.5f, ((float) getHeight() - dh) * 0.5f, dw, dh),
+                         juce::RectanglePlacement::stretchToFit);
+            return;
+        }
+
+        // Fallback (image failed to load): the v0.7 procedural wall - dark studio
+        // charcoal, lighter behind the amp, vignetted corners.
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a231b), 0.0f, 0.0f, juce::Colour (0xff0d0b09), 0.0f, (float) getHeight(), false));
         g.fillAll();
         g.setGradientFill (juce::ColourGradient (juce::Colours::transparentBlack, (float) getWidth() * 0.5f, (float) getHeight() * 0.42f,
                                                  juce::Colours::black.withAlpha (0.42f), 0.0f, 0.0f, true));
         g.fillAll();
-    }
 
-    // The scene the head unit sits in: a soft spotlight pool on the wall behind it
-    // and the top of a dark surface (stand top / floor) running under the head,
-    // so the box reads as an object in a room, not a panel glued to the window.
-    void paintScene (juce::Graphics& g)
-    {
         const float cx = (float) L.head.getCentreX();
-
         g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.10f), cx, 225.0f,
                                                  juce::Colours::transparentWhite, cx + 430.0f, 225.0f, true));
         g.fillEllipse (cx - 430.0f, -60.0f, 860.0f, 570.0f);
+    }
 
-        // surface the head stands on: front edge just below the box, running
-        // behind the chooser strip down to the pedalboard
+    // Grounding for the scene: a soft contact shadow pooling under the head box
+    // (and a smaller one under the mascot's feet), so both read as standing on
+    // the photograph's floor rather than floating over it. Then the mascot
+    // itself - drawn here, in the backdrop, so it can never intercept a click.
+    void paintScene (juce::Graphics& g)
+    {
+        const float cx = (float) L.head.getCentreX();
         const float top = (float) L.head.getBottom() - 2.0f;
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff201a13), 0.0f, top, juce::Colour (0xff100d0a), 0.0f, (float) L.board.getY(), false));
-        g.fillRect (0.0f, top, (float) getWidth(), (float) L.board.getY() - top);
-        g.setColour (juce::Colours::white.withAlpha (0.10f));
-        g.fillRect (0.0f, top, (float) getWidth(), 1.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.55f));
-        g.fillRect (0.0f, top + 1.0f, (float) getWidth(), 2.0f);
 
-        // soft contact shadow pooling under the box
         g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.50f), cx, top + 4.0f,
                                                  juce::Colours::transparentBlack, cx + 350.0f, top + 4.0f, true));
         g.fillEllipse (cx - 350.0f, top - 6.0f, 700.0f, 26.0f);
+
+        if (stickerImage.isValid())
+        {
+            const auto st = L.sticker;
+
+            g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.40f), (float) st.getCentreX(), (float) st.getBottom(),
+                                                     juce::Colours::transparentBlack, (float) st.getCentreX() + 70.0f, (float) st.getBottom(), true));
+            g.fillEllipse ((float) st.getX() + 6.0f, (float) st.getBottom() - 7.0f, (float) st.getWidth() - 12.0f, 15.0f);
+
+            g.drawImageWithin (stickerImage, st.getX(), st.getY(), st.getWidth(), st.getHeight(),
+                               juce::RectanglePlacement::centred, false);
+        }
+    }
+
+    // v0.8: the top bar floats over the background photo - just a translucent
+    // dark shade behind its controls for readability, no opaque wood strip.
+    void paintBarShade (juce::Graphics& g)
+    {
+        const auto r = L.bar.toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.fillRoundedRectangle (r, 10.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.16f));
+        g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
     }
 
     //--------------------------------------------------------------------------
@@ -220,25 +297,88 @@ private:
 
     void paintBarText (juce::Graphics& g)
     {
-        g.setColour (F::cream.withAlpha (0.85f));
-        g.setFont (F::makeFont (9.5f, true, 0.25f));
-        // starts clear of the bar's left rivet (centre x=35) and ends before the
-        // preset "<" button at x=94 - the old rect overlapped the rivet and the
-        // letter-spaced text clipped at both edges
-        g.drawText ("PRESET", juce::Rectangle<int> (43, 24, 50, 30), juce::Justification::centredLeft, false);
-        g.drawText ("NAM", juce::Rectangle<int> (516, 24, 38, 30), juce::Justification::centredLeft, false);
-        divider (g, 508, 22, 34);
-        divider (g, 812, 22, 34);
+        // v0.8: plain simple font, one flat cream colour, drawn straight onto the
+        // translucent bar shade - no embossing, no offset shadow lettering.
+        g.setColour (juce::Colour (0xfff5eeda).withAlpha (0.92f));
+        g.setFont (F::makeFont (9.5f, true, 0.18f));
+        g.drawText ("PRESET", juce::Rectangle<int> (52, L.bar.getY() + 12, 60, 30), juce::Justification::centredLeft, false);
+
+        // faint separators between the bar's control groups
+        g.setColour (juce::Colours::white.withAlpha (0.20f));
+        g.fillRect (584, L.bar.getY() + 10, 1, 34);
+        g.fillRect (860, L.bar.getY() + 10, 1, 34);
     }
 
     void paintStripText (juce::Graphics& g)
     {
-        g.setColour (F::cream.withAlpha (0.85f));
-        g.setFont (F::makeFont (9.5f, true, 0.25f));
-        // clear of the strip's left rivet and of the first head button (x=116);
-        // the old 70 px rect was too narrow for the letter-spaced text
-        g.drawText ("AMP HEAD", juce::Rectangle<int> (43, L.strip.getY() + 4, 70, 30), juce::Justification::centredLeft, false);
-        divider (g, 889, L.strip.getY() + 4, 30);
+        // v0.8: same flat treatment as the top bar - plain font, single colour
+        g.setColour (juce::Colour (0xfff5eeda).withAlpha (0.92f));
+        g.setFont (F::makeFont (9.5f, true, 0.18f));
+        // clear of the strip's left rivet and of the first head button (x=214)
+        g.drawText ("AMP HEAD", juce::Rectangle<int> (L.strip.getX() + 19, L.strip.getY() + 4, 74, 30), juce::Justification::centredLeft, false);
+        divider (g, AmpLayout::lockButton().getX() - 12, L.strip.getY() + 4, 30);
+    }
+
+    // v0.8: the slim bottom bar floats over the photo on every view, like the
+    // top bar - just a translucent shade; the SETTINGS button is an editor
+    // child drawn on top of it (bottom-right corner).
+    void paintBottomShade (juce::Graphics& g)
+    {
+        const auto r = L.bottomBar.toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.fillRoundedRectangle (r, 10.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.16f));
+        g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
+    }
+
+    // v0.8 SETTINGS view: a simple About panel centred on the photo - flat
+    // plain text on a translucent dark panel, no embossing. The version text
+    // here is a literal that must stay in sync with the CMake project VERSION.
+    void paintAbout (juce::Graphics& g)
+    {
+        const auto p = L.about;
+
+        juce::DropShadow (juce::Colours::black.withAlpha (0.55f), 18, { 0, 8 }).drawForRectangle (g, p);
+        g.setColour (juce::Colours::black.withAlpha (0.58f));
+        g.fillRoundedRectangle (p.toFloat(), 14.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.22f));
+        g.drawRoundedRectangle (p.toFloat().reduced (0.5f), 14.0f, 1.0f);
+
+        const auto cream = juce::Colour (0xfff5eeda);
+        const int cx = p.getCentreX();
+
+        g.setColour (cream);
+        g.setFont (F::makeFont (32.0f, true, 0.22f));
+        g.drawText ("TLM AMP", juce::Rectangle<int> (p.getX(), p.getY() + 34, p.getWidth(), 44), juce::Justification::centred, false);
+
+        g.setColour (cream.withAlpha (0.85f));
+        g.setFont (F::makeFont (15.0f, true));
+        g.drawText ("Version 0.8.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+
+        g.setColour (juce::Colours::white.withAlpha (0.30f));
+        g.fillRect (cx - 90, p.getY() + 138, 180, 1);
+
+        g.setColour (cream.withAlpha (0.92f));
+        g.setFont (F::makeFont (14.0f, false));
+        g.drawText ("Created by Thawng Ling Music", juce::Rectangle<int> (p.getX(), p.getY() + 158, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText (juce::String (juce::CharPointer_UTF8 ("\xc2\xa9")) + " 2026 Thawng Ling Music",
+                    juce::Rectangle<int> (p.getX(), p.getY() + 188, p.getWidth(), 22), juce::Justification::centred, false);
+
+        g.setColour (cream.withAlpha (0.60f));
+        g.setFont (F::makeFont (10.5f, false));
+        g.drawText ("Built with JUCE " + juce::String (juce::CharPointer_UTF8 ("\xc2\xb7")) + " NAM engine: NeuralAmpModelerCore (MIT)",
+                    juce::Rectangle<int> (p.getX() + 20, p.getY() + 232, p.getWidth() - 40, 18), juce::Justification::centred, false);
+
+        // Sam's mascot, small, standing at the panel's lower-right side
+        if (stickerImage.isValid())
+        {
+            const auto st = juce::Rectangle<int> (p.getRight() - 96, p.getBottom() - 138, 69, 120);
+            g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.40f), (float) st.getCentreX(), (float) st.getBottom(),
+                                                     juce::Colours::transparentBlack, (float) st.getCentreX() + 34.0f, (float) st.getBottom(), true));
+            g.fillEllipse ((float) st.getX() + 3.0f, (float) st.getBottom() - 5.0f, (float) st.getWidth() - 6.0f, 9.0f);
+            g.drawImageWithin (stickerImage, st.getX(), st.getY(), st.getWidth(), st.getHeight(),
+                               juce::RectanglePlacement::centred, false);
+        }
     }
 
     //--------------------------------------------------------------------------
@@ -574,12 +714,20 @@ private:
         g.setColour (juce::Colour (0xff1c1c20));
         g.drawEllipse (jc.x - 12.0f, jc.y - 12.0f, 24.0f, 24.0f, 1.0f);
 
-        // cable path (drawn first so the plug sits on top)
+        // cable path (drawn first so the plug sits on top). v0.8 route, Cory
+        // Wong style: out of the jack the cable falls straight DOWN along the
+        // LEFT SIDE of the head, hugging just outside the cabinet's left edge,
+        // then pools along the floor line at the head's bottom-left - it never
+        // crosses the grille cloth.
         const auto along = [&] (float d) { return juce::Point<float> (jc.x + u.x * d, jc.y + u.y * d); };
         const auto start = along (92.0f);
+        const float edgeX = (float) L.head.getX() - 10.0f;          // just outside the cabinet's left edge
+        const float floorY = (float) L.head.getBottom() + 5.0f;    // the surface the head stands on
         juce::Path cable;
         cable.startNewSubPath (start);
-        cable.cubicTo (start.x - 10.0f, start.y + 8.0f, start.x - 24.0f, start.y + 18.0f, -6.0f, start.y + 54.0f);
+        cable.cubicTo (start.x - 14.0f, start.y + 26.0f, edgeX + 6.0f, start.y + 62.0f, edgeX, start.y + 108.0f);
+        cable.cubicTo (edgeX - 3.0f, floorY - 34.0f, edgeX + 16.0f, floorY - 4.0f, edgeX + 62.0f, floorY - 2.0f);
+        cable.cubicTo (edgeX + 96.0f, floorY + 1.0f, edgeX + 118.0f, floorY - 7.0f, edgeX + 152.0f, floorY - 5.0f);
 
         g.setColour (juce::Colours::black.withAlpha (0.45f));
         g.strokePath (cable, juce::PathStrokeType (10.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation (3.0f, 5.0f));
@@ -633,17 +781,31 @@ private:
     {
         const auto b = L.board;
 
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff25262a), 0.0f, (float) b.getY(), juce::Colour (0xff141517), 0.0f, (float) b.getBottom(), false));
-        g.fillRect (b);
-        speckle (g, b, 14000, 3, 0.10f);
+        // v0.8: the board is a physical slab sitting in the room (pedals view) -
+        // a soft shadow on the photograph's floor, then the dark board itself
+        juce::DropShadow (juce::Colours::black.withAlpha (0.55f), 18, { 0, 8 }).drawForRectangle (g, b);
 
-        // aluminium rail along the top of the pedalboard
-        const auto rail = juce::Rectangle<float> (0.0f, (float) b.getY(), (float) b.getWidth(), 9.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2b30), 0.0f, (float) b.getY(), juce::Colour (0xff16171a), 0.0f, (float) b.getBottom(), false));
+        g.fillRoundedRectangle (b.toFloat(), 10.0f);
+        {
+            juce::Graphics::ScopedSaveState ss (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (b.toFloat(), 10.0f);
+            g.reduceClipRegion (clip);
+            speckle (g, b, 14000, 3, 0.10f);
+        }
+        g.setColour (juce::Colours::black.withAlpha (0.65f));
+        g.drawRoundedRectangle (b.toFloat(), 10.0f, 1.2f);
+        g.setColour (juce::Colours::white.withAlpha (0.10f));
+        g.drawRoundedRectangle (b.toFloat().reduced (1.5f), 9.0f, 1.0f);
+
+        // aluminium rail along the top edge of the board
+        const auto rail = juce::Rectangle<float> ((float) b.getX() + 12.0f, (float) b.getY() + 7.0f, (float) b.getWidth() - 24.0f, 9.0f);
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd0d0d6), 0.0f, rail.getY(), juce::Colour (0xff6f6f78), 0.0f, rail.getBottom(), false));
         g.fillRect (rail);
         g.setColour (juce::Colours::black.withAlpha (0.6f));
-        g.fillRect (0.0f, rail.getBottom(), (float) b.getWidth(), 2.0f);
-        for (float x = 20.0f; x < (float) b.getWidth(); x += 70.0f)
+        g.fillRect (rail.getX(), rail.getBottom(), rail.getWidth(), 2.0f);
+        for (float x = rail.getX() + 18.0f; x < rail.getRight() - 8.0f; x += 70.0f)
         {
             g.setColour (juce::Colour (0xff3a3a40));
             g.fillEllipse (x - 2.0f, rail.getCentreY() - 2.0f, 4.0f, 4.0f);
@@ -707,4 +869,8 @@ private:
     AmpLayout L;
     int skinIndex = 1;
     AmpSkin skin = AmpSkin::forVoice (1);
+
+    // v0.8: embedded artwork + which view the scene shows (0 amp, 1 pedals, 2 settings)
+    juce::Image bgImage, stickerImage;
+    int viewMode = 0;
 };

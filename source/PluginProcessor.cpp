@@ -29,6 +29,46 @@ namespace
 
     // knob 0..10 (5 = flat) -> dB
     inline float knobToDb (float v, float dbPerStep) { return (v - 5.0f) * dbPerStep; }
+
+    // --- v0.8 visual pedal order: serialised as "0,1,2,3,4,5" -------------------
+    bool isValidPedalOrder (const std::array<int, 6>& order)
+    {
+        std::array<bool, 6> seen {};
+        for (int v : order)
+        {
+            if (v < 0 || v >= 6 || seen[(size_t) v])
+                return false;
+            seen[(size_t) v] = true;
+        }
+        return true;
+    }
+
+    juce::String pedalOrderToString (const std::array<int, 6>& order)
+    {
+        juce::StringArray parts;
+        for (int v : order)
+            parts.add (juce::String (v));
+        return parts.joinIntoString (",");
+    }
+
+    // Returns false (leaving `out` untouched) for anything that is not a
+    // permutation of 0..5, so corrupt state can never break the pedal row.
+    bool pedalOrderFromString (const juce::String& text, std::array<int, 6>& out)
+    {
+        auto parts = juce::StringArray::fromTokens (text, ",", "");
+        if (parts.size() != 6)
+            return false;
+
+        std::array<int, 6> parsed {};
+        for (int i = 0; i < 6; ++i)
+            parsed[(size_t) i] = parts[i].getIntValue();
+
+        if (! isValidPedalOrder (parsed))
+            return false;
+
+        out = parsed;
+        return true;
+    }
 }
 
 //==============================================================================
@@ -763,9 +803,17 @@ juce::AudioProcessorEditor* TLMAmpAudioProcessor::createEditor()
     return new TLMAmpAudioProcessorEditor (*this);
 }
 
+void TLMAmpAudioProcessor::setPedalOrder (const std::array<int, 6>& order)
+{
+    // Ignore anything that is not a permutation of 0..5 (identity stays the fallback).
+    if (isValidPedalOrder (order))
+        pedalOrder = order;
+}
+
 void TLMAmpAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     apvts.state.setProperty ("headLock", headLock.load(), nullptr);
+    apvts.state.setProperty ("pedalOrder", pedalOrderToString (pedalOrder), nullptr);          // v0.8: visual pedal order
     apvts.state.setProperty (TLMParams::ampLayoutKey, TLMParams::currentAmpLayout, nullptr);   // v0.6: mark the 3-head layout
 
     if (auto xml = apvts.copyState().createXml())
@@ -779,6 +827,8 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
         {
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
             headLock = (bool) apvts.state.getProperty ("headLock", false);
+            if (apvts.state.hasProperty ("pedalOrder"))                                        // v0.8: visual pedal order
+                pedalOrderFromString (apvts.state.getProperty ("pedalOrder").toString(), pedalOrder);
             migrateLegacyVoice();
             restoreNamFromState();
             restoreIrFromState();

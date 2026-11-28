@@ -225,9 +225,36 @@ public:
     }
 
     //==========================================================================
+    // v0.8: buttons carrying the integer property "flatBar" = 1 (set by the editor
+    // on the top-bar buttons) draw as flat translucent pills over the background
+    // photo - no metal gradient, no embossing. Everything else keeps the gold look.
+    static bool isFlatBarButton (juce::Button& b)
+    {
+        return (int) b.getProperties().getWithDefault ("flatBar", juce::var (0)) == 1;
+    }
+
     void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool highlighted, bool down) override
     {
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
+
+        if (isFlatBarButton (b))
+        {
+            const bool on = b.isEnabled();
+            float fillAlpha = down ? 0.58f : (highlighted ? 0.50f : 0.38f);
+            if (b.getToggleState()) fillAlpha = 0.62f;
+            if (! on) fillAlpha *= 0.55f;
+
+            g.setColour (juce::Colours::black.withAlpha (fillAlpha));
+            g.fillRoundedRectangle (r, 8.0f);
+            if (b.getToggleState())
+            {
+                g.setColour (juce::Colours::white.withAlpha (on ? 0.22f : 0.10f));
+                g.fillRoundedRectangle (r, 8.0f);
+            }
+            g.setColour (juce::Colours::white.withAlpha (on ? (b.getToggleState() ? 0.75f : 0.38f) : 0.18f));
+            g.drawRoundedRectangle (r, 8.0f, 1.0f);
+            return;
+        }
         const bool on = b.isEnabled();
         auto top = juce::Colour (0xffe6c883), bot = juce::Colour (0xff9a7430);
         if (b.getToggleState()) { top = juce::Colour (0xffffd98a); bot = juce::Colour (0xffe08e1c); }   // lit toggle buttons (TUNER, STEREO)
@@ -245,6 +272,14 @@ public:
 
     void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool down) override
     {
+        if (isFlatBarButton (b))   // v0.8: plain simple font, one flat colour, no shadow/emboss
+        {
+            g.setFont (makeFont (11.0f, true));
+            g.setColour (b.findColour (juce::TextButton::textColourOffId).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.5f));
+            g.drawText (b.getButtonText(), b.getLocalBounds().translated (0, down ? 1 : 0), juce::Justification::centred, false);
+            return;
+        }
+
         g.setFont (makeFont (11.0f, true, 0.08f));
         g.setColour (b.findColour (juce::TextButton::textColourOffId).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.5f));
         g.drawText (b.getButtonText(), b.getLocalBounds().translated (0, down ? 1 : 0), juce::Justification::centred, false);
@@ -254,21 +289,23 @@ public:
     void drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override
     {
         auto b = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (0.5f);
-        g.setColour (vfdBlack);
-        g.fillRoundedRectangle (b, 4.0f);
-        g.setColour (box.hasKeyboardFocus (true) ? amber : gold.darker (0.4f));
-        g.drawRoundedRectangle (b, 4.0f, 1.0f);
+        // v0.8: honour the box's own background colour (the editor gives the preset
+        // box a translucent black so it floats over the background photo)
+        g.setColour (box.findColour (juce::ComboBox::backgroundColourId));
+        g.fillRoundedRectangle (b, 6.0f);
+        g.setColour (box.findColour (juce::ComboBox::outlineColourId));
+        g.drawRoundedRectangle (b, 6.0f, 1.0f);
 
         juce::Path arrow;
         const float ax = (float) w - 20.0f, ay = (float) h * 0.5f;
         arrow.addTriangle (ax, ay - 2.5f, ax + 9.0f, ay - 2.5f, ax + 4.5f, ay + 3.0f);
-        g.setColour (amber);
+        g.setColour (box.findColour (juce::ComboBox::arrowColourId));
         g.fillPath (arrow);
     }
 
     juce::Font getComboBoxFont (juce::ComboBox&) override
     {
-        return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::bold));
+        return makeFont (12.0f, true);   // v0.8: plain simple font (was monospace)
     }
 
     void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override

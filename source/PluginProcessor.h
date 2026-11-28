@@ -139,6 +139,15 @@ public:
     void setHeadLock (bool on) { headLock = on; }
     bool isHeadLocked() const { return headLock.load(); }
 
+    // PEDAL ORDER (v0.8): the on-screen order of the six pedal units, as a
+    // permutation of the pedal indices 0..5 (gate, drive, comp, chorus, delay,
+    // reverb); pedalOrder[slot] = pedal shown in that slot. VISUAL ONLY - the
+    // audio chain order is fixed (gate -> drive -> comp -> chorus -> delay ->
+    // reverb) whatever order the pedals are displayed in. Persisted as the
+    // "pedalOrder" state property. Message thread only (editor + state I/O).
+    std::array<int, 6> getPedalOrder() const { return pedalOrder; }
+    void setPedalOrder (const std::array<int, 6>& order);
+
     // Tuner: while on, the output is muted and the raw input is tapped into a ring buffer for the editor.
     static constexpr int tunerBufSize = 8192;
     void setTunerOn (bool on) { tunerOn = on; }
@@ -189,6 +198,7 @@ private:
 
     // Tuner tap
     std::atomic<bool> headLock { false };
+    std::array<int, 6> pedalOrder { 0, 1, 2, 3, 4, 5 };   // v0.8 visual pedal order (see getPedalOrder)
     std::atomic<bool> tunerOn { false };
     std::array<std::atomic<float>, tunerBufSize> tunerBuf {};
     std::atomic<int> tunerWrite { 0 };
