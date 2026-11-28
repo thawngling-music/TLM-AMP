@@ -717,10 +717,18 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // for the pedal's LED meter row.
     if (p.compOn->load() > 0.5f && compAmt > 0.001f)
     {
-        const float inPeak = monoBlock.getMagnitude();
+        auto peakOf = [] (juce::dsp::AudioBlock<float>& b)
+        {
+            const float* d = b.getChannelPointer (0);
+            float peak = 0.0f;
+            for (size_t i = 0; i < b.getNumSamples(); ++i)
+                peak = juce::jmax (peak, std::abs (d[i]));
+            return peak;
+        };
+        const float inPeak = peakOf (monoBlock);
         compressor.process (mctx);
         compMakeup.process (mctx);
-        const float outPeak = monoBlock.getMagnitude();
+        const float outPeak = peakOf (monoBlock);
         float gr = 0.0f;
         if (inPeak > 1.0e-5f && outPeak > 1.0e-5f)
             gr = juce::jmax (0.0f, juce::Decibels::gainToDecibels (inPeak) - juce::Decibels::gainToDecibels (outPeak));

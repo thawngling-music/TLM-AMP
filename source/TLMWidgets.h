@@ -138,10 +138,10 @@ public:
         juce::String name, subtitle;
         juce::Colour top, bottom, text;      // enclosure gradient + control lettering
         juce::Colour band, bandText;         // (v0.13: no name band any more - kept for layout compat)
-        bool showGr = false;                 // v0.13: compressor only - blue gain-reduction LED row
         const char* onId;
         std::array<const char*, 3> ids;
         std::array<const char*, 3> labels;
+        bool showGr = false;                 // v0.13: compressor only - blue gain-reduction LED row (LAST: the editor's Spec list passes it last)
     };
 
     PedalComponent (juce::AudioProcessorValueTreeState& apvts, const Spec& s, juce::Component* popupParent,
