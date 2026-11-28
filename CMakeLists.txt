@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.14.0)
+project(TLMAmp VERSION 0.15.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -87,20 +87,18 @@ juce_add_binary_data(TLMImages
     NAMESPACE BinaryData
     SOURCES
         source/sam-sticker.png
-        source/IMG_4033.PNG
-        source/IMG_4034.PNG
-        source/IMG_4035.PNG
-        source/IMG_4036.PNG
-        source/IMG_4037.PNG
-        source/IMG_4038.PNG
+        source/amp-clean.png
+        source/amp-warm.png
+        source/amp-crimson.png
+        source/cab-clean.png
+        source/cab-warm.png
+        source/cab-crimson.png
         source/pedal-gate.png
         source/pedal-drive.png
         source/pedal-comp.png
         source/pedal-chorus.png
         source/pedal-delay.png
-        source/pedal-reverb.png
-        source/knob.png
-        source/switch.png)
+        source/pedal-reverb.png)
 
 target_sources(TLMAmp PRIVATE
     source/PluginProcessor.cpp
