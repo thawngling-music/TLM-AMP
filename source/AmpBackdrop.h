@@ -117,11 +117,14 @@ public:
         // the plate painter then just draws the script on its own.
         stickerImage = juce::ImageFileFormat::loadFrom (BinaryData::samsticker_png, (size_t) BinaryData::samsticker_pngSize);
 
-        // v0.10: the three amp artworks (same geometry, one per voice). JUCE
-        // strips '-' from file names: amp-clean.jpg -> BinaryData::ampclean_jpg.
-        ampImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::ampclean_jpg,   (size_t) BinaryData::ampclean_jpgSize);
-        ampImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::ampwarm_jpg,    (size_t) BinaryData::ampwarm_jpgSize);
-        ampImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::ampcrimson_jpg, (size_t) BinaryData::ampcrimson_jpgSize);
+        // v0.10: the three amp artworks (same geometry, one per voice). In
+        // the repo they are source/IMG_4014.JPG (Clean), IMG_4015.JPG (Warm)
+        // and IMG_4016.JPG (Crimson) - loaded by ORIGINAL file name via
+        // BinaryData::getNamedResource, because the generated symbol names
+        // for such files are too easy to guess wrong (build #15 / #18).
+        ampImages[0] = loadArtworkFile ("IMG_4014.JPG");
+        ampImages[1] = loadArtworkFile ("IMG_4015.JPG");
+        ampImages[2] = loadArtworkFile ("IMG_4016.JPG");
     }
 
     void setSkin (int voice)
@@ -1044,6 +1047,14 @@ private:
             g.strokePath (cable, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
                           juce::AffineTransform::translation (-1.0f, -1.2f));
         }
+    }
+
+    // Loads an embedded image by its original file name (see the ctor).
+    static juce::Image loadArtworkFile (const char* originalName)
+    {
+        int size = 0;
+        const auto* data = BinaryData::getNamedResource (originalName, size);
+        return data != nullptr ? juce::ImageFileFormat::loadFrom (data, (size_t) size) : juce::Image();
     }
 
     AmpLayout L;
