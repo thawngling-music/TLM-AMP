@@ -72,19 +72,19 @@ juce_add_plugin(TLMAmp
 # (BinaryData::samsticker_png - JUCE strips '-' from file names).
 # v0.10: the amp itself is rendered artwork too - one image per voice,
 # drawn by AmpBackdrop with the real knobs overlaid on the blank panel.
-# In the repo the three artworks are source/IMG_4014.JPG (Clean),
-# IMG_4015.JPG (Warm) and IMG_4016.JPG (Crimson). Their BinaryData
+# In the repo the three artworks are source/IMG_4017.JPG (Clean),
+# IMG_4018.JPG (Warm) and IMG_4019.JPG (Crimson). Their BinaryData
 # symbols, per JUCE 8.0.4's generator ('.' -> '_', '-' dropped, case
-# kept), are IMG_4014_JPG / IMG_4015_JPG / IMG_4016_JPG, and AmpBackdrop
+# kept), are IMG_4017_JPG / IMG_4018_JPG / IMG_4019_JPG, and AmpBackdrop
 # loads them by those symbols directly, like the sticker.
 juce_add_binary_data(TLMImages
     HEADER_NAME BinaryData.h
     NAMESPACE BinaryData
     SOURCES
         source/sam-sticker.png
-        source/IMG_4014.JPG
-        source/IMG_4015.JPG
-        source/IMG_4016.JPG)
+        source/IMG_4017.JPG
+        source/IMG_4018.JPG
+        source/IMG_4019.JPG)
 
 target_sources(TLMAmp PRIVATE
     source/PluginProcessor.cpp
