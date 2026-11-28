@@ -55,10 +55,31 @@ namespace TLMParams
     inline constexpr const char* rsize    = "rsize";
     inline constexpr const char* rdamp    = "rdamp";
 
-    // The six amp heads. Indices 0-2 are the original v0.1 voicings (kept so old sessions sound the same).
-    inline constexpr int numAmpModels = 6;
+    // The three amp heads (v0.6 redesign: Sam's minimal line-up).
+    //   0 Clean Glass - Fender-inspired clean, high headroom
+    //   1 Warm Blend  - clean + overdrive parallel blend (the Gain knob sweeps the mix)
+    //   2 Crimson Gain - high gain
+    inline constexpr int numAmpModels = 3;
     inline constexpr const char* ampModelNames[numAmpModels] =
-        { "Clean Glass", "Warm Velvet", "Smooth Crunch", "Pearl Clean", "Plexi Drive", "Crimson Gain" };
+        { "Clean Glass", "Warm Blend", "Crimson Gain" };
+
+    // --- v0.6 amp-layout migration -------------------------------------------------
+    // State and user-preset files written by v0.5 and earlier store a SIX-head voice
+    // index. Files written by v0.6+ carry the "ampLayout" state property below; any
+    // file without it is legacy and its voice index is remapped on load. (Without the
+    // marker, a new file's index 2 = Crimson Gain would be mistaken for the old
+    // index 2 = Smooth Crunch and remapped away.)
+    inline constexpr const char* ampLayoutKey = "ampLayout";
+    inline constexpr int currentAmpLayout = 6;
+
+    // old (6-head) -> new (3-head):
+    //   Clean Glass 0 -> 0, Warm Velvet 1 -> 1, Smooth Crunch 2 -> 1,
+    //   Pearl Clean 3 -> 0, Plexi Drive 4 -> 1, Crimson Gain 5 -> 2
+    inline int remapLegacyVoiceIndex (int v)
+    {
+        static constexpr int map[6] = { 0, 1, 1, 0, 1, 2 };
+        return (v >= 0 && v < 6) ? map[v] : (v < 0 ? 0 : numAmpModels - 1);
+    }
 }
 
 class PresetManager;
@@ -96,6 +117,10 @@ public:
     void loadNamFile (const juce::File& file);
     void clearNam();
     void restoreNamFromState();
+
+    // v0.6: if the current state came from a pre-v0.6 file (no ampLayout marker),
+    // remap its stored 6-head voice index to the nearest of the 3 new heads.
+    void migrateLegacyVoice();
     NamEngine& getNam() { return nam; }
     juce::File getLastNamFolder() const { return lastNamFolder; }
 
@@ -186,6 +211,11 @@ private:
 
     // per-block values derived from the knobs
     float driveBias = 0.f, ampStage2 = 0.f, ampSag = 0.f, voiceTrimDb = 0.f;
+
+    // Warm Blend (amp 1): blendMix is the driven path's share of the parallel
+    // clean/drive mix (0..1), derived per block from the Gain knob in updateParameters().
+    bool blendActive = false;
+    float blendMix = 0.0f;
 
     // 3-stage preamp state. All of it runs at the oversampled rate (4x host rate) inside the amp loop.
     float stage12HpState = 0.f, stage12LpState = 0.f, stage23HpState = 0.f, stage23LpState = 0.f;

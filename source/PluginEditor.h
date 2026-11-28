@@ -62,8 +62,8 @@ private:
     JewelLamp lamp;
     int shownVoice = -1;
 
-    // amp-head chooser strip (independent of presets)
-    std::array<juce::TextButton, 6> headButtons;
+    // amp-head chooser strip (independent of presets) - 3 heads since v0.6
+    std::array<juce::TextButton, TLMParams::numAmpModels> headButtons;
     juce::TextButton lockButton { "LOCK HEAD" };
 
     // top bar: presets, NAM, tuner, stereo/mono

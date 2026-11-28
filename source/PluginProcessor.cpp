@@ -21,12 +21,10 @@ namespace
     };
 
     constexpr Voicing voicings[TLMParams::numAmpModels] = {
-        { 0.60f, 0.03f, 0.00f,  85.0f, 650.0f, 0.8f, 6800.0f,  0.0f, 0.30f, 2.0f, -2.0f, 2.5f },   // Clean Glass
-        { 1.00f, 0.10f, 0.00f,  85.0f, 650.0f, 0.8f, 5200.0f,  0.0f, 0.50f, 3.0f, -2.5f, 1.0f },   // Warm Velvet
-        { 1.80f, 0.18f, 0.00f,  85.0f, 650.0f, 0.8f, 4600.0f,  0.0f, 0.55f, 2.5f, -3.0f, 2.0f },   // Smooth Crunch
-        { 0.35f, 0.01f, 0.00f,  70.0f, 500.0f, 0.7f, 7800.0f,  1.0f, 0.20f, 1.5f, -1.5f, 3.0f },   // Pearl Clean   (pristine, lots of headroom)
-        { 2.60f, 0.12f, 0.35f, 110.0f, 800.0f, 0.7f, 5000.0f, -2.0f, 0.65f, 2.0f, -3.5f, 3.0f },   // Plexi Drive   (mid-forward British crunch)
-        { 5.00f, 0.20f, 1.00f, 140.0f, 700.0f, 1.0f, 4200.0f, -3.0f, 0.35f, 3.0f, -4.0f, 2.5f }    // Crimson Gain  (tight, cascaded high gain)
+        { 0.60f, 0.03f, 0.00f,  85.0f, 650.0f, 0.8f, 6800.0f,  0.0f, 0.30f, 2.0f, -2.0f, 2.5f },   // Clean Glass   (unchanged v0.1 voicing: Fender-inspired clean, bright cab)
+        { 1.90f, 0.16f, 0.25f,  85.0f, 700.0f, 0.8f, 5000.0f,  0.0f, 0.60f, 3.0f, -2.5f, 1.5f },   // Warm Blend    (NEW: driven path of the clean/drive blend; Smooth-Crunch/Plexi-level
+                                                                                                //  drive, warm rolled-off top, sag 0.6 for sustain/compression feel)
+        { 5.00f, 0.20f, 1.00f, 140.0f, 700.0f, 1.0f, 4200.0f, -3.0f, 0.35f, 3.0f, -4.0f, 2.5f }    // Crimson Gain  (unchanged v0.1 voicing: tight, cascaded high gain)
     };
 
     // knob 0..10 (5 = flat) -> dB
@@ -257,6 +255,12 @@ void TLMAmpAudioProcessor::updateParameters()
     driveBias = vo.bias;
     ampStage2 = vo.stage2;
     ampSag = vo.sag;
+
+    // Warm Blend (amp 1): the Gain knob also sweeps the clean/drive mix. blendMix is
+    // the DRIVEN path's share: 0.25 at gain 0 (mostly clean) up to 0.90 at gain 10
+    // (mostly drive) - at least 10% clean always survives for pick articulation.
+    blendActive = (v == 1);
+    blendMix = 0.25f + 0.65f * juce::jlimit (0.0f, 1.0f, p.gain->load() / 10.0f);
 
     auto changed = [] (float a, float& b) { if (std::abs (a - b) > 1e-4f) { b = a; return true; } return false; };
     using juce::Decibels;
@@ -505,6 +509,8 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         auto* d = up.getChannelPointer (0);
         const float tanhBias = std::tanh (driveBias);
         const float w2 = 0.85f + 0.60f * ampStage2;          // stage 2 weight (stage2 keeps its v0.3 meaning)
+        const bool  useBlend = blendActive;                  // Warm Blend: parallel clean path (see loop tail)
+        const float blend = blendMix;
 
         for (size_t i = 0; i < up.getNumSamples(); ++i)
         {
@@ -539,7 +545,26 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             // stage 3: gentler power-amp style
             y = std::tanh (0.7f * gSag * y);
 
-            d[i] = y * makeup;
+            float outSample = y * makeup;
+
+            if (useBlend)
+            {
+                // Warm Blend: a clean path runs in parallel with the driven path
+                // above and the two are mixed here. `blend` is the driven share,
+                // derived from the Gain knob in updateParameters():
+                //     blend = 0.25 + 0.65 x (gain / 10)
+                // Low gain is mostly clean, high gain is mostly drive, and at
+                // least 10% clean always survives for pick articulation. The
+                // clean path is the untouched oversampled input (d[i] still
+                // holds it) at the same 0.9 reference level the driven path
+                // has at unity drive, so the two paths sum evenly. The sag
+                // follower in the driven path still gives the blend its
+                // sustain/compression feel.
+                const float clean = d[i] * 0.9f;
+                outSample = clean * (1.0f - blend) + outSample * blend;
+            }
+
+            d[i] = outSample;
         }
         ampOS.processSamplesDown (monoBlock);
     }
@@ -741,6 +766,7 @@ juce::AudioProcessorEditor* TLMAmpAudioProcessor::createEditor()
 void TLMAmpAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     apvts.state.setProperty ("headLock", headLock.load(), nullptr);
+    apvts.state.setProperty (TLMParams::ampLayoutKey, TLMParams::currentAmpLayout, nullptr);   // v0.6: mark the 3-head layout
 
     if (auto xml = apvts.copyState().createXml())
         copyXmlToBinary (*xml, destData);
@@ -753,9 +779,25 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
         {
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
             headLock = (bool) apvts.state.getProperty ("headLock", false);
+            migrateLegacyVoice();
             restoreNamFromState();
             restoreIrFromState();
         }
+}
+
+void TLMAmpAudioProcessor::migrateLegacyVoice()
+{
+    // Already a v0.6+ file? Its voice index means one of the 3 new heads - keep it.
+    if ((int) apvts.state.getProperty (TLMParams::ampLayoutKey, 0) >= TLMParams::currentAmpLayout)
+        return;
+
+    // Legacy file: the stored index names one of the old 6 heads. Move to the
+    // nearest new head and stamp the layout so the remap never runs twice.
+    const int oldVoice = juce::roundToInt (p.voice->load());
+    if (auto* prm = apvts.getParameter (TLMParams::voice))
+        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) TLMParams::remapLegacyVoiceIndex (oldVoice)));
+
+    apvts.state.setProperty (TLMParams::ampLayoutKey, TLMParams::currentAmpLayout, nullptr);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

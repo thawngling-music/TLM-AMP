@@ -15,7 +15,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     setupAmpKnob (presenceKnob, TLMParams::presence, presenceAtt);
     setupAmpKnob (outputKnob,   TLMParams::output,   outputAtt);
 
-    // 6-position amp-head selector
+    // amp-head selector knob (3 positions since v0.6)
     voiceKnob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     voiceKnob.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     voiceKnob.setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);

@@ -31,12 +31,14 @@ struct AmpLayout
         return { (float) plate.getX() + 16.0f + jackW * 0.5f, (float) plate.getY() + knobY };
     }
 
-    // amp-head chooser buttons (6) and the LOCK button, inside the strip
-    static juce::Rectangle<int> headButton (int i) { return { 112 + i * 130, 400, 124, 26 }; }
+    // amp-head chooser buttons (3 wide ones since v0.6) and the LOCK button, inside the strip
+    static juce::Rectangle<int> headButton (int i) { return { 116 + i * 258, 400, 250, 26 }; }
     static juce::Rectangle<int> lockButton() { return { 896, 400, 100, 26 }; }
 };
 
-// Colour scheme of each amp head (index = amp model)
+// Colour scheme of each amp head (index = amp model). Since v0.6 each of the
+// three heads has its own face, Cory-Wong style: a blonde clean amp, a warm
+// tweed blend amp and a black/red high-gain amp - not one panel re-tinted.
 struct AmpSkin
 {
     juce::Colour tolex, piping, plateTop, plateBot, ink, grille, grilleH, grilleV, logo, logoSub;
@@ -46,18 +48,16 @@ struct AmpSkin
         using C = juce::Colour;
         switch (v)
         {
-            case 3:  // Pearl Clean: black tolex, silver blackface plate, blue-silver cloth
-                return { C (0xff101216), C (0xffc4ccd6), C (0xffeef1f5), C (0xffaab4c2), C (0xff16202c),
-                         C (0xff1a2736), C (0xff7b9bbd), C (0xff0b121a), C (0xffe8f0f8), C (0xff9fb6cc) };
-            case 4:  // Plexi Drive: oxblood tolex, pale gold plate
-                return { C (0xff3d1412), C (0xffe8d8a8), C (0xfff0dd9c), C (0xffc09a48), C (0xff2a1608),
-                         C (0xff1c1410), C (0xffb08a3c), C (0xff0c0805), C (0xfff4e2a8), C (0xffd2a64e) };
-            case 5:  // Crimson Gain: black tolex, dark brushed plate, red trim
+            case 0:  // Clean Glass: blonde tolex, light wheat grille cloth, cream/silver panel, dark ink
+                return { C (0xffcdb488), C (0xff6b4a2a), C (0xfff6efdd), C (0xffd8c49a), C (0xff2a2018),
+                         C (0xffbfa071), C (0xffe6cf9e), C (0xff8a6a42), C (0xff4a2f18), C (0xff7a5a30) };
+            case 2:  // Crimson Gain: black tolex, dark brushed panel, red piping/accent
                 return { C (0xff0c0c0e), C (0xffc0392b), C (0xff4a4a52), C (0xff18181b), C (0xffeee6d2),
                          C (0xff150f0f), C (0xff7a2a24), C (0xff060404), C (0xffffe6d0), C (0xffd94f3d) };
-            default: // the three original heads: black tolex + brushed gold
-                return { C (0xff141210), C (0xffd9c9a0), C (0xffe2c581), C (0xffb08a47), C (0xff2a1d0c),
-                         C (0xff2c2218), C (0xff9a7c4a), C (0xff120d08), C (0xfff2e3b8), C (0xffc8a965) };
+            case 1:
+            default: // Warm Blend: warm tweed-brown tolex, brown-gold panel, tan grille cloth
+                return { C (0xff8a5a2e), C (0xffe8d8a8), C (0xffc99a52), C (0xff8a5f26), C (0xff2e1c08),
+                         C (0xff6e4a26), C (0xffb08348), C (0xff3a2410), C (0xfff2ddab), C (0xffd9a95e) };
         }
     }
 };
@@ -74,7 +74,7 @@ public:
 
     void setSkin (int voice)
     {
-        const int v = juce::jlimit (0, 5, voice);
+        const int v = juce::jlimit (0, 2, voice);
         if (v != skinIndex)
         {
             skinIndex = v;
@@ -181,8 +181,11 @@ private:
     void paintBarText (juce::Graphics& g)
     {
         g.setColour (F::cream.withAlpha (0.85f));
-        g.setFont (F::makeFont (10.0f, true, 0.3f));
-        g.drawText ("PRESET", juce::Rectangle<int> (38, 24, 54, 30), juce::Justification::centredLeft, false);
+        g.setFont (F::makeFont (9.5f, true, 0.25f));
+        // starts clear of the bar's left rivet (centre x=35) and ends before the
+        // preset "<" button at x=94 - the old rect overlapped the rivet and the
+        // letter-spaced text clipped at both edges
+        g.drawText ("PRESET", juce::Rectangle<int> (43, 24, 50, 30), juce::Justification::centredLeft, false);
         g.drawText ("NAM", juce::Rectangle<int> (516, 24, 38, 30), juce::Justification::centredLeft, false);
         divider (g, 508, 22, 34);
         divider (g, 812, 22, 34);
@@ -191,8 +194,10 @@ private:
     void paintStripText (juce::Graphics& g)
     {
         g.setColour (F::cream.withAlpha (0.85f));
-        g.setFont (F::makeFont (10.0f, true, 0.3f));
-        g.drawText ("AMP HEAD", juce::Rectangle<int> (38, L.strip.getY() + 4, 70, 30), juce::Justification::centredLeft, false);
+        g.setFont (F::makeFont (9.5f, true, 0.25f));
+        // clear of the strip's left rivet and of the first head button (x=116);
+        // the old 70 px rect was too narrow for the letter-spaced text
+        g.drawText ("AMP HEAD", juce::Rectangle<int> (43, L.strip.getY() + 4, 70, 30), juce::Justification::centredLeft, false);
         divider (g, 889, L.strip.getY() + 4, 30);
     }
 
@@ -309,12 +314,12 @@ private:
             }
         }
 
-        // amp-head selector: six positions
+        // amp-head selector: three positions (v0.6)
         {
             const auto c = L.colCentre (7, AmpLayout::knobY);
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < 3; ++i)
             {
-                const float a = a0 + (float) i / 5.0f * (a1 - a0);
+                const float a = a0 + (float) i / 2.0f * (a1 - a0);
                 const float sn = std::sin (a), cs = -std::cos (a);
                 g.setColour (skin.ink);
                 g.drawLine (c.x + sn * (R + 4.0f), c.y + cs * (R + 4.0f), c.x + sn * (R + 9.0f), c.y + cs * (R + 9.0f), 1.6f);
