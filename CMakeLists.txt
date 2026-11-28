@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.4.0)
+project(TLMAmp VERSION 0.5.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +22,7 @@ FetchContent_Declare(JUCE
 # so SOURCE_SUBDIR points to a folder that has no CMakeLists.txt.
 FetchContent_Declare(NAMCore
     GIT_REPOSITORY https://github.com/sdatkinson/NeuralAmpModelerCore.git
-    GIT_TAG main
+    GIT_TAG v0.5.4
     GIT_SHALLOW ON
     SOURCE_SUBDIR tlm_no_cmake_here)
 
@@ -36,6 +36,11 @@ target_include_directories(NAMCoreLib SYSTEM PUBLIC
     "${namcore_SOURCE_DIR}/Dependencies/eigen"
     "${namcore_SOURCE_DIR}/Dependencies/nlohmann")
 target_compile_features(NAMCoreLib PUBLIC cxx_std_20)
+# A2 fast path: with this defined, v0.5.4's WaveNet config parser spots the A2 shape
+# (standard = 8 channels, nano = 3) and instantiates the specialised A2FastModel
+# instead of the generic WaveNet (see NAM/wavenet/a2_fast.h in the core). A2 models
+# also load without it via the generic WaveNet; this is the CPU-efficient path.
+target_compile_definitions(NAMCoreLib PUBLIC NAM_ENABLE_A2_FAST=1)
 if(NOT MSVC)
     target_compile_options(NAMCoreLib PRIVATE -w)
 endif()
@@ -64,8 +69,8 @@ juce_add_plugin(TLMAmp
     COPY_PLUGIN_AFTER_BUILD TRUE)
 
 target_sources(TLMAmp PRIVATE
-    Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    source/PluginProcessor.cpp
+    source/PluginEditor.cpp)
 
 target_compile_definitions(TLMAmp PUBLIC
     JUCE_WEB_BROWSER=0
