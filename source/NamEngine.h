@@ -119,7 +119,7 @@ public:
             }
             else
             {
-                setInfo ("LOAD FAILED: " + (error.isEmpty() ? juce::String ("not a valid NAM model") : error.substring (0, 40)),
+                setInfo ("LOAD FAILED: " + (error.isEmpty() ? juce::String ("not a valid NAM model") : error),
                          {}, {}, true);
             }
             sendChangeMessage();

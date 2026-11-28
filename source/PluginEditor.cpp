@@ -75,10 +75,11 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     }
 
     // ---- top bar: presets -----------------------------------------------------------------------
-    for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &tunerButton, &modeButton })
+    for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton })
         addAndMakeVisible (b);
     addAndMakeVisible (presetBox);
     addAndMakeVisible (namLabel);
+    addAndMakeVisible (irLabel);
 
     presetBox.setTextWhenNothingSelected ("- INIT -");
     presetBox.onChange = [this]
@@ -105,6 +106,14 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     namLabel.setMinimumHorizontalScale (0.7f);
     namLabel.setBorderSize ({ 0, 8, 0, 8 });
 
+    // ---- top bar: cab IR ------------------------------------------------------------------------
+    irLoadButton.onClick  = [this] { chooseIr(); };
+    irClearButton.onClick = [this] { processor.clearIr(); updateIrDisplay(); };
+    irLabel.setJustificationType (juce::Justification::centredLeft);
+    irLabel.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::bold)));
+    irLabel.setMinimumHorizontalScale (0.7f);
+    irLabel.setBorderSize ({ 0, 8, 0, 8 });
+
     // tuner (output is muted while it is on) and stereo/mono switch
     tunerButton.setClickingTogglesState (true);
     tunerButton.onClick = [this]
@@ -125,6 +134,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
 
     refreshPresetList();
     updateNamDisplay();
+    updateIrDisplay();
     applyAmpHead (juce::jlimit (0, TLMParams::numAmpModels - 1, (int) processor.apvts.getRawParameterValue (TLMParams::voice)->load()));
 
     setSize (AmpLayout::W, AmpLayout::H);
@@ -178,18 +188,22 @@ void TLMAmpAudioProcessorEditor::resized()
     // top bar
     const int y = layout.bar.getY() + 12, h = 30;
     prevButton.setBounds (94, y, 22, h);
-    presetBox.setBounds (120, y, 176, h);
-    nextButton.setBounds (300, y, 22, h);
-    saveButton.setBounds (328, y, 50, h);
-    saveAsButton.setBounds (382, y, 62, h);
-    deleteButton.setBounds (448, y, 54, h);
+    presetBox.setBounds (120, y, 150, h);
+    nextButton.setBounds (274, y, 22, h);
+    saveButton.setBounds (302, y, 46, h);
+    saveAsButton.setBounds (352, y, 56, h);
+    deleteButton.setBounds (412, y, 50, h);
 
-    namLoadButton.setBounds (556, y, 72, h);
-    namLabel.setBounds (632, y, 144, h);
-    namClearButton.setBounds (780, y, 26, h);
+    namLoadButton.setBounds (478, y, 66, h);
+    namLabel.setBounds (548, y, 104, h);
+    namClearButton.setBounds (656, y, 22, h);
 
-    tunerButton.setBounds (822, y, 64, h);
-    modeButton.setBounds (892, y, 92, h);
+    irLoadButton.setBounds (686, y, 60, h);
+    irLabel.setBounds (750, y, 100, h);
+    irClearButton.setBounds (854, y, 22, h);
+
+    tunerButton.setBounds (884, y, 54, h);
+    modeButton.setBounds (942, y, 62, h);
 }
 
 //==============================================================================
@@ -197,6 +211,8 @@ void TLMAmpAudioProcessorEditor::timerCallback()
 {
     for (auto& p : pedals)
         p->pollLed();
+
+    updateIrDisplay();
 
     const int voice = juce::jlimit (0, TLMParams::numAmpModels - 1, (int) processor.apvts.getRawParameterValue (TLMParams::voice)->load());
     if (voice != shownVoice)
@@ -427,10 +443,47 @@ void TLMAmpAudioProcessorEditor::chooseNam()
         });
 }
 
+//==============================================================================
+// Cab IR files
+void TLMAmpAudioProcessorEditor::chooseIr()
+{
+    irChooser = std::make_unique<juce::FileChooser> ("Choose a cabinet IR (.wav / .aif)", processor.getLastIrFolder(), "*.wav;*.aif;*.aiff");
+
+    irChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe = juce::Component::SafePointer<TLMAmpAudioProcessorEditor> (this)] (const juce::FileChooser& fc)
+        {
+            if (safe == nullptr)
+                return;
+
+            const auto f = fc.getResult();
+            if (f.existsAsFile())
+            {
+                safe->processor.loadIrFile (f);
+                safe->updateIrDisplay();
+            }
+        });
+}
+
+void TLMAmpAudioProcessorEditor::updateIrDisplay()
+{
+    const auto text = processor.getIrDisplayText();
+    if (irLabel.getText() != text)
+        irLabel.setText (text, juce::dontSendNotification);
+    irClearButton.setEnabled (processor.isIrLoaded() || processor.apvts.state.hasProperty ("irPath"));
+}
+
+namespace
+{
+    bool isIrFileName (const juce::String& f)
+    {
+        return f.endsWithIgnoreCase (".wav") || f.endsWithIgnoreCase (".aif") || f.endsWithIgnoreCase (".aiff");
+    }
+}
+
 bool TLMAmpAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files)
-        if (f.endsWithIgnoreCase (".nam"))
+        if (f.endsWithIgnoreCase (".nam") || isIrFileName (f))
             return true;
     return false;
 }
@@ -441,6 +494,14 @@ void TLMAmpAudioProcessorEditor::filesDropped (const juce::StringArray& files, i
         if (f.endsWithIgnoreCase (".nam"))
         {
             processor.loadNamFile (juce::File (f));
-            break;
+            return;
+        }
+
+    for (auto& f : files)
+        if (isIrFileName (f))
+        {
+            processor.loadIrFile (juce::File (f));
+            updateIrDisplay();
+            return;
         }
 }

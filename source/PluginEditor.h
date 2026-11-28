@@ -43,6 +43,10 @@ private:
     void chooseNam();
     void updateNamDisplay();
 
+    // Cab IR
+    void chooseIr();
+    void updateIrDisplay();
+
     TLMAmpAudioProcessor& processor;
     TLMLookAndFeel laf;
     AmpLayout layout;
@@ -70,6 +74,10 @@ private:
     juce::TextButton namLoadButton { "LOAD NAM" }, namClearButton { "X" };
     juce::Label namLabel;
     std::unique_ptr<juce::FileChooser> namChooser;
+
+    juce::TextButton irLoadButton { "LOAD IR" }, irClearButton { "X" };
+    juce::Label irLabel;
+    std::unique_ptr<juce::FileChooser> irChooser;
 
     juce::TextButton tunerButton { "TUNER" }, modeButton { "STEREO" };
     std::unique_ptr<ButtonAttachment> modeAtt;
