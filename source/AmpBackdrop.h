@@ -118,17 +118,17 @@ public:
         stickerImage = juce::ImageFileFormat::loadFrom (BinaryData::samsticker_png, (size_t) BinaryData::samsticker_pngSize);
 
         // v0.10: the three amp artworks (same geometry, one per voice). In
-        // the repo they are source/IMG_4014.JPG (Clean), IMG_4015.JPG (Warm)
-        // and IMG_4016.JPG (Crimson). Symbol names verified against JUCE
+        // the repo they are source/IMG_4017.JPG (Clean), IMG_4018.JPG (Warm)
+        // and IMG_4019.JPG (Crimson). Symbol names verified against JUCE
         // 8.0.4's own generator (juce_BinaryResourceFile /
         // makeBinaryDataIdentifierName): '.' -> '_', '-' dropped, case kept,
-        // so IMG_4014.JPG -> BinaryData::IMG_4014_JPG. (Build #19 embedded
+        // so IMG_4017.JPG -> BinaryData::IMG_4017_JPG. (Build #19 embedded
         // the images fine but loaded them via getNamedResource with the
         // ORIGINAL file name, which never matches - that lookup compares
         // against these mangled names, so the scene came up blank.)
-        ampImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4014_JPG, (size_t) BinaryData::IMG_4014_JPGSize);
-        ampImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4015_JPG, (size_t) BinaryData::IMG_4015_JPGSize);
-        ampImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4016_JPG, (size_t) BinaryData::IMG_4016_JPGSize);
+        ampImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4017_JPG, (size_t) BinaryData::IMG_4017_JPGSize);
+        ampImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4018_JPG, (size_t) BinaryData::IMG_4018_JPGSize);
+        ampImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4019_JPG, (size_t) BinaryData::IMG_4019_JPGSize);
     }
 
     void setSkin (int voice)
