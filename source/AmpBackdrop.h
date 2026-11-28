@@ -119,12 +119,16 @@ public:
 
         // v0.10: the three amp artworks (same geometry, one per voice). In
         // the repo they are source/IMG_4014.JPG (Clean), IMG_4015.JPG (Warm)
-        // and IMG_4016.JPG (Crimson) - loaded by ORIGINAL file name via
-        // BinaryData::getNamedResource, because the generated symbol names
-        // for such files are too easy to guess wrong (build #15 / #18).
-        ampImages[0] = loadArtworkFile ("IMG_4014.JPG");
-        ampImages[1] = loadArtworkFile ("IMG_4015.JPG");
-        ampImages[2] = loadArtworkFile ("IMG_4016.JPG");
+        // and IMG_4016.JPG (Crimson). Symbol names verified against JUCE
+        // 8.0.4's own generator (juce_BinaryResourceFile /
+        // makeBinaryDataIdentifierName): '.' -> '_', '-' dropped, case kept,
+        // so IMG_4014.JPG -> BinaryData::IMG_4014_JPG. (Build #19 embedded
+        // the images fine but loaded them via getNamedResource with the
+        // ORIGINAL file name, which never matches - that lookup compares
+        // against these mangled names, so the scene came up blank.)
+        ampImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4014_JPG, (size_t) BinaryData::IMG_4014_JPGSize);
+        ampImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4015_JPG, (size_t) BinaryData::IMG_4015_JPGSize);
+        ampImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::IMG_4016_JPG, (size_t) BinaryData::IMG_4016_JPGSize);
     }
 
     void setSkin (int voice)
@@ -1047,14 +1051,6 @@ private:
             g.strokePath (cable, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
                           juce::AffineTransform::translation (-1.0f, -1.2f));
         }
-    }
-
-    // Loads an embedded image by its original file name (see the ctor).
-    static juce::Image loadArtworkFile (const char* originalName)
-    {
-        int size = 0;
-        const auto* data = BinaryData::getNamedResource (originalName, size);
-        return data != nullptr ? juce::ImageFileFormat::loadFrom (data, (size_t) size) : juce::Image();
     }
 
     AmpLayout L;
