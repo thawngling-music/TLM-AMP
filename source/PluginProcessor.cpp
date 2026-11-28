@@ -98,6 +98,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
     knob (TLMParams::presence, "Presence", 4.0f);
     knob (TLMParams::output,   "Output",   5.0f);
 
+    // Master EQ filters (v0.11): frequency parameters with a log-style skew.
+    // Defaults sit at the fully-open ends, where the filters are bypassed.
+    {
+        auto hpRange = NormalisableRange<float> (10.0f, 1000.0f, 0.1f);
+        hpRange.setSkewForCentre (100.0f);
+        params.push_back (std::make_unique<AudioParameterFloat> (
+            ParameterID { TLMParams::eqHp, 1 }, "EQ High Pass", hpRange, 10.0f));
+
+        auto lpRange = NormalisableRange<float> (1000.0f, 20000.0f, 1.0f);
+        lpRange.setSkewForCentre (6000.0f);
+        params.push_back (std::make_unique<AudioParameterFloat> (
+            ParameterID { TLMParams::eqLp, 1 }, "EQ Low Pass", lpRange, 20000.0f));
+    }
+
     StringArray models;
     for (auto* n : TLMParams::ampModelNames)
         models.add (n);
@@ -157,6 +171,7 @@ TLMAmpAudioProcessor::TLMAmpAudioProcessor()
     p.voice    = get (TLMParams::voice);    p.bass     = get (TLMParams::bass);
     p.mid      = get (TLMParams::mid);      p.treble   = get (TLMParams::treble);
     p.presence = get (TLMParams::presence); p.output   = get (TLMParams::output);
+    p.eqHp     = get (TLMParams::eqHp);     p.eqLp     = get (TLMParams::eqLp);
 
     p.gateOn   = get (TLMParams::gateOn);   p.gateThresh  = get (TLMParams::gateThresh);
     p.gateRelease = get (TLMParams::gateRelease); p.gateDepth = get (TLMParams::gateDepth);
@@ -211,8 +226,11 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     compressor.setRelease (180.0f);
 
     for (auto* f : { &driveHP, &driveLP, &inputHP, &dcBlock, &lowShelf, &midPeak, &highShelf, &presenceShelf,
-                     &cabHP, &cabBody, &cabNotch, &cabPres, &cabLP, &cabLP2 })
+                     &cabHP, &cabBody, &cabNotch, &cabPres, &cabLP, &cabLP2, &eqHpFilter, &eqLpFilter })
         f->prepare (spec);
+
+    *eqHpFilter.state = *Coeffs::makeHighPass (sr, 10.0f, 0.707f);      // v0.11 master EQ (defaults = open)
+    *eqLpFilter.state = *Coeffs::makeLowPass  (sr, 20000.0f, 0.707f);
 
     *driveHP.state = *Coeffs::makeHighPass (sr, 400.0f, 0.707f);   // pedal: only the upper band gets clipped
     *dcBlock.state = *Coeffs::makeHighPass (sr, 20.0f, 0.707f);    // removes DC from the asymmetric shaper
@@ -373,6 +391,16 @@ void TLMAmpAudioProcessor::updateParameters()
             *cabLP.state  = *lp;     // two cascaded low-passes = ~24 dB/oct top-end roll-off
             *cabLP2.state = *lp;
         }
+    }
+
+    // Master EQ filters (v0.11): coefficient refresh only when a fader moved
+    {
+        const float hpHz = p.eqHp->load();
+        if (changed (hpHz, lastEqHp))
+            *eqHpFilter.state = *Coeffs::makeHighPass (sampleRate, hpHz, 0.707f);
+        const float lpHz = p.eqLp->load();
+        if (changed (lpHz, lastEqLp))
+            *eqLpFilter.state = *Coeffs::makeLowPass (sampleRate, juce::jmin (lpHz, (float) (sampleRate * 0.49)), 0.707f);
     }
 
     // Chorus pedal
@@ -682,6 +710,14 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // Reverb
     if (p.reverbOn->load() > 0.5f && reverbAmt > 0.001f)
         reverbFx.process (fctx);
+
+    // 6.5) Master EQ filters (v0.11, EQ view): at the fully-open ends of
+    // their ranges they are skipped entirely, so older presets and states
+    // pass through bit-identical.
+    if (p.eqHp->load() > 10.5f)
+        eqHpFilter.process (fctx);
+    if (p.eqLp->load() < 19990.0f)
+        eqLpFilter.process (fctx);
 
     // 7) Output
     outputGain.process (fctx);

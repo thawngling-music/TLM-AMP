@@ -1,5 +1,11 @@
 #include "PluginEditor.h"
 
+// v0.11: the Audio/MIDI settings dialog lives in JUCE's standalone holder.
+// Only the standalone target has one; plugin targets never see this header.
+#if JucePlugin_Build_Standalone
+ #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
+#endif
+
 TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     : AudioProcessorEditor (&p), processor (p)
 {
@@ -112,6 +118,45 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     setupEqFader (eqTreble,   TLMParams::treble,   eqTrebleAtt);
     setupEqFader (eqPresence, TLMParams::presence, eqPresenceAtt);
 
+    // ---- v0.11 EQ view: master high-pass / low-pass faders + Hz readouts ----
+    setupEqFader (eqHp, TLMParams::eqHp, eqHpAtt);
+    setupEqFader (eqLp, TLMParams::eqLp, eqLpAtt);
+    eqHp.onValueChange = [this] { refreshEqReadouts(); };
+    eqLp.onValueChange = [this] { refreshEqReadouts(); };
+    for (auto* l : { &eqHpValue, &eqLpValue })
+    {
+        l->setJustificationType (juce::Justification::centred);
+        l->setFont (TLMLookAndFeel::makeFont (11.0f, true));
+        l->setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda).withAlpha (0.85f));
+        addChildComponent (l);
+    }
+    refreshEqReadouts();
+
+    // ---- v0.11 SETTINGS view: Audio/MIDI device settings -------------------
+    audioSettingsButton.getProperties().set ("flatBar", 1);   // same flat pill style as the bar buttons
+    audioSettingsButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+    audioSettingsButton.setColour (juce::TextButton::textColourOnId,  juce::Colour (0xfff5eeda));
+    audioSettingsButton.onClick = [this]
+    {
+       #if JucePlugin_Build_Standalone
+        if (auto* holder = juce::StandalonePluginHolder::getInstance())
+            holder->showAudioSettingsDialog();
+       #endif
+    };
+    addChildComponent (audioSettingsButton);   // applyView() reveals it on the SETTINGS view
+
+    audioSettingsNote.setJustificationType (juce::Justification::centred);
+    audioSettingsNote.setFont (TLMLookAndFeel::makeFont (11.0f, false));
+    audioSettingsNote.setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda).withAlpha (0.65f));
+   #if JucePlugin_Build_Standalone
+    audioSettingsNote.setText ("Standalone app - choose your audio interface and MIDI input here.",
+                               juce::dontSendNotification);
+   #else
+    audioSettingsNote.setText ("Inside a DAW, audio + MIDI are set in the DAW (Fender Studio Pro).",
+                               juce::dontSendNotification);
+   #endif
+    addChildComponent (audioSettingsNote);
+
     settingsButton.setButtonText (juce::String (juce::CharPointer_UTF8 ("\xe2\x9a\x99")) + " SETTINGS");
     settingsButton.setClickingTogglesState (true);
     // v0.10: SETTINGS is a toggle - press it again to return to the view
@@ -151,6 +196,13 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
             l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
             l->setColour (juce::Label::textColourId, barText);
         }
+
+        // v0.11: the top bar is transparent now, so the NAM / IR status text
+        // sits straight on the light room background - dark ink to stay
+        // readable. (The buttons keep their cream text: they draw their own
+        // dark pill fill behind it.)
+        namLabel.setColour (juce::Label::textColourId, juce::Colour (0xff43301d));
+        irLabel .setColour (juce::Label::textColourId, juce::Colour (0xff43301d));
     }
 
     // (re-assert after the flat-bar styling above, which sets both text
@@ -260,10 +312,14 @@ void TLMAmpAudioProcessorEditor::applyView()
         layoutPedals();
 
     {
-        juce::Slider* eqFaders[4] = { &eqBass, &eqMid, &eqTreble, &eqPresence };
+        juce::Slider* eqFaders[6] = { &eqHp, &eqBass, &eqMid, &eqTreble, &eqPresence, &eqLp };
         for (auto* f : eqFaders)
             f->setVisible (eq);
     }
+    eqHpValue.setVisible (eq);
+    eqLpValue.setVisible (eq);
+    audioSettingsButton.setVisible (view == View::settings);
+    audioSettingsNote.setVisible (view == View::settings);
 
     ampViewButton.setToggleState (amp, juce::dontSendNotification);
     pedalsViewButton.setToggleState (pedals, juce::dontSendNotification);
@@ -427,15 +483,37 @@ void TLMAmpAudioProcessorEditor::resized()
 
     // TUNER and SETTINGS live in the bottom bar, at its left; the
     // "DEVELOPED BY Thawng Ling" credit is drawn at its right by the backdrop.
-    tunerButton.setBounds (sc ({ 44, layout.bottomBar.getY() + 4, 64, 26 }));
-    settingsButton.setBounds (sc ({ 116, layout.bottomBar.getY() + 4, 108, 26 }));
+    tunerButton.setBounds (sc ({ 44, layout.bottomBar.getY() + 7, 64, 26 }));
+    settingsButton.setBounds (sc ({ 116, layout.bottomBar.getY() + 7, 108, 26 }));
 
-    // EQ faders on the backdrop's EQ panel slots
+    // EQ faders on the backdrop's EQ panel slots (six since v0.11)
     {
-        juce::Slider* faders[4] = { &eqBass, &eqMid, &eqTreble, &eqPresence };
-        for (int i = 0; i < 4; ++i)
+        juce::Slider* faders[6] = { &eqHp, &eqBass, &eqMid, &eqTreble, &eqPresence, &eqLp };
+        for (int i = 0; i < 6; ++i)
             faders[i]->setBounds (sc ({ AmpLayout::eqSlotCentreX (i) - 45, AmpLayout::eqFaderY, 90, AmpLayout::eqFaderH }));
     }
+    eqHpValue.setBounds (sc ({ AmpLayout::eqSlotCentreX (0) - 70, AmpLayout::eqFaderY + AmpLayout::eqFaderH + 54, 140, 18 }));
+    eqLpValue.setBounds (sc ({ AmpLayout::eqSlotCentreX (5) - 70, AmpLayout::eqFaderY + AmpLayout::eqFaderH + 54, 140, 18 }));
+
+    // SETTINGS view: the Audio/MIDI button inside the About panel
+    audioSettingsButton.setBounds (sc ({ 490, 478, 300, 36 }));
+    audioSettingsNote.setBounds (sc ({ 415, 524, 450, 34 }));
+}
+
+// v0.11: live Hz readouts under the EQ view's two filter faders. At the
+// fully-open end of a fader's travel the filter is bypassed -> "OFF".
+void TLMAmpAudioProcessorEditor::refreshEqReadouts()
+{
+    auto fmt = [] (float hz, bool isHighPass)
+    {
+        if (isHighPass ? (hz <= 10.5f) : (hz >= 19990.0f))
+            return juce::String ("OFF");
+        if (hz < 1000.0f)
+            return juce::String (juce::roundToInt (hz)) + " Hz";
+        return juce::String (hz / 1000.0f, 1) + " kHz";
+    };
+    eqHpValue.setText (fmt ((float) eqHp.getValue(), true),  juce::dontSendNotification);
+    eqLpValue.setText (fmt ((float) eqLp.getValue(), false), juce::dontSendNotification);
 }
 
 //==============================================================================

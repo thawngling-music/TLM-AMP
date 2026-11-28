@@ -128,5 +128,18 @@ private:
     std::unique_ptr<SliderAttachment> eqBassAtt, eqMidAtt, eqTrebleAtt, eqPresenceAtt;
     void setupEqFader (juce::Slider& s, const char* paramId, std::unique_ptr<SliderAttachment>& att);
 
+    // v0.11: master high-pass / low-pass faders at the two ends of the EQ
+    // view (their own new Hz parameters), with live Hz readouts beneath.
+    juce::Slider eqHp, eqLp;
+    std::unique_ptr<SliderAttachment> eqHpAtt, eqLpAtt;
+    juce::Label eqHpValue, eqLpValue;
+    void refreshEqReadouts();
+
+    // v0.11 SETTINGS view: Audio/MIDI device settings. In the standalone
+    // app the button opens JUCE's device dialog; inside a DAW the host owns
+    // those settings, so the button stays hidden and the note explains.
+    juce::TextButton audioSettingsButton { "AUDIO / MIDI SETTINGS" };
+    juce::Label audioSettingsNote;
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TLMAmpAudioProcessorEditor)
 };

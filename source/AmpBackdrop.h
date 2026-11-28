@@ -29,14 +29,14 @@ struct AmpLayout
     juce::Rectangle<int> grille  { 238, 386, 804, 102 };
     juce::Rectangle<int> goldPlate { 756, 396, 272, 82 };  // v0.9: engraved TLM Signature plate on the grille (lower-right)
     juce::Rectangle<int> strip   { 200, 784, 880, 38 };    // v0.10: amp-head chooser, under the amp image
-    juce::Rectangle<int> eqPanel { 240, 216, 800, 440 };   // v0.9: EQ view panel (faders placed by the editor)
+    juce::Rectangle<int> eqPanel { 200, 216, 880, 440 };   // v0.11: widened for six faders (faders placed by the editor)
 
-    // EQ view: four fader slots across the panel (BASS / MID / TREBLE / PRESENCE)
-    static int eqSlotCentreX (int i) { return 340 + i * 200; }
+    // EQ view: six fader slots across the panel (HIGH PASS / BASS / MID / TREBLE / PRESENCE / LOW PASS)
+    static int eqSlotCentreX (int i) { return 290 + i * 140; }
     static constexpr int eqFaderY = 300, eqFaderH = 250;
     juce::Rectangle<int> board   { 25, 290, 1230, 380 };   // pedalboard slab (pedals view only)
     juce::Rectangle<int> about   { 365, 215, 550, 410 };   // About panel (settings view only)
-    juce::Rectangle<int> bottomBar { 28, 838, 1224, 34 };  // v0.8: slim bottom strip (SETTINGS button lives here, all views)
+    juce::Rectangle<int> bottomBar { 0, 840, 1280, 40 };   // v0.11: full-bleed bottom bar, flush to both side edges and the bottom edge (SETTINGS/TUNER buttons live here, all views)
 
     // on the pedals view, a channel above the enclosures (y 308..330) carries
     // the patch cables between pedals
@@ -172,7 +172,8 @@ public:
         paintWindow (g);
         if (viewMode == 0)
             paintAmpArtwork (g);
-        paintBarShade (g);
+        // v0.11: no top bar background - the preset row floats directly on
+        // the room background (Sam: "transparency, just text").
         paintBarText (g);
         paintTitle (g);
         paintBottomShade (g);
@@ -314,18 +315,6 @@ private:
         g.fillEllipse (cx - 360.0f, top - 6.0f, 720.0f, 26.0f);
     }
 
-    // v0.9: the top bar is a solid black band (per the confirmed design) with
-    // a fine gold edge; the utility controls are editor children on top.
-    void paintBarShade (juce::Graphics& g)
-    {
-        const auto r = L.bar.toFloat();
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff26262c), 0.0f, r.getY(),
-                                                 juce::Colour (0xff0c0c0f), 0.0f, r.getBottom(), false));
-        g.fillRoundedRectangle (r, 10.0f);
-        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.65f));
-        g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
-    }
-
     // v0.9: the amp-head chooser strip under the head, in the same black/gold
     // language as the bars (replaces the walnut strip).
     void paintStrip (juce::Graphics& g)
@@ -377,13 +366,14 @@ private:
 
     void paintBarText (juce::Graphics& g)
     {
-        // v0.9: plain simple font in soft gold on the black bar.
-        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.95f));
+        // v0.11: no bar behind the text any more - plain dark ink straight
+        // on the room background, so it stays readable on the pastel wall.
+        g.setColour (juce::Colour (0xff43301d).withAlpha (0.92f));
         g.setFont (F::makeFont (9.5f, true, 0.18f));
         g.drawText ("PRESET", juce::Rectangle<int> (52, L.bar.getY() + 12, 60, 30), juce::Justification::centredLeft, false);
 
-        // faint separators between the bar's control groups
-        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.30f));
+        // faint separators between the row's control groups
+        g.setColour (juce::Colour (0xff43301d).withAlpha (0.28f));
         g.fillRect (584, L.bar.getY() + 10, 1, 34);
         g.fillRect (860, L.bar.getY() + 10, 1, 34);
     }
@@ -398,16 +388,17 @@ private:
         divider (g, AmpLayout::lockButton().getX() - 12, L.strip.getY() + 4, 30);
     }
 
-    // v0.9: thin black bottom bar on every view - TUNER and SETTINGS buttons
+    // v0.11: black bottom bar on every view, taken full-bleed to the left,
+    // right and bottom window edges (Sam) - TUNER and SETTINGS buttons
     // (editor children) sit at its left; the credit is drawn at its right.
     void paintBottomShade (juce::Graphics& g)
     {
         const auto r = L.bottomBar.toFloat();
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xff26262c), 0.0f, r.getY(),
                                                  juce::Colour (0xff0c0c0f), 0.0f, r.getBottom(), false));
-        g.fillRoundedRectangle (r, 10.0f);
+        g.fillRect (r);
         g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.65f));
-        g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
+        g.fillRect (r.getX(), r.getY(), r.getWidth(), 1.0f);
 
         g.setColour (juce::Colour (0xffd9bc7c));
         g.setFont (F::makeFont (11.0f, true, 0.28f));
@@ -416,10 +407,11 @@ private:
                     juce::Justification::centredRight, false);
     }
 
-    // v0.9 EQ view: a black panel with gold trim; the editor places four
-    // large vertical faders (the amp's existing BASS / MID / TREBLE /
-    // PRESENCE parameters) on the slots - this painter draws the panel, the
-    // fader tracks and the captions. No new parameters, no new DSP.
+    // EQ view: a black panel with gold trim; the editor places six large
+    // vertical faders on the slots - the amp's BASS / MID / TREBLE /
+    // PRESENCE plus the v0.11 master HIGH PASS / LOW PASS filters at the
+    // two ends. This painter draws the panel, the tracks and the captions;
+    // the HP/LP Hz readouts are editor labels under slots 0 and 5.
     void paintEq (juce::Graphics& g)
     {
         const auto p = L.eqPanel;
@@ -436,12 +428,12 @@ private:
         g.drawText ("EQ", juce::Rectangle<int> (p.getX(), p.getY() + 18, p.getWidth(), 22), juce::Justification::centred, false);
         g.setColour (juce::Colours::white.withAlpha (0.55f));
         g.setFont (F::makeFont (10.5f, false));
-        g.drawText ("The amp's tone stack, up close - same controls as the AMP view",
+        g.drawText ("Tone stack + master high-pass / low-pass filters",
                     juce::Rectangle<int> (p.getX(), p.getY() + 44, p.getWidth(), 16), juce::Justification::centred, false);
 
-        static const char* names[4] = { "BASS", "MID", "TREBLE", "PRESENCE" };
-        static const char* subs[4]  = { "LOW", "MIDRANGE", "HIGH", "AIR" };
-        for (int i = 0; i < 4; ++i)
+        static const char* names[6] = { "HIGH PASS", "BASS", "MID", "TREBLE", "PRESENCE", "LOW PASS" };
+        static const char* subs[6]  = { "CUT LOWS", "LOW", "MIDRANGE", "HIGH", "AIR", "CUT HIGHS" };
+        for (int i = 0; i < 6; ++i)
         {
             const float cx = (float) AmpLayout::eqSlotCentreX (i);
             const float y0 = (float) AmpLayout::eqFaderY, y1 = y0 + (float) AmpLayout::eqFaderH;
@@ -490,7 +482,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.10.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.11.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);

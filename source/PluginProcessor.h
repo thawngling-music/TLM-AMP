@@ -19,6 +19,13 @@ namespace TLMParams
     inline constexpr const char* presence = "presence";
     inline constexpr const char* output   = "output";
 
+    // Master EQ filters (v0.11, EQ view): plain Hz parameters. The defaults
+    // are the fully-open ends of each range (HP 10 Hz / LP 20 kHz), where
+    // processBlock skips the filters entirely - so every preset and state
+    // file written before v0.11 sounds exactly as before.
+    inline constexpr const char* eqHp = "eq_hp";   // high-pass, 10..1000 Hz
+    inline constexpr const char* eqLp = "eq_lp";   // low-pass, 1000..20000 Hz
+
     // Gate pedal
     inline constexpr const char* gateOn      = "gate_on";
     inline constexpr const char* gateThresh  = "gate_thresh";
@@ -172,7 +179,7 @@ private:
 
     struct Ptrs
     {
-        Atom power, stereo, input, gain, voice, bass, mid, treble, presence, output,
+        Atom power, stereo, input, gain, voice, bass, mid, treble, presence, output, eqHp, eqLp,
              gateOn, gateThresh, gateRelease, gateDepth,
              driveOn, drive, driveTone, driveLevel,
              compOn, comp, compAttack, compLevel,
@@ -209,6 +216,8 @@ private:
     Duplicator driveHP, driveLP, inputHP, dcBlock, lowShelf, midPeak, highShelf, presenceShelf;
     // built-in cab voicing network: HP -> body peak -> mid-dip -> presence peak -> 2 x LP (~24 dB/oct)
     Duplicator cabHP, cabBody, cabNotch, cabPres, cabLP, cabLP2;
+    // master EQ filters (v0.11): run on the stereo FX block, after reverb, before the output gain
+    Duplicator eqHpFilter, eqLpFilter;
     juce::dsp::Oversampling<float> ampOS   { 2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };   // 4x (amp only)
     juce::dsp::Oversampling<float> driveOS { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };
     ModChorus chorusFx;
@@ -241,6 +250,7 @@ private:
     float gateAtkCoef = 0.1f, gateRelCoef = 0.001f, gateEnvDecay = 0.999f;
 
     // Last-applied values so filter coefficients only update when something changes
+    float lastEqHp = 1e9f, lastEqLp = 1e9f;
     float lastBass = 1e9f, lastMid = 1e9f, lastTreble = 1e9f, lastPres = 1e9f, lastCab = 1e9f,
           lastDriveTone = 1e9f, lastHp = 1e9f, lastMidHz = 1e9f,
           lastCabBody = 1e9f, lastCabDip = 1e9f, lastCabPres = 1e9f;
