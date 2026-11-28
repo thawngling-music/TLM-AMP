@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.8.0)
+project(TLMAmp VERSION 0.9.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,13 +68,13 @@ juce_add_plugin(TLMAmp
     MICROPHONE_PERMISSION_TEXT "TLM AMP needs access to your audio interface input to process your guitar."
     COPY_PLUGIN_AFTER_BUILD TRUE)
 
-# UI artwork embedded in the binary (v0.8): the studio-room background photo and
-# Sam's mascot sticker. Both files live in source/ next to the code. This generates
-# a BinaryData.h with BinaryData::studio_bg_jpg / BinaryData::sam_sticker_png
-# (JUCE turns every non-alphanumeric character of the file name into '_').
+# UI artwork embedded in the binary (v0.9): only Sam's mascot sticker, drawn
+# on the amp's gold TLM Signature plate. Everything else in the UI is drawn
+# in code. The file lives in source/ next to the code. This generates a
+# BinaryData.h with BinaryData::sam_sticker_png (JUCE turns every
+# non-alphanumeric character of the file name into '_').
 juce_add_binary_data(TLMImages
     SOURCES
-        source/studio-bg.jpg
         source/sam-sticker.png)
 
 target_sources(TLMAmp PRIVATE
