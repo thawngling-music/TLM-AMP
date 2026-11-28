@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.9.0)
+project(TLMAmp VERSION 0.10.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,14 +68,22 @@ juce_add_plugin(TLMAmp
     MICROPHONE_PERMISSION_TEXT "TLM AMP needs access to your audio interface input to process your guitar."
     COPY_PLUGIN_AFTER_BUILD TRUE)
 
-# UI artwork embedded in the binary (v0.9): only Sam's mascot sticker, drawn
-# on the amp's gold TLM Signature plate. Everything else in the UI is drawn
-# in code. The file lives in source/ next to the code. This generates a
-# BinaryData.h with BinaryData::sam_sticker_png (JUCE turns every
-# non-alphanumeric character of the file name into '_').
+# UI artwork embedded in the binary. v0.9: only Sam's mascot sticker
+# (BinaryData::samsticker_png - JUCE strips '-' from file names).
+# v0.10: the amp itself is rendered artwork too - one image per voice,
+# drawn by AmpBackdrop with the real knobs overlaid on the blank panel.
+# In the repo the three artworks are source/IMG_4014.JPG (Clean),
+# IMG_4015.JPG (Warm) and IMG_4016.JPG (Crimson); AmpBackdrop loads them
+# by original file name via BinaryData::getNamedResource, so their
+# generated symbol names never need guessing (builds #15 / #18).
 juce_add_binary_data(TLMImages
+    HEADER_NAME BinaryData.h
+    NAMESPACE BinaryData
     SOURCES
-        source/sam-sticker.png)
+        source/sam-sticker.png
+        source/IMG_4014.JPG
+        source/IMG_4015.JPG
+        source/IMG_4016.JPG)
 
 target_sources(TLMAmp PRIVATE
     source/PluginProcessor.cpp
