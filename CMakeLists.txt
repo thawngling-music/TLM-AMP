@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.11.0)
+project(TLMAmp VERSION 0.13.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -72,19 +72,26 @@ juce_add_plugin(TLMAmp
 # (BinaryData::samsticker_png - JUCE strips '-' from file names).
 # v0.10: the amp itself is rendered artwork too - one image per voice,
 # drawn by AmpBackdrop with the real knobs overlaid on the blank panel.
-# In the repo the three artworks are source/IMG_4017.JPG (Clean),
-# IMG_4018.JPG (Warm) and IMG_4019.JPG (Crimson). Their BinaryData
-# symbols, per JUCE 8.0.4's generator ('.' -> '_', '-' dropped, case
-# kept), are IMG_4017_JPG / IMG_4018_JPG / IMG_4019_JPG, and AmpBackdrop
-# loads them by those symbols directly, like the sticker.
+# v0.13: new amp artworks (small grille plate, sticker touching it) and
+# one dual-mic cab artwork per voice for the CAB view. File names in the
+# repo landed as IMG_4024.JPG (Clean) / IMG_4025.JPG (Warm) /
+# IMG_4026.JPG (Crimson) and IMG_4027.JPG / IMG_4028.JPG /
+# IMG_4029.JPG (the matching cabs) - iOS renames chat uploads, and
+# Muse verified each file visually before pointing the code at it.
+# Their BinaryData symbols, per JUCE 8.0.4's generator ('.' -> '_',
+# '-' dropped, case kept), are IMG_4024_JPG .. IMG_4029_JPG, and
+# AmpBackdrop loads them by those symbols directly, like the sticker.
 juce_add_binary_data(TLMImages
     HEADER_NAME BinaryData.h
     NAMESPACE BinaryData
     SOURCES
         source/sam-sticker.png
-        source/IMG_4017.JPG
-        source/IMG_4018.JPG
-        source/IMG_4019.JPG)
+        source/IMG_4024.JPG
+        source/IMG_4025.JPG
+        source/IMG_4026.JPG
+        source/IMG_4027.JPG
+        source/IMG_4028.JPG
+        source/IMG_4029.JPG)
 
 target_sources(TLMAmp PRIVATE
     source/PluginProcessor.cpp
