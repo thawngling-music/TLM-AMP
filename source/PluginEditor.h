@@ -7,6 +7,44 @@
 #include "AmpBackdrop.h"
 #include "TunerDisplay.h"
 
+// v0.16.2: the BRIGHT toggle on the head's silver strip - a small chrome
+// slide toggle (up = on), drawn like the strip hardware in Sam's
+// approved preview. Bound to the "bright" parameter by the editor.
+class BrightSwitch : public juce::Button
+{
+public:
+    BrightSwitch() : juce::Button ("bright") { setClickingTogglesState (true); }
+
+    void paintButton (juce::Graphics& g, bool over, bool) override
+    {
+        const auto b = getLocalBounds().toFloat();
+        const auto c = b.getCentre();
+        const float w = 15.0f, h = 27.0f;
+
+        // chrome slot
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd8d8dc), c.x - w * 0.5f, c.y,
+                                                 juce::Colour (0xff8e8e96), c.x + w * 0.5f, c.y, false));
+        g.fillRoundedRectangle (c.x - w * 0.5f, c.y - h * 0.5f, w, h, w * 0.5f);
+        g.setColour (juce::Colour (0xff3c3c42));
+        g.drawRoundedRectangle (c.x - w * 0.5f, c.y - h * 0.5f, w, h, w * 0.5f, 1.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillRoundedRectangle (c.x - w * 0.28f, c.y - h * 0.36f, w * 0.56f, h * 0.72f, w * 0.28f);
+
+        // nub: up while on, down while off
+        const float ny = getToggleState() ? c.y - h * 0.21f : c.y + h * 0.21f;
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfffcfcfc), c.x - 4.0f, ny - 4.0f,
+                                                 juce::Colour (0xff9a9aa2), c.x + 4.0f, ny + 5.0f, true));
+        g.fillEllipse (c.x - 4.6f, ny - 4.6f, 9.2f, 9.2f);
+        g.setColour (juce::Colour (0xff2b2b30));
+        g.drawEllipse (c.x - 4.6f, ny - 4.6f, 9.2f, 9.2f, 0.8f);
+        if (over)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.18f));
+            g.fillRoundedRectangle (c.x - w * 0.5f, c.y - h * 0.5f, w, h, w * 0.5f);
+        }
+    }
+};
+
 class TLMAmpAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    public juce::FileDragAndDropTarget,
                                    public PedalDragHandler,
@@ -47,8 +85,6 @@ private:
     // NAM
     void chooseNam();
     void updateNamDisplay();
-    void chooseRtn();
-    void updateRtnDisplay();
 
     // Cab IR
     void chooseIr();
@@ -67,6 +103,8 @@ private:
     PowerSwitch powerSwitch;
     std::unique_ptr<ButtonAttachment> powerAtt;
     JewelLamp lamp;
+    BrightSwitch brightSwitch;   // v0.16.2: bright toggle on the strip (left of the knobs)
+    std::unique_ptr<ButtonAttachment> brightAtt;
     int shownVoice = -1;
 
     // amp-head chooser strip (independent of presets) - 3 heads since v0.6
@@ -81,9 +119,6 @@ private:
     juce::TextButton namLoadButton { "LOAD NAM" }, namClearButton { "X" };
     juce::Label namLabel;
     std::unique_ptr<juce::FileChooser> namChooser;
-    juce::TextButton rtnLoadButton { "LOAD RTN" }, rtnClearButton { "X" };
-    juce::Label rtnLabel;
-    std::unique_ptr<juce::FileChooser> rtnChooser;
 
     juce::TextButton irLoadButton { "LOAD IR" }, irClearButton { "X" };
     juce::Label irLabel;

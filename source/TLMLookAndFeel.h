@@ -117,74 +117,44 @@ public:
         g.fillEllipse (c.x - r * 1.45f + r * 0.08f, c.y - r * 1.45f + r * 0.22f, r * 2.9f, r * 2.9f);
     }
 
-    // Vintage "Plexi" style knob: black fluted skirt, stepped dome, brushed gold cap, inlaid pointer line.
+    // v0.16.2: Fender-style cream knob for the silverface strip - an ivory
+    // skirted knob with a dark printed pointer, matching the calm clean
+    // look Sam approved. (The tick ring + 0/10 numerals are printed on the
+    // panel by the backdrop, like a real Fender panel.) This replaces the
+    // v0.15 black+gold Plexi knob, which read "high gain" next to the new
+    // cream head.
     static void drawAmpKnob (juce::Graphics& g, juce::Point<float> c, float r, float angle, bool hot)
     {
         using juce::Colour;
         using juce::ColourGradient;
         const auto ell = [&g] (juce::Point<float> p, float rad) { g.fillEllipse (p.x - rad, p.y - rad, rad * 2.0f, rad * 2.0f); };
-        const auto ring = [&g] (juce::Point<float> p, float rad, float w) { g.drawEllipse (p.x - rad, p.y - rad, rad * 2.0f, rad * 2.0f, w); };
 
-        drawContactShadow (g, c, r, 0.68f);
+        drawContactShadow (g, c, r, 0.45f);
 
-        // skirt (bakelite): lit sphere-ish gradient
-        g.setGradientFill (ColourGradient (Colour (0xff6a6157), c.x - r * 0.55f, c.y - r * 0.7f,
-                                           Colour (0xff050403), c.x + r * 0.8f, c.y + r * 0.95f, true));
+        // skirt: a warm grey-brown edge ring under the cream face
+        g.setGradientFill (ColourGradient (Colour (0xff8a8074), c.x - r * 0.5f, c.y - r * 0.6f,
+                                           Colour (0xff4c463e), c.x + r * 0.7f, c.y + r * 0.8f, true));
         ell (c, r);
-        drawKnurl (g, c, r * 0.80f, r * 0.985f, 36, 0.62f, 0.20f);
 
-        // outer lip highlight / shadow
-        g.setColour (juce::Colours::white.withAlpha (0.14f));
-        g.drawEllipse (c.x - r + 0.5f, c.y - r + 0.5f, r * 2.0f - 1.0f, r * 2.0f - 1.0f, 1.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.85f));
-        ring (c, r, 1.0f);
+        // cream face, lit from the top-left
+        const float fr = r * 0.86f;
+        g.setGradientFill (ColourGradient (Colour (0xfffefaf0), c.x - fr * 0.45f, c.y - fr * 0.55f,
+                                           Colour (0xffd9d0bc), c.x + fr * 0.6f, c.y + fr * 0.75f, true));
+        ell (c, fr);
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.fillEllipse (c.x - fr * 0.55f, c.y - fr * 0.72f, fr * 0.7f, fr * 0.42f);
 
-        // stepped dome
-        const float r2 = r * 0.78f;
-        g.setColour (juce::Colours::black.withAlpha (0.8f));
-        ell (c, r2 + 0.8f);
-        g.setGradientFill (ColourGradient (Colour (0xff5c544a), c.x - r2 * 0.45f, c.y - r2 * 0.55f,
-                                           Colour (0xff0b0a08), c.x + r2 * 0.7f, c.y + r2 * 0.85f, true));
-        ell (c, r2);
-        g.setColour (juce::Colours::white.withAlpha (0.10f));
-        ring (c, r2 - 0.5f, 1.0f);
+        // pointer: a dark printed line from the centre out to the rim
+        const float ex = c.x + std::sin (angle) * fr * 0.92f;
+        const float ey = c.y - std::cos (angle) * fr * 0.92f;
+        g.setColour (Colour (0xff3a342c));
+        g.drawLine (c.x, c.y, ex, ey, juce::jmax (2.0f, r * 0.13f));
 
-        // brushed gold cap
-        const float cr = r * 0.54f;
-        g.setColour (juce::Colours::black.withAlpha (0.65f));
-        ell (c, cr + 1.0f);
-        g.setGradientFill (ColourGradient (Colour (0xfffbeab0), c.x - cr * 0.5f, c.y - cr * 0.65f,
-                                           Colour (0xff7a5a22), c.x + cr * 0.7f, c.y + cr * 0.85f, true));
-        ell (c, cr);
-        for (int i = 1; i <= 7; ++i)                                       // concentric brushing
+        if (hot)
         {
-            g.setColour ((i % 2 ? juce::Colours::black : juce::Colours::white).withAlpha (0.10f));
-            ring (c, cr * (float) i / 7.6f, 0.8f);
+            g.setColour (juce::Colours::white.withAlpha (0.25f));
+            g.drawEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f, 1.2f);
         }
-        g.setColour (Colour (0xff3b2a10));
-        ring (c, cr, 1.1f);
-
-        // specular glints
-        {
-            juce::Path arc;
-            arc.addCentredArc (c.x, c.y, r * 0.90f, r * 0.90f, 0.0f, juce::degreesToRadians (-105.0f), juce::degreesToRadians (-25.0f), true);
-            g.setColour (juce::Colours::white.withAlpha (0.30f));
-            g.strokePath (arc, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-            g.setGradientFill (ColourGradient (juce::Colours::white.withAlpha (0.55f), c.x - cr * 0.35f, c.y - cr * 0.45f,
-                                               juce::Colours::transparentWhite, c.x - cr * 0.35f, c.y - cr * 0.45f + cr * 0.6f, true));
-            g.fillEllipse (c.x - cr * 0.75f, c.y - cr * 0.85f, cr * 0.9f, cr * 0.6f);
-        }
-
-        // pointer: dark groove + cream inlay, running from the cap across the skirt
-        juce::Path groove, inlay;
-        groove.addRoundedRectangle (-r * 0.085f, -r * 0.985f, r * 0.17f, r * 0.70f, r * 0.05f);
-        inlay.addRoundedRectangle (-r * 0.052f, -r * 0.955f, r * 0.104f, r * 0.64f, r * 0.04f);
-        const auto tf = juce::AffineTransform::rotation (angle).translated (c.x, c.y);
-        g.setColour (juce::Colours::black.withAlpha (0.55f));
-        g.fillPath (groove, tf);
-        g.setColour ((hot ? juce::Colours::white : Colour (0xfffff3d6)).withAlpha (0.97f));
-        g.fillPath (inlay, tf);
     }
 
     // v0.15 pedal knob: a knurled TEAL knob in the Mateus Asato pedal
@@ -312,12 +282,70 @@ public:
         return (int) b.getProperties().getWithDefault ("flatBar", juce::var (0)) == 1;
     }
 
+    // v0.16.2: line icons for the view switcher (property "viewIcon":
+    // 0 = pedal, 1 = amp, 2 = cab, 3 = eq), drawn centred in the button.
+    static void drawViewIcon (juce::Graphics& g, int icon, juce::Rectangle<float> bounds, juce::Colour col)
+    {
+        const auto c = bounds.getCentre();
+        g.setColour (col);
+        if (icon == 0)   // pedal: a stompbox with two knobs + a footswitch
+        {
+            g.drawRoundedRectangle (c.x - 9.0f, c.y - 13.0f, 18.0f, 26.0f, 4.0f, 2.0f);
+            g.drawEllipse (c.x - 6.5f, c.y - 10.5f, 4.5f, 4.5f, 1.6f);
+            g.drawEllipse (c.x + 2.0f,  c.y - 10.5f, 4.5f, 4.5f, 1.6f);
+            g.drawEllipse (c.x - 4.0f, c.y + 3.0f,  8.0f, 8.0f, 1.6f);
+        }
+        else if (icon == 1)   // amp: a head with a knob row + grille lines
+        {
+            g.drawRoundedRectangle (c.x - 14.0f, c.y - 11.0f, 28.0f, 22.0f, 3.0f, 2.0f);
+            g.drawLine (c.x - 14.0f, c.y - 2.0f, c.x + 14.0f, c.y - 2.0f, 1.6f);
+            for (float dx : { -8.0f, 0.0f, 8.0f })
+                g.fillEllipse (c.x + dx - 2.0f, c.y - 8.5f, 4.0f, 4.0f);
+            for (float gx = -10.0f; gx <= 10.0f; gx += 5.0f)
+                g.drawLine (c.x + gx, c.y + 3.0f, c.x + gx, c.y + 8.0f, 1.2f);
+        }
+        else if (icon == 2)   // cab: a speaker box
+        {
+            g.drawRoundedRectangle (c.x - 12.0f, c.y - 13.0f, 24.0f, 26.0f, 3.0f, 2.0f);
+            g.drawEllipse (c.x - 7.0f, c.y - 7.0f, 14.0f, 14.0f, 1.8f);
+            g.drawEllipse (c.x - 2.5f, c.y - 2.5f, 5.0f, 5.0f, 1.4f);
+        }
+        else   // eq: three faders
+        {
+            for (int i = 0; i < 3; ++i)
+            {
+                const float fx = c.x + (float) (i - 1) * 9.0f;
+                g.drawLine (fx, c.y - 12.0f, fx, c.y + 12.0f, 1.8f);
+                const float hy = c.y + (i == 0 ? -4.0f : i == 1 ? 5.0f : -7.0f);
+                g.fillRoundedRectangle (fx - 4.0f, hy - 3.0f, 8.0f, 6.0f, 2.0f);
+            }
+        }
+    }
+
     void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool highlighted, bool down) override
     {
         // v0.13: "plainText" buttons (the amp-head chooser) draw no pill at
         // all - just their text on the background (Sam: transparency).
         if ((int) b.getProperties().getWithDefault ("plainText", juce::var (0)) == 1)
             return;
+
+        // v0.16.2: the view switcher under the amp stack - an outline pill
+        // with a line icon; the selected view fills gold (Sam's preview).
+        if ((int) b.getProperties().getWithDefault ("viewPill", juce::var (0)) == 1)
+        {
+            auto r = b.getLocalBounds().toFloat().reduced (0.5f);
+            if (b.getToggleState())
+            {
+                g.setColour (juce::Colour (0xffa87c1e));
+                g.fillRoundedRectangle (r, 10.0f);
+            }
+            else
+            {
+                g.setColour (juce::Colour (0xff43301d).withAlpha (0.55f));
+                g.drawRoundedRectangle (r, 10.0f, 1.2f);
+            }
+            return;
+        }
 
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
 
@@ -358,6 +386,15 @@ public:
 
     void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool down) override
     {
+        // v0.16.2: view-switcher buttons draw their line icon, not text
+        if ((int) b.getProperties().getWithDefault ("viewIcon", juce::var (-1)) >= 0)
+        {
+            const int icon = (int) b.getProperties().getWithDefault ("viewIcon", juce::var (-1));
+            drawViewIcon (g, icon, b.getLocalBounds().toFloat(),
+                          b.getToggleState() ? juce::Colour (0xfffff8e8) : juce::Colour (0xff43301d));
+            return;
+        }
+
         if (isFlatBarButton (b))   // plain simple font, one flat colour, no shadow/emboss
         {
             g.setFont (makeFont (11.0f, true));
