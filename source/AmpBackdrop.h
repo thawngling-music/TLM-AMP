@@ -60,26 +60,26 @@ struct AmpLayout
     // amp-head chooser (v0.13): the three head names are plain transparent
     // text centred under the amp (no black strip any more - Sam), and LOCK
     // HEAD sits on its own at the right-hand side.
-    static juce::Rectangle<int> headButton (int i) { return { 385 + i * 180, 790, 170, 26 }; }
-    static juce::Rectangle<int> lockButton() { return { 1130, 790, 124, 26 }; }
+    // v0.16.2: the names row moved up to sit directly under the new stack
+    // (the view icon buttons sit under the names).
+    static juce::Rectangle<int> headButton (int i) { return { 385 + i * 180, 724, 170, 26 }; }
+    static juce::Rectangle<int> lockButton() { return { 1130, 724, 124, 26 }; }
 
-    // CAB view (v0.13): the head stacked on its cab, centred; mic controls
-    // in the left (A) and right (B) columns. The cab artwork is baked with
-    // the cab body's top edge at 4.9% of the image height.
-    static juce::Rectangle<int> cabStackAmp() { return { 335, 150, 610, 291 }; }
-    // v0.14: map an AMP-view design point onto the stacked head in the CAB
-    // view (the same source crop paintCabView draws: x 0.030..0.970,
-    // y 0.098..0.843 of the amp artwork). The editor uses this to keep the
-    // head's real knobs / power / lamp on the stacked head.
+    // CAB view (v0.16.2): the same stack artwork (head on cab in one
+    // image), drawn smaller and higher, with the mic controls in the left
+    // (A) and right (B) columns as before.
+    static juce::Rectangle<int> cabStackRect() { return { 180, 130, 920, 421 }; }
+    // Map an AMP-view design point onto the stacked head in the CAB view:
+    // an affine map between the two stack placements (ampScene below and
+    // cabStackRect above). The editor uses this to keep the head's real
+    // knobs / power / lamp / bright on the stacked head.
     static juce::Point<int> cabStackPoint (juce::Point<int> design)
     {
-        const double fx = design.x / 1280.0;
-        const double fy = (design.y - 68) / 770.0;
-        return { juce::roundToInt (335.0 + (fx - 0.030) / 0.940 * 610.0),
-                 juce::roundToInt (150.0 + (fy - 0.098) / 0.745 * 291.0) };
+        const double sx = 920.0 / 1364.0, sy = 421.0 / 624.0;
+        return { juce::roundToInt (180.0 + (design.x + 42) * sx),
+                 juce::roundToInt (130.0 + (design.y - 62) * sy) };
     }
-    static juce::Rectangle<int> cabStackCab() { return { 280, 420, 720, 419 }; }
-    static constexpr float cabBodyTopFrac = 0.049f;
+    static juce::Point<int> cabGrilleCentre() { return { 640, 325 }; }
     static juce::Point<int> micKnobCentre (bool micB, int i)   // i: 0 position, 1 distance, 2 level
     {
         return { micB ? 1130 : 150, 372 + i * 110 };
@@ -99,19 +99,25 @@ struct AmpLayout
     static juce::Rectangle<int> pultHighFreqBox() { return { 718, 486, 150, 30 }; }
     static juce::Rectangle<int> pultAttenSelBox() { return { 906, 486, 120, 30 }; }
 
-    // v0.10: the amp is a rendered artwork image drawn into ampScene (its own
-    // background continues the room, so there is no seam). The real knobs sit
-    // on the artwork's blank panel: centres measured from the artwork (the
-    // baked jack + cable are at the panel's left, purely decorative).
-    juce::Rectangle<int> ampScene { 0, 68, 1280, 770 };
-    juce::Rectangle<int> tunerRect { 210, 469, 882, 210 };   // over the artwork's grille
+    // v0.16.2: the amp is ONE rendered stack artwork per voice (head on
+    // cab, studio background keyed out) drawn into ampScene - the rect the
+    // approved preview was composed with (the image is wider than the
+    // window; its transparent margins fall off the sides). The real knobs
+    // sit on the artwork's blank silver strip along the TOP of the face:
+    // centres measured from the artwork (the baked jack + cable are at
+    // the strip's right end, purely decorative). Lamp + power + the new
+    // BRIGHT toggle sit at the strip's left end.
+    juce::Rectangle<int> ampScene { -42, 62, 1364, 624 };
+    juce::Rectangle<int> tunerRect { 199, 300, 882, 210 };   // over the artwork's grille + cab top
     static juce::Point<int> panelKnobCentre (int i)
     {
-        static const int xs[8] = { 550, 622, 693, 765, 836, 908, 979, 1051 };
-        return { xs[juce::jlimit (0, 7, i)], 261 };   // v0.14: raised onto the panel centre (measured frac 0.25), in line with the jack + TLM script
+        static const int xs[8] = { 262, 371, 480, 588, 697, 806, 914, 1023 };
+        return { xs[juce::jlimit (0, 7, i)], 190 };
     }
-    static juce::Point<int> powerCentre() { return { 1120, 261 }; }
-    static juce::Point<int> lampCentre()  { return { 1150, 226 }; }
+    static juce::Point<int> powerCentre()  { return { 170, 204 }; }
+    static juce::Point<int> lampCentre()   { return { 170, 170 }; }
+    static juce::Point<int> brightCentre() { return { 208, 190 }; }
+    static juce::Point<int> grilleCentre() { return { 640, 334 }; }
 };
 
 // Colour scheme of each amp head (index = amp model). Since v0.6 each of the
@@ -178,17 +184,17 @@ public:
         // amp-clean.png / amp-warm.png / amp-crimson.png / cab-clean.png /
         // cab-warm.png / cab-crimson.png; JUCE's symbol
         // rule ('-' dropped, '.' -> '_', case kept) gives the names below.
-        ampImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::ampclean_png,   (size_t) BinaryData::ampclean_pngSize);
-        ampImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::ampwarm_png,    (size_t) BinaryData::ampwarm_pngSize);
-        ampImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::ampcrimson_png, (size_t) BinaryData::ampcrimson_pngSize);
-        cabImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::cabclean_png,   (size_t) BinaryData::cabclean_pngSize);
-        cabImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::cabwarm_png,    (size_t) BinaryData::cabwarm_pngSize);
-        cabImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::cabcrimson_png, (size_t) BinaryData::cabcrimson_pngSize);
-        // v0.15: the 2x artworks (grille expanded upward, baked shadow
-        // residue stripped, alpha hardened) kept their proper names -
-        // Sam uploaded them from the Mac: amp-clean.png / amp-warm.png /
-        // amp-crimson.png / cab-clean.png / cab-warm.png /
-        // cab-crimson.png (sizes + alpha verified in the repo).
+        // v0.16.2: ONE stack artwork per voice - the Fender-style head on
+        // its matching cab in a single image, studio background keyed out
+        // (transparent PNGs, so the stack sits directly in the room).
+        // Repo file names are amp-stack-clean.png / amp-stack-warm.png /
+        // amp-stack-crimson.png; JUCE's symbol rule ('-' dropped,
+        // '.' -> '_', case kept) gives the names below. The AMP view
+        // draws the whole stack; the CAB view draws the same image
+        // smaller (the v0.13-v0.15 separate amp/cab artworks are retired).
+        stackImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::ampstackclean_png,   (size_t) BinaryData::ampstackclean_pngSize);
+        stackImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::ampstackwarm_png,    (size_t) BinaryData::ampstackwarm_pngSize);
+        stackImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::ampstackcrimson_png, (size_t) BinaryData::ampstackcrimson_pngSize);
     }
 
     void setSkin (int voice)
@@ -233,8 +239,9 @@ public:
         if (viewMode == 0)
         {
             paintAmpArtwork (g);
-            paintCabTip (g);   // v0.13: the head sits on its cab's top tip
-            paintUnitShadow (g, 640.0f, 782.0f, 1000.0f, 30.0f, 0.24f);   // v0.15: a little soft shadow under the stack (Sam)
+            paintUnitShadow (g, 640.0f, 472.0f, 980.0f, 22.0f, 0.16f);   // v0.16.2: contact shadow where the feet meet the cab
+            paintPlateOnGrille (g, AmpLayout::grilleCentre(), 300, 64, 118);
+            paintUnitShadow (g, 640.0f, 688.0f, 1080.0f, 26.0f, 0.20f);   // v0.16.2: soft shadow pooling under the stack
         }
         else if (viewMode == 4)
         {
@@ -242,8 +249,9 @@ public:
         }
         // v0.11: no top bar background - the preset row floats directly on
         // the room background (Sam: "transparency, just text").
+        // v0.16.2: no big gold title either - the approved Fender preview
+        // carries the brand only on the head's grille plate.
         paintBarText (g);
-        paintTitle (g);
         paintBottomShade (g);
 
         if (viewMode == 1)
@@ -277,27 +285,44 @@ public:
         }
     }
 
-    // v0.10: the amp itself is the rendered artwork for the current voice -
-    // body, grille, gold plate, mascot, jack and cable are all in the image;
-    // only the knobs / power / lamp are real controls, overlaid by the editor.
+    // v0.16.2: the amp itself is the rendered stack artwork for the
+    // current voice - head, cab, jack and cable are all in the image;
+    // only the knobs / power / lamp / bright are real controls, overlaid
+    // by the editor on the blank silver strip.
     void paintAmpArtwork (juce::Graphics& g)
     {
-        const auto& im = ampImages[juce::jlimit (0, 2, skinIndex)];
+        const auto& im = stackImages[juce::jlimit (0, 2, skinIndex)];
         if (im.isValid())
             g.drawImage (im, L.ampScene.toFloat(), juce::RectanglePlacement::stretchToFit, false);
     }
 
-    // v0.13 AMP view: a sliver of the matching cab under the head - only
-    // its top tip (rim + a hair of grille + the speaker arcs' tops), the
-    // way Sam approved it from the Asato reference. The strip is the top
-    // 10.7% of the cab artwork, laid so the head's feet land on the rim.
-    void paintCabTip (juce::Graphics& g)
+    // v0.16.2: the gold TLM Signature plate + Sam's sticker, drawn on the
+    // new artwork's plain grille (the old artworks had the plate baked
+    // in). The plate is centred on the grille; the sticker overlaps its
+    // right edge, as on the old heads.
+    void paintPlateOnGrille (juce::Graphics& g, juce::Point<int> centre, int plateW, int plateH, int stickerH)
     {
-        const auto& im = cabImages[juce::jlimit (0, 2, skinIndex)];
-        if (! im.isValid())
-            return;
-        const int sh = (int) (im.getHeight() * 0.107f);
-        g.drawImage (im, 175, 708, 930, 62, 0, 0, im.getWidth(), sh);
+        const auto plate = juce::Rectangle<int> (plateW, plateH).withCentre (centre).toFloat();
+        juce::DropShadow (juce::Colours::black.withAlpha (0.35f), 6, { 0, 3 }).drawForRectangle (g, plate.toNearestInt());
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff3d9a0), plate.getX(), plate.getY(),
+                                                 juce::Colour (0xffc39a4a), plate.getX(), plate.getBottom(), false));
+        g.fillRoundedRectangle (plate, 6.0f);
+        g.setColour (juce::Colour (0xff7d5a22));
+        g.drawRoundedRectangle (plate.reduced (0.5f), 6.0f, 1.0f);
+        for (auto pt : { plate.getTopLeft(), plate.getTopRight(), plate.getBottomLeft(), plate.getBottomRight() })
+            rivet (g, pt.translated (pt.x < (float) centre.x ? 9.0f : -9.0f, pt.y < (float) centre.y ? 9.0f : -9.0f), 2.6f);
+
+        g.setColour (juce::Colour (0xff5a3a20));
+        g.setFont (F::makeScript (juce::jmin (34.0f, (float) plateH * 0.52f)));
+        g.drawText ("TLM Signature", plate.withTrimmedRight ((float) stickerH * 0.35f), juce::Justification::centred, false);
+
+        if (stickerImage.isValid())
+        {
+            const float sw = (float) stickerH * (float) stickerImage.getWidth() / (float) stickerImage.getHeight();
+            const auto st = juce::Rectangle<float> (plate.getRight() - sw * 0.62f, (float) centre.y - (float) stickerH * 0.5f, sw, (float) stickerH);
+            g.drawImageWithin (stickerImage, (int) st.getX(), (int) st.getY(), (int) st.getWidth(), (int) st.getHeight(),
+                               juce::RectanglePlacement::centred, false);
+        }
     }
 
     // v0.13 CAB view: the head stacked physically on its cab (feet on the
@@ -306,22 +331,15 @@ public:
     void paintCabView (juce::Graphics& g)
     {
         const int v = juce::jlimit (0, 2, skinIndex);
-        paintUnitShadow (g, 640.0f, 850.0f, 780.0f, 30.0f, 0.26f);   // v0.15: soft floor shadow under the cab
-        const auto& cab = cabImages[v];
-        if (cab.isValid())
-            g.drawImage (cab, AmpLayout::cabStackCab().toFloat(), juce::RectanglePlacement::stretchToFit, false);
-        paintUnitShadow (g, 640.0f, 448.0f, 600.0f, 16.0f, 0.18f);   // v0.15: contact shadow where the head meets the cab
-
-        const auto& amp = ampImages[v];
-        if (amp.isValid())
-        {
-            // the amp body only (fractions of the scene artwork), drawn so
-            // its feet bottom lands exactly on the cab's top edge
-            const auto d = AmpLayout::cabStackAmp();
-            g.drawImage (amp, d.getX(), d.getY(), d.getWidth(), d.getHeight(),
-                         (int) (amp.getWidth() * 0.030f), (int) (amp.getHeight() * 0.098f),
-                         (int) (amp.getWidth() * 0.940f), (int) (amp.getHeight() * 0.745f));
-        }
+        // v0.16.2: the same stack artwork as the AMP view, drawn smaller;
+        // its feet land at design y ~ 130 + 0.655 x 421 = 406 and the cab
+        // runs to the rect's bottom (551), clear of the mic columns.
+        paintUnitShadow (g, 640.0f, 560.0f, 900.0f, 24.0f, 0.22f);   // soft floor shadow under the stack
+        const auto& im = stackImages[v];
+        if (im.isValid())
+            g.drawImage (im, AmpLayout::cabStackRect().toFloat(), juce::RectanglePlacement::stretchToFit, false);
+        paintUnitShadow (g, 640.0f, 408.0f, 620.0f, 14.0f, 0.16f);   // contact shadow where the head meets the cab
+        paintPlateOnGrille (g, AmpLayout::cabGrilleCentre(), 202, 43, 80);
 
         const auto ink = juce::Colour (0xff43301d);
         g.setColour (ink);
@@ -364,19 +382,40 @@ public:
 
     }
 
-    // Knob captions on the artwork's panel (the voice knob's caption is the
-    // editor's ampNameLabel, so only the seven parameter knobs + POWER here).
+    // v0.16.2: Fender-panel printing on the silver strip - each knob's
+    // caption ABOVE it, a tick arc around it and the 0 / 10 numerals at
+    // the arc's feet, all in the skin's ink (dark on the silver + brass
+    // strips, cream on the Crimson gunmetal strip). Plus the BRIGHT
+    // caption under its toggle.
     void paintKnobLabels (juce::Graphics& g)
     {
-        static const char* names[7] = { "INPUT LVL", "GAIN", "BASS", "MID", "TREBLE", "PRESENCE", "OUTPUT" };
+        static const char* names[8] = { "INPUT LVL", "GAIN", "BASS", "MID", "TREBLE", "PRESENCE", "OUTPUT", "AMP HEAD" };
         g.setColour (skin.ink);
-        g.setFont (F::makeFont (10.5f, true, 0.14f));
-        for (int i = 0; i < 7; ++i)
+        for (int i = 0; i < 8; ++i)
         {
             const auto c = AmpLayout::panelKnobCentre (i);
-            g.drawText (names[i], juce::Rectangle<int> (c.x - 51, c.y + 37, 102, 16), juce::Justification::centred, false);
+            g.setFont (F::makeFont (10.5f, true, 0.14f));
+            g.drawText (names[i], juce::Rectangle<int> (c.x - 51, c.y - 48, 102, 14), juce::Justification::centred, false);
+
+            for (int t = 0; t < 11; ++t)
+            {
+                const float a = juce::degreesToRadians (225.0f + (float) t * 27.0f);
+                const float sn = std::sin (a), cs = -std::cos (a);
+                const bool major = (t % 5 == 0);
+                const float r0 = major ? 33.0f : 34.5f;
+                g.drawLine ((float) c.x + sn * r0, (float) c.y + cs * r0,
+                            (float) c.x + sn * 38.0f, (float) c.y + cs * 38.0f, major ? 1.8f : 1.2f);
+            }
+
+            g.setFont (F::makeFont (9.0f, true));
+            const float na = juce::degreesToRadians (225.0f);
+            const float sn0 = std::sin (na), cs0 = -std::cos (na);
+            g.drawText ("0",  juce::Rectangle<int> ((int) ((float) c.x + sn0 * 45.0f) - 10, (int) ((float) c.y + cs0 * 45.0f) - 7, 20, 14), juce::Justification::centred, false);
+            g.drawText ("10", juce::Rectangle<int> ((int) ((float) c.x - sn0 * 45.0f) - 10, (int) ((float) c.y + cs0 * 45.0f) - 7, 20, 14), juce::Justification::centred, false);
         }
-        g.drawText ("POWER", juce::Rectangle<int> (AmpLayout::powerCentre().x - 51, AmpLayout::powerCentre().y + 37, 102, 16), juce::Justification::centred, false);
+
+        g.setFont (F::makeFont (8.5f, true, 0.10f));
+        g.drawText ("BRIGHT", juce::Rectangle<int> (AmpLayout::brightCentre().x - 30, AmpLayout::brightCentre().y + 19, 60, 12), juce::Justification::centred, false);
     }
 
 private:
@@ -530,8 +569,8 @@ private:
 
         // faint separators between the row's control groups
         g.setColour (juce::Colour (0xff43301d).withAlpha (0.28f));
-        g.fillRect (584, L.bar.getY() + 6, 1, 58);
-        g.fillRect (860, L.bar.getY() + 6, 1, 58);
+        g.fillRect (584, L.bar.getY() + 10, 1, 34);
+        g.fillRect (860, L.bar.getY() + 10, 1, 34);
     }
 
     void paintStripText (juce::Graphics& g)
@@ -731,7 +770,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.16.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.16.2", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -1296,8 +1335,7 @@ private:
     // Embedded artwork + which view the scene shows
     // (0 amp, 1 pedals, 2 settings, 3 EQ)
     juce::Image stickerImage;
-    juce::Image ampImages[3];   // v0.10: one rendered amp artwork per voice
-    juce::Image cabImages[3];   // v0.13: one dual-mic cab artwork per voice
+    juce::Image stackImages[3];   // v0.16.2: one rendered head-on-cab stack artwork per voice
     float uiScale = 1.0f;       // v0.10: editor resize scale (design space is 1280x880)
     int viewMode = 0;           // 0 amp, 1 pedals, 2 settings, 3 EQ, 4 cab
     int eqUnit = 0;             // v0.13 EQ view: 0 = parametric, 1 = Pultec

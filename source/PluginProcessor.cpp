@@ -97,6 +97,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
     knob (TLMParams::treble,   "Treble",   4.5f);
     knob (TLMParams::presence, "Presence", 4.0f);
     knob (TLMParams::output,   "Output",   5.0f);
+    sw   (TLMParams::bright,   "Bright",   false);   // v0.16.2: bright switch (off = bit-identical)
 
     // Master EQ filters (v0.11): frequency parameters with a log-style skew.
     // Defaults sit at the fully-open ends, where the filters are bypassed.
@@ -222,6 +223,7 @@ TLMAmpAudioProcessor::TLMAmpAudioProcessor()
     p.voice    = get (TLMParams::voice);    p.bass     = get (TLMParams::bass);
     p.mid      = get (TLMParams::mid);      p.treble   = get (TLMParams::treble);
     p.presence = get (TLMParams::presence); p.output   = get (TLMParams::output);
+    p.bright   = get (TLMParams::bright);
     p.eqHp     = get (TLMParams::eqHp);     p.eqLp     = get (TLMParams::eqLp);
 
     p.paraOn   = get (TLMParams::paraOn);
@@ -295,9 +297,14 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     compressor.setRelease (180.0f);
 
     for (auto* f : { &driveHP, &driveLP, &inputHP, &dcBlock, &lowShelf, &midPeak, &highShelf, &presenceShelf,
+                     &brightShelf,
                      &cabHP, &cabBody, &cabNotch, &cabPres, &cabLP, &cabLP2, &eqHpFilter, &eqLpFilter,
                      &pultLowBoostF, &pultLowAttenF, &pultLowDipF, &pultHighBoostF, &pultHighAttenF })
         f->prepare (spec);
+
+    // v0.16.2: the bright switch is one fixed shelf - set it once here;
+    // processBlock only runs it while the switch is on.
+    *brightShelf.state = *Coeffs::makeHighShelf (sr, 3800.0f, 0.7f, juce::Decibels::decibelsToGain (4.0f));
 
     // v0.13: EQ units + cab mics
     for (auto& f : paraFilters)  f.prepare (spec);
@@ -363,9 +370,7 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     lastCabBody = lastCabDip = lastCabPres = 1e9f;
 
     nam.prepare (sr, samplesPerBlock);
-    rtn.prepare (sr, samplesPerBlock);
     restoreNamFromState();
-    restoreRtnFromState();
     restoreIrFromState();
 }
 
@@ -380,7 +385,7 @@ void TLMAmpAudioProcessor::updateParameters()
     const auto& vo = voicings[v];
 
     inputGain.setGainDecibels  (knobToDb (p.input->load(),  2.4f));
-    outputGain.setGainDecibels (knobToDb (p.output->load(), 2.4f) + ((nam.isLoaded() || rtn.isLoaded()) ? 0.0f : vo.trimDb));
+    outputGain.setGainDecibels (knobToDb (p.output->load(), 2.4f) + (nam.isLoaded() ? 0.0f : vo.trimDb));
     namInGain.setGainDecibels  ((p.gain->load() - 3.5f) * 2.4f);
 
     // Compressor pedal: one knob controls threshold / ratio / makeup
@@ -751,23 +756,12 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
-    // 4) Amp head: NAM model if one is loaded, else an RTNeural
-    // capture (v0.16), otherwise the built-in tube-style preamp
+    // 4) Amp head: NAM model if one is loaded, otherwise the built-in tube-style preamp
     const bool useNam = nam.isLoaded();
-    const bool useRtn = ! useNam && rtn.isLoaded();
     if (useNam)
     {
         namInGain.process (mctx);
         nam.process (mono, numSamples);
-    }
-    else if (useRtn)
-    {
-        // Conditioned models take the GAIN knob as their parameter and
-        // manage drive themselves, so the input stays at unity; plain
-        // (unconditioned) captures get the NAM-style input drive.
-        if (! rtn.isConditioned())
-            namInGain.process (mctx);
-        rtn.process (mono, numSamples, juce::jlimit (0.0f, 1.0f, p.gain->load() / 10.0f));
     }
     else
     {
@@ -843,6 +837,8 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     midPeak.process (mctx);
     highShelf.process (mctx);
     presenceShelf.process (mctx);
+    if (p.bright->load() > 0.5f)   // v0.16.2: bright switch - skipped entirely while off
+        brightShelf.process (mctx);
     if (! useNam && ! irLoaded.load())   // a loaded IR replaces the built-in cab voicing
     {
         cabHP.process (mctx);
@@ -1055,42 +1051,6 @@ void TLMAmpAudioProcessor::restoreNamFromState()
 }
 
 //==============================================================================
-// RTNeural captures (v0.16)
-void TLMAmpAudioProcessor::loadRtnFile (const juce::File& file)
-{
-    lastRtnFolder = file.getParentDirectory();
-    apvts.state.setProperty ("rtnPath", file.getFullPathName(), nullptr);
-    rtn.loadAsync (file);
-}
-
-void TLMAmpAudioProcessor::clearRtn()
-{
-    apvts.state.removeProperty ("rtnPath", nullptr);
-    rtn.clear();
-}
-
-void TLMAmpAudioProcessor::restoreRtnFromState()
-{
-    const auto path = apvts.state.getProperty ("rtnPath").toString();
-    if (path.isEmpty())
-    {
-        rtn.clear();
-        return;
-    }
-
-    const juce::File f (path);
-    if (f.existsAsFile())
-    {
-        if (path != rtn.getLoadedPath())
-            rtn.loadAsync (f);
-    }
-    else
-    {
-        rtn.setMissing (f.getFileNameWithoutExtension());
-    }
-}
-
-//==============================================================================
 // Cab IR (v0.5)
 void TLMAmpAudioProcessor::loadIrFile (const juce::File& file)
 {
@@ -1193,7 +1153,6 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
                 pedalOrderFromString (apvts.state.getProperty ("pedalOrder").toString(), pedalOrder);
             migrateLegacyVoice();
             restoreNamFromState();
-    restoreRtnFromState();
             restoreIrFromState();
         }
 }

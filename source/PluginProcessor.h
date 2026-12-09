@@ -3,7 +3,6 @@
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include "NamEngine.h"
-#include "RtNeuralEngine.h"
 #include "ModChorus.h"
 
 namespace TLMParams
@@ -19,6 +18,13 @@ namespace TLMParams
     inline constexpr const char* treble   = "treble";
     inline constexpr const char* presence = "presence";
     inline constexpr const char* output   = "output";
+
+    // Bright switch (v0.16.2, the Fender-style UI update): a fixed
+    // high-shelf sparkle on the tone-stack path, like the bright switch
+    // on a silverface amp. Defaults OFF, and processBlock skips the
+    // filter entirely while off - so every preset and state file written
+    // before v0.16.2 sounds exactly as before.
+    inline constexpr const char* bright   = "bright";
 
     // Master EQ filters (v0.11, EQ view): plain Hz parameters. The defaults
     // are the fully-open ends of each range (HP 10 Hz / LP 20 kHz), where
@@ -172,19 +178,11 @@ public:
     void clearNam();
     void restoreNamFromState();
 
-    // v0.16: RTNeural captures (.json / .aidax) - conditioned models
-    // take the GAIN knob as their parameter input (see RtNeuralEngine.h)
-    void loadRtnFile (const juce::File& file);
-    void clearRtn();
-    void restoreRtnFromState();
-
     // v0.6: if the current state came from a pre-v0.6 file (no ampLayout marker),
     // remap its stored 6-head voice index to the nearest of the 3 new heads.
     void migrateLegacyVoice();
     NamEngine& getNam() { return nam; }
     juce::File getLastNamFolder() const { return lastNamFolder; }
-    RtNeuralEngine& getRtn() { return rtn; }
-    juce::File getLastRtnFolder() const { return lastRtnFolder; }
 
     // Cab IR handling (message thread). A loaded IR replaces the built-in cab voicing
     // network on the built-in path and is also applied on the NAM path (amp + IR cab).
@@ -239,7 +237,7 @@ private:
 
     struct Ptrs
     {
-        Atom power, stereo, input, gain, voice, bass, mid, treble, presence, output, eqHp, eqLp,
+        Atom power, stereo, input, gain, voice, bass, mid, treble, presence, output, bright, eqHp, eqLp,
              paraOn, paraFreq1, paraFreq2, paraFreq3, paraFreq4, paraGain1, paraGain2, paraGain3, paraGain4,
              pultOn, pultLowBoost, pultLowAtten, pultLowFreq, pultHighBoost, pultBandwidth, pultHighFreq, pultHighAtten, pultAttenSel,
              micAType, micAPos, micADist, micALevel, micBType, micBPos, micBDist, micBLevel, roomSend,
@@ -255,9 +253,8 @@ private:
     std::atomic<double> currentSR { 44100.0 };
 
     NamEngine nam;
-    RtNeuralEngine rtn;
     std::unique_ptr<PresetManager> presets;
-    juce::File lastNamFolder, lastIrFolder, lastRtnFolder;
+    juce::File lastNamFolder, lastIrFolder;
 
     // Cab IR (v0.5): stereo convolution, fed from the mono amp signal duplicated to
     // both channels (see processBlock step 6). irStatus mirrors the NAM status text.
@@ -278,6 +275,7 @@ private:
     juce::dsp::Gain<float> inputGain, compMakeup, outputGain, namInGain, driveLevelGain;
     juce::dsp::Compressor<float> compressor;
     Duplicator driveHP, driveLP, inputHP, dcBlock, lowShelf, midPeak, highShelf, presenceShelf;
+    Duplicator brightShelf;   // v0.16.2: fixed bright-switch shelf (coefficients set in prepareToPlay)
     // built-in cab voicing network: HP -> body peak -> mid-dip -> presence peak -> 2 x LP (~24 dB/oct)
     Duplicator cabHP, cabBody, cabNotch, cabPres, cabLP, cabLP2;
     // master EQ filters (v0.11): run on the stereo FX block, after reverb, before the output gain

@@ -40,6 +40,10 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     powerAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::power, powerSwitch);
     addAndMakeVisible (lamp);
 
+    // v0.16.2: the BRIGHT toggle at the strip's left end (Sam's preview)
+    addAndMakeVisible (brightSwitch);
+    brightAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::bright, brightSwitch);
+
     // ---- amp-head chooser: pick any head directly, no preset needed.
     // v0.13: plain transparent text (no black strip - Sam); the selected
     // head reads gold, the others dark ink on the room floor.
@@ -109,6 +113,19 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     addAndMakeVisible (pedalsViewButton);
     addAndMakeVisible (eqViewButton);
     addAndMakeVisible (cabViewButton);
+
+    // v0.16.2: the view switcher is the icon row under the amp stack in
+    // Sam's approved preview - the LookAndFeel draws the line icon for
+    // the "viewIcon" property and the gold pill for "viewPill".
+    pedalsViewButton.getProperties().set ("viewIcon", 0);
+    ampViewButton.getProperties().set ("viewIcon", 1);
+    cabViewButton.getProperties().set ("viewIcon", 2);
+    eqViewButton.getProperties().set ("viewIcon", 3);
+    for (auto* b : { &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton })
+    {
+        b->getProperties().set ("viewPill", 1);
+        b->setButtonText ({});
+    }
 
     // the selected pill reads gold (TLMLookAndFeel uses textColourOnId for toggled flat buttons)
     {
@@ -231,17 +248,16 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     addAndMakeVisible (settingsButton);
 
     // ---- top bar: presets -----------------------------------------------------------------------
-    for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &rtnLoadButton, &rtnClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton })
+    for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton })
         addAndMakeVisible (b);
     addAndMakeVisible (presetBox);
     addAndMakeVisible (namLabel);
-    addAndMakeVisible (rtnLabel);
     addAndMakeVisible (irLabel);
 
     // ---- top bar: v0.8 flat styling - translucent pills + plain text over the photo ----
     {
         const auto barText = juce::Colour (0xfff5eeda);
-        for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &rtnLoadButton, &rtnClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton,
+        for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton,
                          &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton, &settingsButton })
         {
             b->getProperties().set ("flatBar", 1);   // TLMLookAndFeel draws these flat (see isFlatBarButton)
@@ -253,7 +269,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         presetBox.setColour (juce::ComboBox::textColourId, barText);
         presetBox.setColour (juce::ComboBox::arrowColourId, barText);
 
-        for (auto* l : { &namLabel, &irLabel, &rtnLabel })
+        for (auto* l : { &namLabel, &irLabel })
         {
             l->setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
             l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
@@ -296,16 +312,10 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // ---- top bar: NAM ---------------------------------------------------------------------------
     namLoadButton.onClick  = [this] { chooseNam(); };
     namClearButton.onClick = [this] { processor.clearNam(); };
-    rtnLoadButton.onClick  = [this] { chooseRtn(); };
-    rtnClearButton.onClick = [this] { processor.clearRtn(); };
     namLabel.setJustificationType (juce::Justification::centredLeft);
     namLabel.setFont (TLMLookAndFeel::makeFont (12.0f, true));   // v0.8: plain simple font
     namLabel.setMinimumHorizontalScale (0.7f);
     namLabel.setBorderSize ({ 0, 8, 0, 8 });
-    rtnLabel.setJustificationType (juce::Justification::centredLeft);
-    rtnLabel.setFont (TLMLookAndFeel::makeFont (12.0f, true));
-    rtnLabel.setMinimumHorizontalScale (0.7f);
-    rtnLabel.setBorderSize ({ 0, 8, 0, 8 });
 
     // ---- top bar: cab IR ------------------------------------------------------------------------
     irLoadButton.onClick  = [this] { chooseIr(); };
@@ -332,11 +342,9 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     modeAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::stereo, modeButton);
 
     processor.getNam().addChangeListener (this);
-    processor.getRtn().addChangeListener (this);
 
     refreshPresetList();
     updateNamDisplay();
-    updateRtnDisplay();
     updateIrDisplay();
     applyAmpHead (juce::jlimit (0, TLMParams::numAmpModels - 1, (int) processor.apvts.getRawParameterValue (TLMParams::voice)->load()));
     applyView();
@@ -374,9 +382,10 @@ void TLMAmpAudioProcessorEditor::applyView()
 
     for (auto* k : { &inputKnob, &gainKnob, &bassKnob, &midKnob, &trebleKnob, &presenceKnob, &outputKnob, &voiceKnob })
         k->setVisible (amp || cab);
-    ampNameLabel.setVisible (amp);
+    ampNameLabel.setVisible (false);   // v0.16.2: the head names row under the stack carries the name now
     powerSwitch.setVisible (amp || cab);
     lamp.setVisible (amp || cab);
+    brightSwitch.setVisible (amp || cab);
     layoutAmpControls();
     for (auto& b : headButtons)
         b.setVisible (amp);
@@ -543,18 +552,22 @@ void TLMAmpAudioProcessorEditor::layoutAmpControls()
     for (auto* k : { &inputKnob, &gainKnob, &bassKnob, &midKnob, &trebleKnob, &presenceKnob, &outputKnob, &voiceKnob })
     {
         const auto c = AmpLayout::panelKnobCentre (col++);
-        k->setBounds (stacked ? sc (juce::Rectangle<int> (31, 31).withCentre (AmpLayout::cabStackPoint (c)))
-                              : sc (juce::Rectangle<int> (62, 62).withCentre (c)));
+        k->setBounds (stacked ? sc (juce::Rectangle<int> (36, 36).withCentre (AmpLayout::cabStackPoint (c)))
+                              : sc (juce::Rectangle<int> (54, 54).withCentre (c)));
     }
     if (stacked)
     {
-        powerSwitch.setBounds (sc (juce::Rectangle<int> (18, 24).withCentre (AmpLayout::cabStackPoint (AmpLayout::powerCentre()))));
-        lamp.setBounds (sc (juce::Rectangle<int> (14, 14).withCentre (AmpLayout::cabStackPoint (AmpLayout::lampCentre()))));
+        // (the power switch paints at a fixed size around its centre, so
+        // it keeps its AMP-view bounds even on the small stacked head)
+        powerSwitch.setBounds (sc (juce::Rectangle<int> (30, 44).withCentre (AmpLayout::cabStackPoint (AmpLayout::powerCentre()))));
+        lamp.setBounds (sc (juce::Rectangle<int> (19, 19).withCentre (AmpLayout::cabStackPoint (AmpLayout::lampCentre()))));
+        brightSwitch.setBounds (sc (juce::Rectangle<int> (16, 28).withCentre (AmpLayout::cabStackPoint (AmpLayout::brightCentre()))));
     }
     else
     {
-        powerSwitch.setBounds (sc (juce::Rectangle<int> (36, 48).withCentre (AmpLayout::powerCentre())));
+        powerSwitch.setBounds (sc (juce::Rectangle<int> (30, 44).withCentre (AmpLayout::powerCentre())));
         lamp.setBounds (sc (juce::Rectangle<int> (28, 28).withCentre (AmpLayout::lampCentre())));
+        brightSwitch.setBounds (sc (juce::Rectangle<int> (24, 40).withCentre (AmpLayout::brightCentre())));
     }
 }
 
@@ -587,13 +600,9 @@ void TLMAmpAudioProcessorEditor::resized()
     saveAsButton.setBounds (sc ({ 444, y, 62, h }));
     deleteButton.setBounds (sc ({ 512, y, 56, h }));
 
-    // v0.16: the capture loaders stack in two slim rows (NAM over RTN)
-    namLoadButton.setBounds (sc ({ 596, 20, 72, 24 }));
-    namLabel.setBounds (sc ({ 674, 20, 150, 24 }));
-    namClearButton.setBounds (sc ({ 830, 20, 24, 24 }));
-    rtnLoadButton.setBounds (sc ({ 596, 48, 72, 24 }));
-    rtnLabel.setBounds (sc ({ 674, 48, 150, 24 }));
-    rtnClearButton.setBounds (sc ({ 830, 48, 24, 24 }));
+    namLoadButton.setBounds (sc ({ 596, y, 72, h }));
+    namLabel.setBounds (sc ({ 674, y, 150, h }));
+    namClearButton.setBounds (sc ({ 830, y, 24, h }));
 
     irLoadButton.setBounds (sc ({ 868, y, 64, h }));
     irLabel.setBounds (sc ({ 938, y, 130, h }));
@@ -601,12 +610,13 @@ void TLMAmpAudioProcessorEditor::resized()
 
     modeButton.setBounds (sc ({ 1168, y, 72, h }));
 
-    // view pills, centred under the TLM Signature title (v0.13 order:
-    // PEDALS | AMP | CAB | EQ, following the signal chain)
-    pedalsViewButton.setBounds (sc ({ 464, 126, 96, 28 }));
-    ampViewButton.setBounds (sc ({ 568, 126, 84, 28 }));
-    cabViewButton.setBounds (sc ({ 660, 126, 84, 28 }));
-    eqViewButton.setBounds (sc ({ 752, 126, 64, 28 }));
+    // view switcher (v0.16.2): the icon row under the head names, which
+    // sit under the amp stack (v0.13 order: PEDALS | AMP | CAB | EQ,
+    // following the signal chain)
+    pedalsViewButton.setBounds (sc ({ 521, 762, 52, 38 }));
+    ampViewButton.setBounds (sc ({ 583, 762, 52, 38 }));
+    cabViewButton.setBounds (sc ({ 645, 762, 52, 38 }));
+    eqViewButton.setBounds (sc ({ 707, 762, 52, 38 }));
 
     // TUNER and SETTINGS live in the bottom bar, at its left; the
     // "DEVELOPED BY Thawng Ling" credit is drawn at its right by the backdrop.
@@ -782,7 +792,6 @@ void TLMAmpAudioProcessorEditor::updateTuner()
 void TLMAmpAudioProcessorEditor::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     updateNamDisplay();
-    updateRtnDisplay();
 }
 
 void TLMAmpAudioProcessorEditor::updateNamDisplay()
@@ -790,13 +799,6 @@ void TLMAmpAudioProcessorEditor::updateNamDisplay()
     auto& nam = processor.getNam();
     namLabel.setText (nam.getDisplayText(), juce::dontSendNotification);
     namClearButton.setEnabled (nam.isLoaded() || processor.apvts.state.hasProperty ("namPath"));
-}
-
-void TLMAmpAudioProcessorEditor::updateRtnDisplay()
-{
-    auto& rtn = processor.getRtn();
-    rtnLabel.setText (rtn.getDisplayText(), juce::dontSendNotification);
-    rtnClearButton.setEnabled (rtn.isLoaded() || processor.apvts.state.hasProperty ("rtnPath"));
 }
 
 //==============================================================================
@@ -940,24 +942,6 @@ void TLMAmpAudioProcessorEditor::chooseNam()
 }
 
 //==============================================================================
-// RTNeural models (v0.16): RTNeural JSON (.json) and AIDA-X (.aidax)
-void TLMAmpAudioProcessorEditor::chooseRtn()
-{
-    rtnChooser = std::make_unique<juce::FileChooser> ("Choose an RTNeural / AIDA-X model (.json / .aidax)", processor.getLastRtnFolder(), "*.json;*.aidax");
-
-    rtnChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-        [safe = juce::Component::SafePointer<TLMAmpAudioProcessorEditor> (this)] (const juce::FileChooser& fc)
-        {
-            if (safe == nullptr)
-                return;
-
-            const auto f = fc.getResult();
-            if (f.existsAsFile())
-                safe->processor.loadRtnFile (f);
-        });
-}
-
-//==============================================================================
 // Cab IR files
 void TLMAmpAudioProcessorEditor::chooseIr()
 {
@@ -997,7 +981,7 @@ namespace
 bool TLMAmpAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files)
-        if (f.endsWithIgnoreCase (".nam") || f.endsWithIgnoreCase (".json") || f.endsWithIgnoreCase (".aidax") || isIrFileName (f))
+        if (f.endsWithIgnoreCase (".nam") || isIrFileName (f))
             return true;
     return false;
 }
@@ -1008,13 +992,6 @@ void TLMAmpAudioProcessorEditor::filesDropped (const juce::StringArray& files, i
         if (f.endsWithIgnoreCase (".nam"))
         {
             processor.loadNamFile (juce::File (f));
-            return;
-        }
-
-    for (auto& f : files)
-        if (f.endsWithIgnoreCase (".json") || f.endsWithIgnoreCase (".aidax"))
-        {
-            processor.loadRtnFile (juce::File (f));
             return;
         }
 
