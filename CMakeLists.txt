@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.16.0)
+project(TLMAmp VERSION 0.16.2)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,18 +26,7 @@ FetchContent_Declare(NAMCore
     GIT_SHALLOW ON
     SOURCE_SUBDIR tlm_no_cmake_here)
 
-# RTNeural (BSD-3-Clause): real-time neural-network inference for
-# conditioned capture models - GuitarML LSTM captures and AIDA-X
-# (.aidax) models, whose parameter inputs respond to the GAIN knob.
-# The STL backend keeps it dependency-free (no Eigen/xsimd submodules).
-FetchContent_Declare(RTNeural
-    GIT_REPOSITORY https://github.com/jatinchowdhury18/RTNeural.git
-    GIT_TAG 95c3c0f987a6fe903e7eec71e797405dbed7caf7
-    GIT_SHALLOW ON
-    GIT_SUBMODULES "")
-set(RTNEURAL_STL ON CACHE BOOL "" FORCE)
-
-FetchContent_MakeAvailable(JUCE NAMCore RTNeural)
+FetchContent_MakeAvailable(JUCE NAMCore)
 
 file(GLOB_RECURSE NAM_SOURCES CONFIGURE_DEPENDS "${namcore_SOURCE_DIR}/NAM/*.cpp")
 add_library(NAMCoreLib STATIC ${NAM_SOURCES})
@@ -83,27 +72,23 @@ juce_add_plugin(TLMAmp
 # (BinaryData::samsticker_png - JUCE strips '-' from file names).
 # v0.10: the amp itself is rendered artwork too - one image per voice,
 # drawn by AmpBackdrop with the real knobs overlaid on the blank panel.
-# v0.13: new amp artworks (small grille plate, sticker touching it) and
-# one dual-mic cab artwork per voice for the CAB view. File names in the
-# repo are amp-clean.png (Clean) / amp-warm.png (Warm) /
-# amp-crimson.png (Crimson) and cab-clean.png / cab-warm.png /
-# cab-crimson.png - v0.14 transparent PNGs (baked backgrounds keyed
-# out by Muse, warm body colours verified fully opaque). Their
+# v0.16.2: ONE stack artwork per voice - the Fender-style head on its
+# matching cab in a single transparent PNG (studio background keyed
+# out). File names in the repo are amp-stack-clean.png (Clean) /
+# amp-stack-warm.png (Warm) / amp-stack-crimson.png (Crimson). Their
 # BinaryData symbols, per JUCE 8.0.4's generator ('.' -> '_',
-# '-' dropped, case kept), are ampclean_png / ampwarm_png /
-# ampcrimson_png / cabclean_png / cabwarm_png / cabcrimson_png, and
-# AmpBackdrop loads them by those symbols directly, like the sticker.
+# '-' dropped, case kept), are ampstackclean_png / ampstackwarm_png /
+# ampstackcrimson_png, and AmpBackdrop loads them by those symbols
+# directly, like the sticker. (The v0.13-v0.15 amp-*.png / cab-*.png
+# files are no longer embedded; they can stay in the repo unused.)
 juce_add_binary_data(TLMImages
     HEADER_NAME BinaryData.h
     NAMESPACE BinaryData
     SOURCES
         source/sam-sticker.png
-        source/amp-clean.png
-        source/amp-warm.png
-        source/amp-crimson.png
-        source/cab-clean.png
-        source/cab-warm.png
-        source/cab-crimson.png
+        source/amp-stack-clean.png
+        source/amp-stack-warm.png
+        source/amp-stack-crimson.png
         source/pedal-gate.png
         source/pedal-drive.png
         source/pedal-comp.png
@@ -123,7 +108,6 @@ target_compile_definitions(TLMAmp PUBLIC
 target_link_libraries(TLMAmp
     PRIVATE
         NAMCoreLib
-        RTNeural
         TLMImages
         juce::juce_audio_utils
         juce::juce_dsp
