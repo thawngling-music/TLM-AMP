@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.10.0)
+project(TLMAmp VERSION 0.16.3)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,21 +68,33 @@ juce_add_plugin(TLMAmp
     MICROPHONE_PERMISSION_TEXT "TLM AMP needs access to your audio interface input to process your guitar."
     COPY_PLUGIN_AFTER_BUILD TRUE)
 
-# UI artwork embedded in the binary. v0.9: only Sam's mascot sticker.
-# v0.10: the amp itself is rendered artwork too - one image per voice
-# (amp-clean.jpg / amp-warm.jpg / amp-crimson.jpg, same geometry), drawn by
-# AmpBackdrop with the real knobs overlaid on the blank panel.
-# BinaryData symbol names: JUCE strips '-' from file names, so
-# sam-sticker.png -> BinaryData::samsticker_png and amp-clean.jpg ->
-# BinaryData::ampclean_jpg (build #15 failed on exactly this).
+# UI artwork embedded in the binary. v0.9: only Sam's mascot sticker
+# (BinaryData::samsticker_png - JUCE strips '-' from file names).
+# v0.10: the amp itself is rendered artwork too - one image per voice,
+# drawn by AmpBackdrop with the real knobs overlaid on the blank panel.
+# v0.16.2: ONE stack artwork per voice - the Fender-style head on its
+# matching cab in a single transparent PNG (studio background keyed
+# out). File names in the repo are amp-stack-clean.png (Clean) /
+# amp-stack-warm.png (Warm) / amp-stack-crimson.png (Crimson). Their
+# BinaryData symbols, per JUCE 8.0.4's generator ('.' -> '_',
+# '-' dropped, case kept), are ampstackclean_png / ampstackwarm_png /
+# ampstackcrimson_png, and AmpBackdrop loads them by those symbols
+# directly, like the sticker. (The v0.13-v0.15 amp-*.png / cab-*.png
+# files are no longer embedded; they can stay in the repo unused.)
 juce_add_binary_data(TLMImages
     HEADER_NAME BinaryData.h
     NAMESPACE BinaryData
     SOURCES
         source/sam-sticker.png
-        source/amp-clean.jpg
-        source/amp-warm.jpg
-        source/amp-crimson.jpg)
+        source/amp-stack-clean.png
+        source/amp-stack-warm.png
+        source/amp-stack-crimson.png
+        source/pedal-gate.png
+        source/pedal-drive.png
+        source/pedal-comp.png
+        source/pedal-chorus.png
+        source/pedal-delay.png
+        source/pedal-reverb.png)
 
 target_sources(TLMAmp PRIVATE
     source/PluginProcessor.cpp

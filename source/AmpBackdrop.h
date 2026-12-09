@@ -293,7 +293,13 @@ public:
     {
         const auto& im = stackImages[juce::jlimit (0, 2, skinIndex)];
         if (im.isValid())
+        {
+            // v0.16.3: reset the fill colour first - on CoreGraphics a
+            // drawImage picks up the alpha of the last setColour, and no
+            // earlier painter may wash the artwork out (see paintCabView).
+            g.setColour (juce::Colours::white);
             g.drawImage (im, L.ampScene.toFloat(), juce::RectanglePlacement::stretchToFit, false);
+        }
     }
 
     // v0.16.2: the gold TLM Signature plate + Sam's sticker, drawn on the
@@ -334,10 +340,20 @@ public:
         // v0.16.2: the same stack artwork as the AMP view, drawn smaller;
         // its feet land at design y ~ 130 + 0.655 x 421 = 406 and the cab
         // runs to the rect's bottom (551), clear of the mic columns.
-        paintUnitShadow (g, 640.0f, 560.0f, 900.0f, 24.0f, 0.22f);   // soft floor shadow under the stack
+        // v0.16.3: the artwork is drawn FIRST, before any shadow fill.
+        // On macOS (CoreGraphics) a drawImage inherits the alpha of the
+        // most recent fill colour, so the old order - paintUnitShadow's
+        // ~5%-alpha ellipses first - washed the stack out to a ghost
+        // (the same trap as the v0.15 CAB ghost, via fills instead of
+        // buffering; the AMP view was immune because it draws its image
+        // before its shadows, and v0.13's CAB view did the same).
         const auto& im = stackImages[v];
         if (im.isValid())
+        {
+            g.setColour (juce::Colours::white);
             g.drawImage (im, AmpLayout::cabStackRect().toFloat(), juce::RectanglePlacement::stretchToFit, false);
+        }
+        paintUnitShadow (g, 640.0f, 560.0f, 900.0f, 24.0f, 0.22f);   // soft floor shadow under the stack
         paintUnitShadow (g, 640.0f, 408.0f, 620.0f, 14.0f, 0.16f);   // contact shadow where the head meets the cab
         paintPlateOnGrille (g, AmpLayout::cabGrilleCentre(), 202, 43, 80);
 
@@ -770,7 +786,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.16.2", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.16.3", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -816,6 +832,7 @@ private:
             g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.40f), (float) st.getCentreX(), (float) st.getBottom(),
                                                      juce::Colours::transparentBlack, (float) st.getCentreX() + 34.0f, (float) st.getBottom(), true));
             g.fillEllipse ((float) st.getX() + 3.0f, (float) st.getBottom() - 5.0f, (float) st.getWidth() - 6.0f, 9.0f);
+            g.setColour (juce::Colours::white);   // v0.16.3: image draws must not inherit the shadow gradient's alpha (CoreGraphics)
             g.drawImageWithin (stickerImage, st.getX(), st.getY(), st.getWidth(), st.getHeight(),
                                juce::RectanglePlacement::centred, false);
         }
