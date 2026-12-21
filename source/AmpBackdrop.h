@@ -40,7 +40,7 @@ struct AmpLayout
 
     // on the pedals view, a channel above the enclosures (y 308..330) carries
     // the patch cables between pedals
-    static constexpr int numPedals = 6, pedalW = 158, pedalH = 300, pedalGap = 24, pedalY = 300;   // v0.15: compact stompboxes (158x300), no board; fix round: row centred in the window (Sam)
+    static constexpr int numPedals = 9, pedalW = 118, pedalH = 224, pedalGap = 14, pedalY = 340;   // v0.17: nine pedals in one tidy row (was six at 158x300)
     static constexpr int pedalJackIn = 0;                  // v0.15: the input jack is the pedal's left edge (side jacks now)
     static constexpr int pedalJackOut = pedalW;            // v0.15: the output jack is the pedal's right edge
     static int pedalX (int i) { return (W - (numPedals * pedalW + (numPedals - 1) * pedalGap)) / 2 + i * (pedalW + pedalGap); }
@@ -786,7 +786,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.16.3", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -1314,7 +1314,7 @@ private:
     // they can never cover a control or intercept a mouse event.
     void paintPatchCables (juce::Graphics& g)
     {
-        const float jackY = (float) AmpLayout::pedalY + 90.0f;   // the side jacks sit at 30% of the pedal height
+        const float jackY = (float) AmpLayout::pedalY + AmpLayout::pedalH * 0.30f;   // side jacks at 30% of the pedal height
 
         for (int i = 0; i < AmpLayout::numPedals - 1; ++i)
         {

@@ -89,7 +89,17 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
           TLMParams::delayOn, { TLMParams::dtime, TLMParams::dmix, TLMParams::dfb }, { "TIME", "MIX", "REPEATS" }, false },
 
         { "REVERB", juce::Colour (0xffb28e60), 5, juce::Colour (0xff5aa2ff),
-          TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" }, false }
+          TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" }, false },
+
+        // v0.17 pedals (code-drawn bodies in the same language)
+        { "DOUBLER", juce::Colour (0xff4e7a7a), 3, juce::Colour (0xff5aa2ff),
+          TLMParams::doublerOn, { TLMParams::doublerMix, TLMParams::doublerDetune, TLMParams::doublerWidth }, { "MIX", "DETUNE", "WIDTH" }, false },
+
+        { "ENV FILTER", juce::Colour (0xff8a5a8e), 1, juce::Colour (0xff5aa2ff),
+          TLMParams::envOn, { TLMParams::envSens, TLMParams::envFreq, TLMParams::envReso }, { "SENS", "FREQ", "RESO" }, false },
+
+        { "OCTAVER", juce::Colour (0xff5a4e7a), 4, juce::Colour (0xff5aa2ff),
+          TLMParams::octOn, { TLMParams::octMix, TLMParams::octTone, TLMParams::octLevel }, { "MIX", "TONE", "LEVEL" }, false }
     };
 
     for (size_t i = 0; i < specs.size(); ++i)
@@ -99,6 +109,9 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     }
 
     pedalOrder = processor.getPedalOrder();   // v0.8: restore the saved visual pedal order
+    for (auto& ped : pedals)
+        for (auto& k : ped->knobs)
+            k.addMouseListener (this, false);   // v0.17 MIDI Learn right-click
 
     // ---- view switcher: AMP | PEDALS | EQ pills under the title, SETTINGS in the bottom bar ----
     ampViewButton.setClickingTogglesState (true);
@@ -231,7 +244,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     audioSettingsNote.setText ("Standalone app - choose your audio interface and MIDI input here.",
                                juce::dontSendNotification);
    #else
-    audioSettingsNote.setText ("Inside a DAW, audio + MIDI are set in the DAW (Fender Studio Pro).",
+    audioSettingsNote.setText ("Inside a DAW, audio + MIDI are set in your DAW.",
                                juce::dontSendNotification);
    #endif
     addChildComponent (audioSettingsNote);
@@ -342,6 +355,163 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     modeAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::stereo, modeButton);
 
     processor.getNam().addChangeListener (this);
+    processor.getRtn (0).addChangeListener (this);
+    processor.getRtn (1).addChangeListener (this);
+
+    // ---- v0.17: meters, A/B compare, preset browser ----------------------
+    addAndMakeVisible (meters);
+    for (auto* b : { &abButtonA, &abButtonB, &browseButton })
+    {
+        b->getProperties().set ("flatBar", 1);
+        b->setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+        b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
+        addAndMakeVisible (b);
+    }
+    abButtonA.setClickingTogglesState (true);
+    abButtonB.setClickingTogglesState (true);
+    abButtonA.setToggleState (true, juce::dontSendNotification);
+    abButtonA.onClick = [this] { switchAb (0); };
+    abButtonB.onClick = [this] { switchAb (1); };
+    browseButton.onClick = [this] { openBrowser (! browserPanel.isVisible()); };
+
+    addChildComponent (browserPanel);
+    browserSearch.setTextToShowWhenEmpty ("Search presets...", juce::Colours::white.withAlpha (0.5f));
+    browserSearch.onTextChange = [this] { refreshBrowser(); };
+    addChildComponent (browserSearch);
+    browserList.setModel (this);
+    browserList.setRowHeight (30);
+    browserList.setColour (juce::ListBox::backgroundColourId, juce::Colours::black.withAlpha (0.25f));
+    browserList.setColour (juce::ListBox::outlineColourId, juce::Colours::white.withAlpha (0.25f));
+    addChildComponent (browserList);
+    {
+        const char* tags[7] = { "All", "R&B", "Indie", "Clean", "Drive", "User", "Favourites" };
+        for (int i = 0; i < 7; ++i)
+        {
+            auto& b = browserTagButtons[(size_t) i];
+            b.setButtonText (tags[i]);
+            b.getProperties().set ("flatBar", 1);
+            b.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+            b.setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
+            b.setClickingTogglesState (true);
+            b.setToggleState (i == 0, juce::dontSendNotification);
+            b.onClick = [this, i, tags]
+            {
+                browserTag = tags[i];
+                for (int j = 0; j < 7; ++j)
+                    browserTagButtons[(size_t) j].setToggleState (j == i, juce::dontSendNotification);
+                refreshBrowser();
+            };
+            addChildComponent (b);
+        }
+    }
+    for (auto* b : { &browserFavButton, &browserLoadButton, &browserCloseButton })
+    {
+        b->getProperties().set ("flatBar", 1);
+        b->setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+        b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xfff5eeda));
+        addChildComponent (b);
+    }
+    browserCloseButton.onClick = [this] { openBrowser (false); };
+    browserLoadButton.onClick = [this]
+    {
+        const int row = browserList.getSelectedRow();
+        if (row >= 0 && row < browserEntries.size())
+        {
+            processor.getPresets().load (browserEntries[row]);
+            refreshPresetList();
+        }
+    };
+    browserFavButton.onClick = [this]
+    {
+        const int row = browserList.getSelectedRow();
+        if (row >= 0 && row < browserEntries.size())
+        {
+            processor.getPresets().toggleFavourite (browserEntries[row].name);
+            refreshBrowser();
+        }
+    };
+
+    // ---- v0.17 SETTINGS side panels ---------------------------------------
+    addChildComponent (rtnPanel);
+    addChildComponent (fxPanel);
+    auto styleFlat = [] (juce::TextButton& b)
+    {
+        b.getProperties().set ("flatBar", 1);
+        b.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+        b.setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
+    };
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        styleFlat (rtnLoadButton[slot]);
+        styleFlat (rtnClearButton[slot]);
+        rtnLoadButton[slot].onClick = [this, slot] { chooseRtn (slot); };
+        rtnClearButton[slot].onClick = [this, slot] { processor.clearRtn (slot); updateRtnDisplay(); };
+        addChildComponent (rtnLoadButton[slot]);
+        addChildComponent (rtnClearButton[slot]);
+        rtnLabel[slot].setJustificationType (juce::Justification::centred);
+        rtnLabel[slot].setFont (TLMLookAndFeel::makeFont (11.0f, true));
+        rtnLabel[slot].setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda));
+        rtnLabel[slot].setMinimumHorizontalScale (0.65f);
+        addChildComponent (rtnLabel[slot]);
+    }
+    setupUnitKnob (rtnBlendKnob, TLMParams::rtnBlend, rtnBlendAtt);
+    rtnBlendLabel.setText ("BLEND A-B", juce::dontSendNotification);
+    rtnBlendLabel.setJustificationType (juce::Justification::centred);
+    rtnBlendLabel.setFont (TLMLookAndFeel::makeFont (11.0f, true, 0.1f));
+    rtnBlendLabel.setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda));
+    addChildComponent (rtnBlendLabel);
+
+    styleFlat (tremOnButton);
+    styleFlat (springOnButton);
+    tremOnButton.setClickingTogglesState (true);
+    springOnButton.setClickingTogglesState (true);
+    addChildComponent (tremOnButton);
+    addChildComponent (springOnButton);
+    tremOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::tremOn, tremOnButton);
+    springOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::springOn, springOnButton);
+    setupUnitKnob (tremRateKnob,   TLMParams::tremRate,   tremRateAtt);
+    setupUnitKnob (tremDepthKnob,  TLMParams::tremDepth,  tremDepthAtt);
+    setupUnitKnob (springMixKnob,  TLMParams::springMix,  springMixAtt);
+    setupUnitKnob (tubeKnob,       TLMParams::tubeAmt,    tubeAtt);
+    setupUnitKnob (warmthKnob,     TLMParams::warmthAmt,  warmthAtt);
+    {
+        juce::Label* labels[5] = { &tremRateLabel, &tremDepthLabel, &springMixLabel, &tubeLabel, &warmthLabel };
+        const char* texts[5] = { "RATE", "DEPTH", "SPRING MIX", "TUBE", "WARMTH" };
+        for (int i = 0; i < 5; ++i)
+        {
+            labels[i]->setText (texts[i], juce::dontSendNotification);
+            labels[i]->setJustificationType (juce::Justification::centred);
+            labels[i]->setFont (TLMLookAndFeel::makeFont (10.5f, true, 0.08f));
+            labels[i]->setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda));
+            addChildComponent (labels[i]);
+        }
+    }
+    styleFlat (diRecordButton);
+    diRecordButton.setClickingTogglesState (true);
+    diRecordButton.onClick = [this]
+    {
+        if (processor.isDiRecording())
+            processor.stopDiRecording();
+        else
+            processor.startDiRecording();
+        diRecordButton.setToggleState (processor.isDiRecording(), juce::dontSendNotification);
+    };
+    addChildComponent (diRecordButton);
+    diLabel.setJustificationType (juce::Justification::centred);
+    diLabel.setFont (TLMLookAndFeel::makeFont (10.5f, false));
+    diLabel.setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda).withAlpha (0.8f));
+    diLabel.setMinimumHorizontalScale (0.65f);
+    diLabel.setText (processor.isStandalone()
+                         ? "Clean DI to ~/Music/TLM AMP DI"
+                         : "DI recording is standalone-only (record DI in your DAW)",
+                     juce::dontSendNotification);
+    addChildComponent (diLabel);
+    fxNoteLabel.setText ("Right-click any knob: MIDI Learn. Double-click: reset.",
+                         juce::dontSendNotification);
+    fxNoteLabel.setJustificationType (juce::Justification::centred);
+    fxNoteLabel.setFont (TLMLookAndFeel::makeFont (10.5f, false));
+    fxNoteLabel.setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda).withAlpha (0.75f));
+    addChildComponent (fxNoteLabel);
 
     refreshPresetList();
     updateNamDisplay();
@@ -368,14 +538,14 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
 void TLMAmpAudioProcessorEditor::applyView()
 {
     const bool amp    = (view == View::amp);
-    const bool pedals = (view == View::pedals);
+    const bool pedalsView = (view == View::pedals);
     const bool eq     = (view == View::eq);
     const bool cab    = (view == View::cab);
 
     if (view != View::settings)
         lastMainView = view;   // SETTINGS toggles back to here
 
-    backdrop.setViewMode (amp ? 0 : pedals ? 1 : view == View::settings ? 2 : eq ? 3 : 4);
+    backdrop.setViewMode (amp ? 0 : pedalsView ? 1 : view == View::settings ? 2 : eq ? 3 : 4);
     backdrop.setEqUnit (eqUnit,
                         processor.apvts.getRawParameterValue (TLMParams::paraOn)->load() > 0.5f,
                         processor.apvts.getRawParameterValue (TLMParams::pultOn)->load() > 0.5f);
@@ -392,8 +562,8 @@ void TLMAmpAudioProcessorEditor::applyView()
     lockButton.setVisible (amp);
 
     for (auto& p : this->pedals)
-        p->setVisible (pedals);
-    if (pedals)
+        p->setVisible (pedalsView);
+    if (pedalsView)
         layoutPedals();
 
     // EQ view: the unit switch + the shown unit's controls
@@ -431,8 +601,31 @@ void TLMAmpAudioProcessorEditor::applyView()
     audioSettingsButton.setVisible (view == View::settings);
     audioSettingsNote.setVisible (view == View::settings);
 
+    // v0.17 SETTINGS side panels
+    const bool settings = (view == View::settings);
+    rtnPanel.setVisible (settings);
+    fxPanel.setVisible (settings);
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        rtnLoadButton[slot].setVisible (settings);
+        rtnClearButton[slot].setVisible (settings);
+        rtnLabel[slot].setVisible (settings);
+    }
+    rtnBlendKnob.setVisible (settings);
+    rtnBlendLabel.setVisible (settings);
+    tremOnButton.setVisible (settings);
+    springOnButton.setVisible (settings);
+    for (auto* k : { &tremRateKnob, &tremDepthKnob, &springMixKnob, &tubeKnob, &warmthKnob })
+        k->setVisible (settings);
+    for (auto* l : { &tremRateLabel, &tremDepthLabel, &springMixLabel, &tubeLabel, &warmthLabel,
+                     &diLabel, &fxNoteLabel })
+        l->setVisible (settings);
+    diRecordButton.setVisible (settings);
+    if (settings)
+        updateRtnDisplay();
+
     ampViewButton.setToggleState (amp, juce::dontSendNotification);
-    pedalsViewButton.setToggleState (pedals, juce::dontSendNotification);
+    pedalsViewButton.setToggleState (pedalsView, juce::dontSendNotification);
     eqViewButton.setToggleState (eq, juce::dontSendNotification);
     cabViewButton.setToggleState (cab, juce::dontSendNotification);
     settingsButton.setToggleState (view == View::settings, juce::dontSendNotification);
@@ -485,7 +678,7 @@ void TLMAmpAudioProcessorEditor::pedalDragEnded (PedalComponent& pedal)
     }
 
     // rebuild the order: remove the dragged pedal, insert it at the target slot
-    std::array<int, 6> next;
+    std::array<int, 9> next;
     int w = 0;
     for (int slot = 0; slot < AmpLayout::numPedals; ++slot)
     {
@@ -508,7 +701,19 @@ TLMAmpAudioProcessorEditor::~TLMAmpAudioProcessorEditor()
     stopTimer();
     processor.setTunerOn (false);
     processor.getNam().removeChangeListener (this);
+    processor.getRtn (0).removeChangeListener (this);
+    processor.getRtn (1).removeChangeListener (this);
     setLookAndFeel (nullptr);
+}
+
+void TLMAmpAudioProcessorEditor::registerKnob (juce::Slider& s, const char* paramId)
+{
+    // v0.17: double-click reset to the parameter default, hover value
+    // readout (popup display), right-click MIDI Learn.
+    if (auto* prm = processor.apvts.getParameter (paramId))
+        s.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
+    s.getProperties().set ("paramId", paramId);
+    s.addMouseListener (this, false);
 }
 
 void TLMAmpAudioProcessorEditor::setupAmpKnob (juce::Slider& s, const char* paramId, std::unique_ptr<SliderAttachment>& att)
@@ -517,6 +722,7 @@ void TLMAmpAudioProcessorEditor::setupAmpKnob (juce::Slider& s, const char* para
     s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     s.setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
     s.setPopupDisplayEnabled (true, true, this);
+    registerKnob (s, paramId);
     addAndMakeVisible (s);
     att = std::make_unique<SliderAttachment> (processor.apvts, paramId, s);
 }
@@ -530,6 +736,7 @@ void TLMAmpAudioProcessorEditor::setupUnitKnob (juce::Slider& s, const char* par
     s.setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
     s.getProperties().set ("knob", "pedal");
     s.setPopupDisplayEnabled (true, true, this);
+    registerKnob (s, paramId);
     addChildComponent (s);   // applyView() reveals it on its view
     att = std::make_unique<SliderAttachment> (processor.apvts, paramId, s);
 }
@@ -594,11 +801,13 @@ void TLMAmpAudioProcessorEditor::resized()
     // top bar (the backdrop's group dividers sit at x=584/860)
     const int y = 26, h = 30;
     prevButton.setBounds (sc ({ 118, y, 24, h }));
-    presetBox.setBounds (sc ({ 148, y, 200, h }));
-    nextButton.setBounds (sc ({ 354, y, 24, h }));
-    saveButton.setBounds (sc ({ 386, y, 52, h }));
-    saveAsButton.setBounds (sc ({ 444, y, 62, h }));
-    deleteButton.setBounds (sc ({ 512, y, 56, h }));
+    presetBox.setBounds (sc ({ 148, y, 164, h }));
+    nextButton.setBounds (sc ({ 316, y, 24, h }));
+    saveButton.setBounds (sc ({ 344, y, 52, h }));
+    saveAsButton.setBounds (sc ({ 400, y, 62, h }));
+    deleteButton.setBounds (sc ({ 466, y, 52, h }));
+    browseButton.setBounds (sc ({ 522, y, 62, h }));   // v0.17 preset browser
+    meters.setBounds (sc ({ 1104, y - 2, 58, h + 4 }));   // v0.17 IN/OUT meters
 
     namLoadButton.setBounds (sc ({ 596, y, 72, h }));
     namLabel.setBounds (sc ({ 674, y, 150, h }));
@@ -622,6 +831,9 @@ void TLMAmpAudioProcessorEditor::resized()
     // "DEVELOPED BY Thawng Ling" credit is drawn at its right by the backdrop.
     tunerButton.setBounds (sc ({ 44, layout.bottomBar.getY() + 7, 64, 26 }));
     settingsButton.setBounds (sc ({ 116, layout.bottomBar.getY() + 7, 108, 26 }));
+    // v0.17 A/B compare in the bottom bar centre
+    abButtonA.setBounds (sc ({ 596, layout.bottomBar.getY() + 7, 40, 26 }));
+    abButtonB.setBounds (sc ({ 644, layout.bottomBar.getY() + 7, 40, 26 }));
 
     // EQ view (v0.13): unit knobs on the backdrop's AmpLayout centres
     for (int i = 0; i < 4; ++i)
@@ -666,6 +878,44 @@ void TLMAmpAudioProcessorEditor::resized()
     // SETTINGS view: the Audio/MIDI button inside the About panel
     audioSettingsButton.setBounds (sc ({ 490, 478, 300, 36 }));
     audioSettingsNote.setBounds (sc ({ 415, 524, 450, 34 }));
+
+    // v0.17 SETTINGS side panels (About stays centred)
+    rtnPanel.setBounds (sc ({ 24, 120, 316, 560 }));
+    rtnLoadButton[0].setBounds (sc ({ 44, 176, 110, 32 }));
+    rtnClearButton[0].setBounds (sc ({ 162, 176, 36, 32 }));
+    rtnLabel[0].setBounds (sc ({ 36, 214, 292, 44 }));
+    rtnLoadButton[1].setBounds (sc ({ 44, 286, 110, 32 }));
+    rtnClearButton[1].setBounds (sc ({ 162, 286, 36, 32 }));
+    rtnLabel[1].setBounds (sc ({ 36, 324, 292, 44 }));
+    rtnBlendKnob.setBounds (sc (juce::Rectangle<int> (84, 84).withCentre ({ 182, 452 })));
+    rtnBlendLabel.setBounds (sc ({ 92, 500, 180, 20 }));
+    fxNoteLabel.setBounds (sc ({ 36, 596, 292, 44 }));
+
+    fxPanel.setBounds (sc ({ 940, 120, 316, 560 }));
+    tremOnButton.setBounds (sc ({ 976, 168, 118, 32 }));
+    springOnButton.setBounds (sc ({ 1102, 168, 118, 32 }));
+    tremRateKnob.setBounds (sc (juce::Rectangle<int> (72, 72).withCentre ({ 1035, 262 })));
+    tremDepthKnob.setBounds (sc (juce::Rectangle<int> (72, 72).withCentre ({ 1161, 262 })));
+    tremRateLabel.setBounds (sc ({ 975, 302, 120, 18 }));
+    tremDepthLabel.setBounds (sc ({ 1101, 302, 120, 18 }));
+    springMixKnob.setBounds (sc (juce::Rectangle<int> (72, 72).withCentre ({ 1035, 386 })));
+    tubeKnob.setBounds (sc (juce::Rectangle<int> (72, 72).withCentre ({ 1161, 386 })));
+    springMixLabel.setBounds (sc ({ 975, 426, 120, 18 }));
+    tubeLabel.setBounds (sc ({ 1101, 426, 120, 18 }));
+    warmthKnob.setBounds (sc (juce::Rectangle<int> (72, 72).withCentre ({ 1098, 510 })));
+    warmthLabel.setBounds (sc ({ 1038, 550, 120, 18 }));
+    diRecordButton.setBounds (sc ({ 1008, 592, 180, 34 }));
+    diLabel.setBounds (sc ({ 952, 632, 292, 36 }));
+
+    // v0.17 preset browser overlay (centred panel)
+    browserPanel.setBounds (sc ({ 340, 110, 600, 620 }));
+    browserSearch.setBounds (sc ({ 368, 156, 544, 34 }));
+    for (int i = 0; i < 7; ++i)
+        browserTagButtons[(size_t) i].setBounds (sc ({ 368 + i * 79, 200, 74, 28 }));
+    browserList.setBounds (sc ({ 368, 240, 544, 400 }));
+    browserFavButton.setBounds (sc ({ 368, 656, 130, 34 }));
+    browserLoadButton.setBounds (sc ({ 640, 656, 120, 34 }));
+    browserCloseButton.setBounds (sc ({ 776, 656, 120, 34 }));
 }
 
 // v0.11: live Hz readouts under the EQ view's two filter faders. At the
@@ -729,6 +979,11 @@ void TLMAmpAudioProcessorEditor::timerCallback()
     const float meter = juce::jlimit (0.0f, 1.0f, processor.outLevel.load() * 1.6f);
     lamp.setLevel (on ? 0.4f + 0.6f * meter : 0.03f);
 
+    meters.setLevels (juce::Decibels::gainToDecibels (processor.inLevel.load(), -60.0f),
+                      juce::Decibels::gainToDecibels (processor.outLevel.load(), -60.0f));
+    if (diRecordButton.getToggleState() != processor.isDiRecording())
+        diRecordButton.setToggleState (processor.isDiRecording(), juce::dontSendNotification);
+
     if (processor.isTunerOn() && (++tickCount % 2) == 0)
         updateTuner();
 }
@@ -766,7 +1021,27 @@ void TLMAmpAudioProcessorEditor::updateTuner()
         energy += (double) v * (double) v;
     const float rms = (float) std::sqrt (energy / (double) n);
 
-    const float freq = rms > 0.002f ? pitchDetector.detect (tunerSamples.data(), n, sr) : 0.0f;
+    // v0.17: cycfi Q BACF pitch detection (streaming). Feed the newest
+    // slice since the last tick; fall back to the old detector if Q has
+    // no confident reading yet.
+    float freq = 0.0f;
+    if (rms > 0.002f)
+    {
+        if (qDetector == nullptr || std::abs (sr - qSampleRate) > 1.0)
+        {
+            qSampleRate = sr;
+            qDetector = std::make_unique<cycfi::q::pitch_detector> (
+                cycfi::q::frequency (50.0f), cycfi::q::frequency (1200.0f),
+                (float) sr, cycfi::q::dB (-45.0));
+        }
+        const int feed = juce::jmin (n, (int) (sr / 12.0) + 64);
+        for (int i = n - feed; i < n; ++i)
+            (*qDetector) (tunerSamples[(size_t) i]);
+        if (qDetector->periodicity() > 0.75f)
+            freq = qDetector->get_frequency();
+        if (freq <= 0.0f)
+            freq = pitchDetector.detect (tunerSamples.data(), n, sr);
+    }
 
     if (freq > 0.0f)
     {
@@ -792,6 +1067,7 @@ void TLMAmpAudioProcessorEditor::updateTuner()
 void TLMAmpAudioProcessorEditor::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     updateNamDisplay();
+    updateRtnDisplay();
 }
 
 void TLMAmpAudioProcessorEditor::updateNamDisplay()
@@ -981,7 +1257,8 @@ namespace
 bool TLMAmpAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files)
-        if (f.endsWithIgnoreCase (".nam") || isIrFileName (f))
+        if (f.endsWithIgnoreCase (".nam") || f.endsWithIgnoreCase (".aidax")
+            || f.endsWithIgnoreCase (".json") || isIrFileName (f))
             return true;
     return false;
 }
@@ -996,10 +1273,208 @@ void TLMAmpAudioProcessorEditor::filesDropped (const juce::StringArray& files, i
         }
 
     for (auto& f : files)
+        if (f.endsWithIgnoreCase (".aidax") || f.endsWithIgnoreCase (".json"))
+        {
+            processor.loadRtnFile (0, juce::File (f));   // drop loads capture A
+            updateRtnDisplay();
+            return;
+        }
+
+    for (auto& f : files)
         if (isIrFileName (f))
         {
             processor.loadIrFile (juce::File (f));
             updateIrDisplay();
             return;
         }
+}
+
+//==============================================================================
+// v0.17 A/B compare: two full parameter snapshots. Switching saves the
+// current settings into the slot you leave and applies the other slot
+// (first visit to B starts from a copy of A).
+void TLMAmpAudioProcessorEditor::captureAb (int slot)
+{
+    abSlot[slot].clear();
+    for (auto* prm : processor.getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+            abSlot[slot].push_back (rp->getValue());
+}
+
+void TLMAmpAudioProcessorEditor::applyAb (int slot)
+{
+    size_t i = 0;
+    for (auto* prm : processor.getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+        {
+            if (i < abSlot[slot].size())
+                rp->setValueNotifyingHost (abSlot[slot][i]);
+            ++i;
+        }
+}
+
+void TLMAmpAudioProcessorEditor::switchAb (int slot)
+{
+    if (slot == abActive)
+    {
+        abButtonA.setToggleState (abActive == 0, juce::dontSendNotification);
+        abButtonB.setToggleState (abActive == 1, juce::dontSendNotification);
+        return;
+    }
+    captureAb (abActive);
+    if (abSlot[slot].empty())
+        abSlot[slot] = abSlot[abActive];
+    abActive = slot;
+    applyAb (slot);
+    abButtonA.setToggleState (slot == 0, juce::dontSendNotification);
+    abButtonB.setToggleState (slot == 1, juce::dontSendNotification);
+}
+
+//==============================================================================
+// v0.17 preset browser: search + tag filter + favourites over the same
+// preset list as the top-bar combo.
+void TLMAmpAudioProcessorEditor::openBrowser (bool open)
+{
+    browserPanel.setVisible (open);
+    browserSearch.setVisible (open);
+    browserList.setVisible (open);
+    for (auto& b : browserTagButtons)
+        b.setVisible (open);
+    browserFavButton.setVisible (open);
+    browserLoadButton.setVisible (open);
+    browserCloseButton.setVisible (open);
+    if (open)
+    {
+        refreshBrowser();
+        browserPanel.toFront (false);
+        browserSearch.toFront (false);
+        browserList.toFront (false);
+        for (auto& b : browserTagButtons)
+            b.toFront (false);
+        browserFavButton.toFront (false);
+        browserLoadButton.toFront (false);
+        browserCloseButton.toFront (false);
+    }
+}
+
+void TLMAmpAudioProcessorEditor::refreshBrowser()
+{
+    const auto all = processor.getPresets().list();
+    const auto favs = processor.getPresets().favourites();
+    const auto needle = browserSearch.getText().trim().toLowerCase();
+    browserEntries.clear();
+    for (auto& e : all)
+    {
+        if (browserTag == "Favourites" && ! favs.contains (e.name))
+            continue;
+        if (browserTag != "All" && browserTag != "Favourites" && ! e.tags.contains (browserTag))
+            continue;
+        if (needle.isNotEmpty() && ! e.name.toLowerCase().contains (needle))
+            continue;
+        browserEntries.add (e);
+    }
+    browserList.updateContent();
+    browserList.repaint();
+}
+
+int TLMAmpAudioProcessorEditor::getNumRows()
+{
+    return browserEntries.size();
+}
+
+void TLMAmpAudioProcessorEditor::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool selected)
+{
+    if (row < 0 || row >= browserEntries.size())
+        return;
+    const auto& e = browserEntries[row];
+    if (selected)
+    {
+        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.35f));
+        g.fillRect (0, 0, w, h);
+    }
+    const bool fav = processor.getPresets().isFavourite (e.name);
+    g.setColour (juce::Colour (0xfff5eeda));
+    g.setFont (TLMLookAndFeel::makeFont (14.0f, true));
+    g.drawText ((fav ? "* " : "") + e.name, 12, 0, w - 190, h,
+                juce::Justification::centredLeft, true);
+    g.setColour (juce::Colour (0xfff5eeda).withAlpha (0.65f));
+    g.setFont (TLMLookAndFeel::makeFont (11.0f, false));
+    g.drawText (e.tags.joinIntoString ("  "), w - 178, 0, 166, h,
+                juce::Justification::centredRight, true);
+}
+
+void TLMAmpAudioProcessorEditor::listBoxItemDoubleClicked (int row, const juce::MouseEvent&)
+{
+    if (row >= 0 && row < browserEntries.size())
+    {
+        processor.getPresets().load (browserEntries[row]);
+        refreshPresetList();
+    }
+}
+
+//==============================================================================
+// v0.17 RTNeural capture loaders (SETTINGS panel)
+void TLMAmpAudioProcessorEditor::chooseRtn (int slot)
+{
+    rtnChooser = std::make_unique<juce::FileChooser> (
+        slot == 0 ? "Choose capture model A (.aidax / .json)" : "Choose capture model B (.aidax / .json)",
+        processor.getLastRtnFolder(), "*.aidax;*.json");
+
+    rtnChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe = juce::Component::SafePointer<TLMAmpAudioProcessorEditor> (this), slot] (const juce::FileChooser& fc)
+        {
+            if (safe == nullptr)
+                return;
+            const auto f = fc.getResult();
+            if (f.existsAsFile())
+            {
+                safe->processor.loadRtnFile (slot, f);
+                safe->updateRtnDisplay();
+            }
+        });
+}
+
+void TLMAmpAudioProcessorEditor::updateRtnDisplay()
+{
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        auto& engine = processor.getRtn (slot);
+        const auto text = engine.getDisplayText();
+        if (rtnLabel[slot].getText() != text)
+            rtnLabel[slot].setText (text, juce::dontSendNotification);
+        rtnClearButton[slot].setEnabled (engine.isLoaded()
+            || processor.apvts.state.hasProperty (slot == 0 ? "rtnPathA" : "rtnPathB"));
+    }
+}
+
+//==============================================================================
+// v0.17 MIDI Learn: right-click any registered knob.
+void TLMAmpAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
+{
+    if (! e.mods.isRightButtonDown())
+        return;
+    auto* comp = e.eventComponent;
+    if (comp == nullptr)
+        return;
+    const auto paramId = comp->getProperties().getWithDefault ("paramId", "").toString();
+    if (paramId.isEmpty())
+        return;
+
+    const int cc = processor.getMidiCcFor (paramId);
+    juce::PopupMenu menu;
+    menu.addItem (1, processor.getMidiLearnTarget() == paramId
+                         ? "MIDI Learn: waiting for CC..."
+                         : "MIDI Learn (then move a CC)");
+    if (cc >= 0)
+        menu.addItem (2, "Clear MIDI CC " + juce::String (cc));
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (comp),
+        [safe = juce::Component::SafePointer<TLMAmpAudioProcessorEditor> (this), paramId] (int result)
+        {
+            if (safe == nullptr)
+                return;
+            if (result == 1)
+                safe->processor.setMidiLearnTarget (paramId);
+            else if (result == 2)
+                safe->processor.clearMidiLearn (paramId);
+        });
 }

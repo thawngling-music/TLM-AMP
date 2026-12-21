@@ -4,6 +4,8 @@
 #include <array>
 #include "NamEngine.h"
 #include "ModChorus.h"
+#include "TlmDsp17.h"
+#include "RtNeuralEngine.h"
 
 namespace TLMParams
 {
@@ -115,6 +117,37 @@ namespace TLMParams
     inline constexpr const char* rsize    = "rsize";
     inline constexpr const char* rdamp    = "rdamp";
 
+    // --- v0.17 additions. Every new feature defaults OFF / neutral, so
+    // presets and projects written before v0.17 sound as before wherever
+    // the feature is additive. (The tone stack, oversampling and ADAA
+    // changes are always-on engine upgrades - see FIX-NOTES.)
+    inline constexpr const char* tremOn    = "trem_on";
+    inline constexpr const char* tremRate  = "trem_rate";    // knob 0..10 -> 0.5..12 Hz
+    inline constexpr const char* tremDepth = "trem_depth";   // knob 0..10
+    inline constexpr const char* springOn  = "spring_on";
+    inline constexpr const char* springMix = "spring_mix";   // knob 0..10
+    inline constexpr const char* tubeAmt   = "tube_amt";     // knob 0..10, default 0 = bypassed
+    inline constexpr const char* warmthAmt = "warmth_amt";   // knob 0..10, default 0 = bypassed
+    inline constexpr const char* rtnBlend  = "rtn_blend";    // knob 0..10, 0 = model A, 10 = model B
+
+    // Doubler pedal (v0.17)
+    inline constexpr const char* doublerOn     = "doubler_on";
+    inline constexpr const char* doublerMix    = "doubler_mix";
+    inline constexpr const char* doublerDetune = "doubler_detune";
+    inline constexpr const char* doublerWidth  = "doubler_width";
+
+    // Envelope filter pedal (v0.17)
+    inline constexpr const char* envOn   = "env_on";
+    inline constexpr const char* envSens = "env_sens";
+    inline constexpr const char* envFreq = "env_freq";
+    inline constexpr const char* envReso = "env_reso";
+
+    // Octaver pedal (v0.17)
+    inline constexpr const char* octOn    = "oct_on";
+    inline constexpr const char* octMix   = "oct_mix";
+    inline constexpr const char* octTone  = "oct_tone";
+    inline constexpr const char* octLevel = "oct_level";
+
     // The three amp heads (v0.6 redesign: Sam's minimal line-up).
     //   0 Clean Glass - Fender-inspired clean, high headroom
     //   1 Warm Blend  - clean + overdrive parallel blend (the Gain knob sweeps the mix)
@@ -159,7 +192,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "TLM AMP"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }   // v0.17: MIDI Learn (CC only)
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 3.0; }
@@ -195,18 +228,44 @@ public:
 
     PresetManager& getPresets() { return *presets; }
 
+    // --- v0.17: RTNeural capture models A/B (priority NAM > RTN > built-in).
+    // Loader UI lives in SETTINGS, not the top bar (Sam removed the top-bar
+    // loader in Dec for clutter). Paths persist as rtnPathA / rtnPathB.
+    void loadRtnFile (int slot, const juce::File& file);
+    void clearRtn (int slot);
+    void restoreRtnFromState();
+    RtNeuralEngine& getRtn (int slot) { return slot == 0 ? rtnA : rtnB; }
+    juce::File getLastRtnFolder() const { return lastRtnFolder; }
+
+    // --- v0.17: MIDI Learn. Right-click a knob in the editor, then move a
+    // MIDI CC; the mapping persists in the "midiLearn" state property.
+    void setMidiLearnTarget (const juce::String& paramId);
+    void clearMidiLearn (const juce::String& paramId);
+    int getMidiCcFor (const juce::String& paramId) const;
+    juce::String getMidiLearnTarget() const { return midiLearnTarget; }
+
+    // --- v0.17: standalone DI recorder (clean input to WAV). In a DAW the
+    // editor hides it and explains; startDiRecording() also refuses there.
+    bool startDiRecording();
+    void stopDiRecording();
+    bool isDiRecording() const { return diRecording.load(); }
+    juce::String getDiStatus() const { return diStatus; }
+    bool isStandalone() const { return wrapperType == wrapperType_Standalone; }
+
     // HEAD LOCK: while on, loading a preset keeps the amp head you chose instead of switching to the preset's head.
     void setHeadLock (bool on) { headLock = on; }
     bool isHeadLocked() const { return headLock.load(); }
 
-    // PEDAL ORDER (v0.8): the on-screen order of the six pedal units, as a
-    // permutation of the pedal indices 0..5 (gate, drive, comp, chorus, delay,
-    // reverb); pedalOrder[slot] = pedal shown in that slot. VISUAL ONLY - the
-    // audio chain order is fixed (gate -> drive -> comp -> chorus -> delay ->
-    // reverb) whatever order the pedals are displayed in. Persisted as the
-    // "pedalOrder" state property. Message thread only (editor + state I/O).
-    std::array<int, 6> getPedalOrder() const { return pedalOrder; }
-    void setPedalOrder (const std::array<int, 6>& order);
+    // PEDAL ORDER (v0.8, nine pedals since v0.17): the on-screen order of
+    // the pedal units, as a permutation of the pedal indices 0..8 (gate,
+    // drive, comp, chorus, delay, reverb, doubler, env filter, octaver);
+    // pedalOrder[slot] = pedal shown in that slot. VISUAL ONLY - the audio
+    // chain order is fixed whatever order the pedals are displayed in.
+    // Persisted as the "pedalOrder" state property; pre-v0.17 six-pedal
+    // orders are migrated by appending the three new pedals. Message
+    // thread only (editor + state I/O).
+    std::array<int, 9> getPedalOrder() const { return pedalOrder; }
+    void setPedalOrder (const std::array<int, 9>& order);
 
     // Tuner: while on, the output is muted and the raw input is tapped into a ring buffer for the editor.
     static constexpr int tunerBufSize = 8192;
@@ -217,6 +276,7 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<float> outLevel { 0.0f };
+    std::atomic<float> inLevel { 0.0f };   // v0.17: input meter
 
     // v0.13: compressor gain reduction in dB (smoothed estimate measured
     // around the compressor in processBlock) for the pedal's LED meter row.
@@ -246,7 +306,11 @@ private:
              compOn, comp, compAttack, compLevel,
              chorusOn, chorus, chorusRate, chorusDepth,
              delayOn, dtime, dmix, dfb,
-             reverbOn, reverb, rsize, rdamp;
+             reverbOn, reverb, rsize, rdamp,
+             tremOn, tremRate, tremDepth, springOn, springMix, tubeAmt, warmthAmt, rtnBlend,
+             doublerOn, doublerMix, doublerDetune, doublerWidth,
+             envOn, envSens, envFreq, envReso,
+             octOn, octMix, octTone, octLevel;
     } p {};
 
     double sampleRate = 44100.0;
@@ -258,7 +322,7 @@ private:
 
     // Cab IR (v0.5): stereo convolution, fed from the mono amp signal duplicated to
     // both channels (see processBlock step 6). irStatus mirrors the NAM status text.
-    juce::dsp::Convolution cabIR;
+    tlm17::CabConvolver cabConv;   // v0.17: FFTConvolver partitioned convolution (zero added latency)
     juce::AudioFormatManager irFormats;
     std::atomic<bool> irLoaded { false };
     juce::String irName, irPath, irStatus;
@@ -266,7 +330,7 @@ private:
 
     // Tuner tap
     std::atomic<bool> headLock { false };
-    std::array<int, 6> pedalOrder { 0, 1, 2, 3, 4, 5 };   // v0.8 visual pedal order (see getPedalOrder)
+    std::array<int, 9> pedalOrder { 0, 1, 2, 3, 4, 5, 6, 7, 8 };   // v0.8/v0.17 visual pedal order
     std::atomic<bool> tunerOn { false };
     std::array<std::atomic<float>, tunerBufSize> tunerBuf {};
     std::atomic<int> tunerWrite { 0 };
@@ -290,8 +354,35 @@ private:
     juce::AudioBuffer<float> micScratchA, micScratchB;           // mic blend work buffers
     float compGrSmooth = 0.0f;
     float compInSmoothDb = -60.0f;                                   // gain-reduction meter smoothing (audio thread)
-    juce::dsp::Oversampling<float> ampOS   { 2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };   // 4x (amp only)
-    juce::dsp::Oversampling<float> driveOS { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };
+    // v0.17: Signalsmith FIR oversampling (amp 4x cascade, drive pedal 2x)
+    tlm17::Oversampler ampOS, driveOS;
+    int preparedMaxBlock = 512;
+    // v0.17 ADAA waveshapers (own implementation, see TlmDsp17.h)
+    tlm17::AdaaTanh adaaStage1, adaaStage2, adaaStage3, adaaDrive;
+    // v0.17 WDF tone stack + Airwindows warmth/tube/spring + amp FX
+    tlm17::ToneStack toneStack;
+    tlm17::AirTube airTube;
+    tlm17::AirWarm airWarm;
+    tlm17::Tremolo tremFx;
+    tlm17::AirVerbity springFx;
+    tlm17::Doubler doublerFx;
+    tlm17::EnvelopeFilter envFx;
+    tlm17::Octaver octFx;
+    juce::AudioBuffer<float> rtnScratch, springScratchL, springScratchR, monoScratchR;
+    float lastToneBass = 1e9f, lastToneMid = 1e9f, lastToneTreble = 1e9f;
+    // v0.17 RTNeural models A/B
+    RtNeuralEngine rtnA, rtnB;
+    juce::File lastRtnFolder;
+    // v0.17 MIDI Learn: cc number -> parameter id (message thread writes,
+    // audio thread reads under the spin lock try-lock)
+    mutable juce::SpinLock midiLock;
+    std::array<juce::String, 128> midiCcMap;
+    juce::String midiLearnTarget;
+    // v0.17 DI recorder (standalone only)
+    std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> diWriter;
+    juce::TimeSliceThread diThread { "TLM DI Recorder" };
+    std::atomic<bool> diRecording { false };
+    juce::String diStatus;
     ModChorus chorusFx;
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> delay { 4 };
     juce::dsp::Reverb reverbFx;

@@ -95,6 +95,16 @@ public:
                     throw std::runtime_error ("could not open the file");
 
                 fresh = RTNeural::json_parser::parseJson<float> (stream, true);
+                // RTNeural inserts a null layer for an unknown activation
+                // name; reject such models instead of crashing on process.
+                if (fresh != nullptr)
+                    for (auto* layer : fresh->layers)
+                        if (layer == nullptr)
+                        {
+                            error = "unsupported layer/activation in model file";
+                            fresh.reset();
+                            break;
+                        }
                 if (fresh != nullptr && ! fresh->layers.empty())
                     freshInputSize = fresh->layers[0]->in_size;
                 if (fresh == nullptr || freshInputSize < 1)

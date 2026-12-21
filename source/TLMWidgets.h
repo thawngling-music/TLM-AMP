@@ -189,7 +189,7 @@ public:
 
     PedalComponent (juce::AudioProcessorValueTreeState& apvts, const Spec& s, juce::Component* popupParent,
                     PedalDragHandler* dragHandlerIn = nullptr, int bodyIndexIn = 0)
-        : spec (s), dragHandler (dragHandlerIn), bodyIndex (bodyIndexIn)
+        : spec (s), bodyIndex (bodyIndexIn), dragHandler (dragHandlerIn)
     {
         for (size_t i = 0; i < 3; ++i)
         {
@@ -198,7 +198,11 @@ public:
             k.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
             k.setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
             k.getProperties().set ("knob", "teal");
-            k.setPopupDisplayEnabled (true, true, popupParent);
+            k.setPopupDisplayEnabled (true, true, popupParent);   // hover/drag value readout
+            // v0.17: double-click returns the knob to its parameter default
+            if (auto* prm = apvts.getParameter (spec.ids[i]))
+                k.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
+            k.getProperties().set ("paramId", spec.ids[i]);       // v0.17 MIDI Learn (editor listens)
             addAndMakeVisible (k);
             attachments[i] = std::make_unique<SliderAttachment> (apvts, spec.ids[i], k);
         }
@@ -313,7 +317,11 @@ public:
         // the body IS the rendered artwork - enclosure, screws, jack
         // sockets, gold script, name band and patterned plate are baked
         // in; only the live controls and readouts are drawn in code.
-        if (auto bodyImg = PedalArt::body (bodyIndex); bodyImg.isValid())
+        // v0.17: the three new pedals (bodyIndex >= 6) have no rendered
+        // artwork yet, so their enclosures are drawn in the same language.
+        if (bodyIndex >= 6)
+            paintCodeBody (g, w, h, wS);
+        else if (auto bodyImg = PedalArt::body (bodyIndex); bodyImg.isValid())
             g.drawImage (bodyImg, 0.0f, 0.0f, w, h, 0, 0, bodyImg.getWidth(), bodyImg.getHeight());
 
         // knob captions UNDER each knob
@@ -372,8 +380,53 @@ public:
         }
     }
 
+    // v0.17 code-drawn enclosure for the new pedals, matching the rendered
+    // bodies: cream box, corner screws, gold script, name band, patterned
+    // plate in the pedal's colour.
+    void paintCodeBody (juce::Graphics& g, float w, float h, float wS)
+    {
+        auto body = juce::Rectangle<float> (1.0f, 1.0f, w - 2.0f, h - 2.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff6efdd), 0.0f, 0.0f,
+                                                 juce::Colour (0xffe3d5b8), 0.0f, h, false));
+        g.fillRoundedRectangle (body, 12.0f * wS);
+        g.setColour (juce::Colour (0xff8a7a5c));
+        g.drawRoundedRectangle (body.reduced (0.5f), 12.0f * wS, 1.2f);
+        // corner screws
+        for (auto c : { juce::Point<float> (14.0f * wS, 14.0f * wS),
+                        juce::Point<float> (w - 14.0f * wS, 14.0f * wS),
+                        juce::Point<float> (14.0f * wS, h - 14.0f * wS),
+                        juce::Point<float> (w - 14.0f * wS, h - 14.0f * wS) })
+        {
+            g.setColour (juce::Colour (0xffb8a888));
+            g.fillEllipse (c.x - 4.0f * wS, c.y - 4.0f * wS, 8.0f * wS, 8.0f * wS);
+            g.setColour (juce::Colour (0xff6a5c44));
+            g.drawLine (c.x - 3.0f * wS, c.y, c.x + 3.0f * wS, c.y, 1.2f);
+        }
+        // gold script
+        g.setColour (juce::Colour (0xffa87c1e));
+        g.setFont (TLMLookAndFeel::makeFont (17.0f * wS, true, 0.04f));
+        g.drawText ("TLM", juce::Rectangle<int> (0, (int) (0.045f * h), (int) w, (int) (22.0f * wS)),
+                    juce::Justification::centred, false);
+        // patterned plate (lower third)
+        auto plate = juce::Rectangle<float> (8.0f * wS, 0.70f * h, w - 16.0f * wS, 0.26f * h);
+        g.setColour (spec.plate);
+        g.fillRoundedRectangle (plate, 8.0f * wS);
+        g.setColour (juce::Colours::white.withAlpha (0.16f));
+        for (float x = plate.getX() - plate.getHeight(); x < plate.getRight(); x += 10.0f * wS)
+            g.drawLine (x, plate.getBottom(), x + plate.getHeight(), plate.getY(), 2.0f * wS);
+        g.setColour (juce::Colour (0xff5e4c2c));
+        g.drawRoundedRectangle (plate.reduced (0.5f), 8.0f * wS, 1.0f);
+        // name band
+        auto band = juce::Rectangle<float> (8.0f * wS, 0.615f * h, w - 16.0f * wS, 0.075f * h);
+        g.setColour (juce::Colour (0xff2e2a24));
+        g.fillRoundedRectangle (band, 4.0f * wS);
+        g.setColour (juce::Colour (0xfff5eeda));
+        g.setFont (TLMLookAndFeel::makeFont (12.5f * wS, true, 0.10f));
+        g.drawText (spec.name, band.toNearestInt(), juce::Justification::centred, false);
+    }
+
     Spec spec;
-    int bodyIndex = 0;   // v0.15: which rendered body this pedal wears
+    int bodyIndex = 0;   // v0.15: which rendered body this pedal wears (6+ = code-drawn, v0.17)
     float signalDb = -60.0f;   // v0.14: compressor input level for the LED meter row
     std::array<juce::Slider, 3> knobs;
     std::array<std::unique_ptr<SliderAttachment>, 3> attachments;

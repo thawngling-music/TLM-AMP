@@ -6,6 +6,7 @@
 #include "TLMWidgets.h"
 #include "AmpBackdrop.h"
 #include "TunerDisplay.h"
+#include <q/pitch/pitch_detector.hpp>   // cycfi Q (MIT) - v0.17 tuner
 
 // v0.16.2: the BRIGHT toggle on the head's silver strip - a small chrome
 // slide toggle (up = on), drawn like the strip hardware in Sam's
@@ -45,11 +46,76 @@ public:
     }
 };
 
+// v0.17: slim stereo level meter (input + output) for the top bar.
+class LevelMeters : public juce::Component
+{
+public:
+    void setLevels (float inDb, float outDb)
+    {
+        if (std::abs (inDb - in) > 0.5f || std::abs (outDb - out) > 0.5f)
+        {
+            in = inDb; out = outDb;
+            repaint();
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto area = getLocalBounds().toFloat();
+        auto drawBar = [&g] (juce::Rectangle<float> r, float db, const char* label)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.45f));
+            g.fillRoundedRectangle (r, 2.0f);
+            const float frac = juce::jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f);
+            auto fill = r.withWidth (r.getWidth() * frac);
+            g.setColour (db > -3.0f ? juce::Colour (0xffff5a46)
+                                     : juce::Colour (0xff7fb069));
+            if (fill.getWidth() > 1.0f)
+                g.fillRoundedRectangle (fill, 2.0f);
+            g.setColour (juce::Colour (0xff43301d));
+            g.setFont (TLMLookAndFeel::makeFont (8.0f, true, 0.1f));
+            g.drawText (label, r.translated (0.0f, -1.0f).toNearestInt(),
+                        juce::Justification::centred, false);
+        };
+        drawBar (area.removeFromTop (area.getHeight() * 0.5f).reduced (1.0f, 1.5f), in, "IN");
+        drawBar (area.reduced (1.0f, 1.5f), out, "OUT");
+    }
+
+private:
+    float in = -60.0f, out = -60.0f;
+};
+
+// v0.17: translucent panel behind the SETTINGS side sections.
+class SettingsPanel : public juce::Component
+{
+public:
+    explicit SettingsPanel (juce::String titleIn) : title (std::move (titleIn))
+    {
+        setInterceptsMouseClicks (false, false);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto b = getLocalBounds().toFloat().reduced (1.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.38f));
+        g.fillRoundedRectangle (b, 12.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.22f));
+        g.drawRoundedRectangle (b, 12.0f, 1.0f);
+        g.setColour (juce::Colour (0xffd9bc7c));
+        g.setFont (TLMLookAndFeel::makeFont (13.0f, true, 0.14f));
+        g.drawText (title, getLocalBounds().removeFromTop (34), juce::Justification::centred, false);
+    }
+
+private:
+    juce::String title;
+};
+
 class TLMAmpAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    public juce::FileDragAndDropTarget,
                                    public PedalDragHandler,
                                    private juce::ChangeListener,
-                                   private juce::Timer
+                                   private juce::Timer,
+                                   private juce::ListBoxModel
 {
 public:
     explicit TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor&);
@@ -140,7 +206,7 @@ private:
 
     // v0.8: on-screen pedal order (pedalOrder[slot] = pedal index). Visual only;
     // mirrored to/from the processor's "pedalOrder" state property.
-    std::array<int, 6> pedalOrder { 0, 1, 2, 3, 4, 5 };
+    std::array<int, 9> pedalOrder { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
     int draggedPedal = -1;   // index into pedals while a drag is in flight
     void layoutPedals();
 
@@ -199,6 +265,58 @@ private:
     // those settings, so the button stays hidden and the note explains.
     juce::TextButton audioSettingsButton { "AUDIO / MIDI SETTINGS" };
     juce::Label audioSettingsNote;
+
+    // --- v0.17 additions ---------------------------------------------------
+    LevelMeters meters;
+    juce::TextButton abButtonA { "A" }, abButtonB { "B" };
+    std::vector<float> abSlot[2];
+    int abActive = 0;
+    void switchAb (int slot);
+    void captureAb (int slot);
+    void applyAb (int slot);
+
+    juce::TextButton browseButton { "BROWSE" };
+    // Preset browser overlay (search + tags + favourites)
+    SettingsPanel browserPanel { "PRESETS" };
+    juce::TextEditor browserSearch;
+    juce::ListBox browserList;
+    std::array<juce::TextButton, 7> browserTagButtons;
+    juce::TextButton browserFavButton { "FAVOURITE" }, browserLoadButton { "LOAD" },
+                     browserCloseButton { "CLOSE" };
+    juce::String browserTag = "All";
+    juce::Array<PresetManager::Entry> browserEntries;
+    void refreshBrowser();
+    void openBrowser (bool open);
+    int getNumRows() override;
+    void paintListBoxItem (int row, juce::Graphics&, int w, int h, bool selected) override;
+    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override;
+
+    // SETTINGS side panels: capture models (left), amp FX + DI (right)
+    SettingsPanel rtnPanel { "CAPTURE MODELS" };
+    SettingsPanel fxPanel { "AMP FX" };
+    juce::TextButton rtnLoadButton[2] { juce::TextButton ("LOAD A"), juce::TextButton ("LOAD B") };
+    juce::TextButton rtnClearButton[2] { juce::TextButton ("X"), juce::TextButton ("X") };
+    juce::Label rtnLabel[2], rtnBlendLabel, fxNoteLabel, diLabel;
+    juce::Slider rtnBlendKnob;
+    std::unique_ptr<SliderAttachment> rtnBlendAtt;
+    std::unique_ptr<juce::FileChooser> rtnChooser;
+    void chooseRtn (int slot);
+    void updateRtnDisplay();
+
+    juce::TextButton tremOnButton { "TREMOLO" }, springOnButton { "SPRING" };
+    std::unique_ptr<ButtonAttachment> tremOnAtt, springOnAtt;
+    juce::Slider tremRateKnob, tremDepthKnob, springMixKnob, tubeKnob, warmthKnob;
+    std::unique_ptr<SliderAttachment> tremRateAtt, tremDepthAtt, springMixAtt, tubeAtt, warmthAtt;
+    juce::Label tremRateLabel, tremDepthLabel, springMixLabel, tubeLabel, warmthLabel;
+    juce::TextButton diRecordButton { "RECORD DI" };
+
+    // MIDI Learn: right-click any knob
+    void mouseDown (const juce::MouseEvent& e) override;
+    void registerKnob (juce::Slider& s, const char* paramId);
+
+    // v0.17 Q tuner (cycfi Q BACF); recreated when the sample rate changes
+    std::unique_ptr<cycfi::q::pitch_detector> qDetector;
+    double qSampleRate = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TLMAmpAudioProcessorEditor)
 };
