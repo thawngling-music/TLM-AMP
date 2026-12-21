@@ -1514,6 +1514,15 @@ void TLMAmpAudioProcessor::setPedalOrder (const std::array<int, 5>& order)
         pedalOrder = order;
 }
 
+void TLMAmpAudioProcessor::setWindowScale (double scale)
+{
+    double best = windowScales[1];   // 50% fallback
+    for (double s : windowScales)
+        if (std::abs (s - scale) < std::abs (best - scale))
+            best = s;
+    windowScale = best;
+}
+
 void TLMAmpAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     {
@@ -1526,6 +1535,7 @@ void TLMAmpAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         apvts.state.removeProperty ("midiLearnDirty", nullptr);
     }
     apvts.state.setProperty ("headLock", headLock.load(), nullptr);
+    apvts.state.setProperty ("windowScale", windowScale, nullptr);   // v0.17.3 editor size step
     apvts.state.setProperty ("pedalOrder", pedalOrderToString (pedalOrder), nullptr);          // v0.8: visual pedal order
     apvts.state.setProperty (TLMParams::ampLayoutKey, TLMParams::currentAmpLayout, nullptr);   // v0.6: mark the 3-head layout
     apvts.state.setProperty ("eqLayout", 2, nullptr);   // v0.17.2: 8-band EQ layout
@@ -1541,6 +1551,10 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
         {
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
             headLock = (bool) apvts.state.getProperty ("headLock", false);
+            // v0.17.3: saved editor size; absent (old state) keeps the
+            // 50% default. Snapped to a step, so junk values are safe.
+            if (apvts.state.hasProperty ("windowScale"))
+                setWindowScale ((double) apvts.state.getProperty ("windowScale", 0.5));
             if (apvts.state.hasProperty ("pedalOrder"))                                        // v0.8: visual pedal order
                 pedalOrderFromString (apvts.state.getProperty ("pedalOrder").toString(), pedalOrder);
             migrateLegacyVoice();

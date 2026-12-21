@@ -62,6 +62,10 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     lockButton.setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffd9bc7c));
     lockButton.setClickingTogglesState (true);
     lockButton.onClick = [this] { processor.setHeadLock (lockButton.getToggleState()); };
+    // v0.17.3 (Sam): LOCK HEAD lives in the bottom bar next to
+    // SETTINGS now (was right side of the AMP view) - same pill
+    // family, gold rim/text when locked, visible in every view.
+    lockButton.setTooltip ("Lock the amp head - loading a preset will not change it");
     addAndMakeVisible (lockButton);
 
     // ---- pedals (v0.17.1: five - gate moved to the AMP view,
@@ -99,8 +103,12 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         addAndMakeVisible (*pedals.back());
     }
 
-    // ---- FXS view units (v0.17.1): ENV FILTER -> OCTAVER -> DOUBLER,
-    // in chain order; code-drawn bodies (bodyIndex >= 6), not draggable.
+    // ---- FXS view units: ENV FILTER -> OCTAVER -> DOUBLER, plus
+    // TREMOLO and SPRING since v0.17.3 (Sam moved them here from the
+    // SETTINGS side panel). UI MOVE ONLY: their audio position (after
+    // the cab, before chorus/delay/reverb) and parameters/defaults are
+    // unchanged, so presets sound identical. Code-drawn bodies, not
+    // draggable; tremolo has 2 knobs, spring 1 (nullptr = no knob).
     const std::vector<Spec> fxsSpecs
     {
         { "ENV FILTER", juce::Colour (0xff8a5a8e), 1, juce::Colour (0xff5aa2ff),
@@ -110,7 +118,13 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
           TLMParams::octOn, { TLMParams::octMix, TLMParams::octTone, TLMParams::octLevel }, { "MIX", "TONE", "LEVEL" }, false },
 
         { "DOUBLER", juce::Colour (0xff4e7a7a), 3, juce::Colour (0xff5aa2ff),
-          TLMParams::doublerOn, { TLMParams::doublerMix, TLMParams::doublerDetune, TLMParams::doublerWidth }, { "MIX", "DETUNE", "WIDTH" }, false }
+          TLMParams::doublerOn, { TLMParams::doublerMix, TLMParams::doublerDetune, TLMParams::doublerWidth }, { "MIX", "DETUNE", "WIDTH" }, false },
+
+        { "TREMOLO", juce::Colour (0xff4e7a6a), 5, juce::Colour (0xff5aa2ff),
+          TLMParams::tremOn, { TLMParams::tremRate, TLMParams::tremDepth, nullptr }, { "RATE", "DEPTH", "" }, false },
+
+        { "SPRING", juce::Colour (0xff6a7a9c), 0, juce::Colour (0xff5aa2ff),
+          TLMParams::springOn, { nullptr, nullptr, TLMParams::springMix }, { "", "", "MIX" }, false }
     };
 
     for (size_t i = 0; i < fxsSpecs.size(); ++i)
@@ -119,21 +133,50 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         addChildComponent (*fxsPedals.back());   // applyView() reveals them on the FXS view
     }
 
-    // ---- simple gate (v0.17.2, Sam): GATE label + toggle + ONE
-    // threshold knob + dB readout, bottom-left of the AMP view.
-    // Release/depth stay in state for compatibility, not shown.
-    addChildComponent (gateLabel);
+    // ---- simple gate (v0.17.3, Sam): GATE pill + small threshold knob
+    // + dB readout in the BOTTOM BAR, left of TUNER/SETTINGS, same row
+    // and height as those pills, visible in every view. Release/depth
+    // stay in state for compatibility, not shown.
     setupAmpKnob (gateThreshKnob, TLMParams::gateThresh, gateThreshAtt);
     gateThreshKnob.onValueChange = [this] { refreshGateReadout(); };
-    gateOnButton.getProperties().set ("gateToggle", 1);
+    gateOnButton.getProperties().set ("flatBar", 1);   // same pill family as TUNER/SETTINGS
+    gateOnButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+    gateOnButton.setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffd9bc7c));   // gold when on
     gateOnButton.setClickingTogglesState (true);
-    addChildComponent (gateOnButton);
+    addAndMakeVisible (gateOnButton);
     gateOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::gateOn, gateOnButton);
-    gateValueLabel.setJustificationType (juce::Justification::centred);
-    gateValueLabel.setFont (TLMLookAndFeel::makeFont (15.0f, true));
-    gateValueLabel.setColour (juce::Label::textColourId, juce::Colour (0xff43301d));
-    addChildComponent (gateValueLabel);
+    gateValueLabel.setJustificationType (juce::Justification::centredLeft);
+    gateValueLabel.setFont (TLMLookAndFeel::makeFont (12.0f, true));
+    gateValueLabel.setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda));   // cream on the black bar
+    // v0.17.3 (Sam): plain text, NO black bar - the LookAndFeel gives
+    // labels a near-black background by default, which rendered the
+    // readout as a solid black rectangle with invisible text.
+    gateValueLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+    gateValueLabel.setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
+    gateValueLabel.setInterceptsMouseClicks (false, false);
+    addAndMakeVisible (gateValueLabel);
     refreshGateReadout();
+
+    // ---- corner level knobs (v0.17.3, Sam): small INPUT at the
+    // top-left corner, OUTPUT at the top-right, in the top bar so
+    // they show in every view. setupAmpKnob gives the cream/gold
+    // amp-knob style plus hover value, double-click reset and
+    // right-click MIDI Learn; the attachments bind the SAME
+    // parameters as the head knobs, so both controls stay in sync.
+    setupAmpKnob (cornerInputKnob,  TLMParams::input,  cornerInputAtt);
+    setupAmpKnob (cornerOutputKnob, TLMParams::output, cornerOutputAtt);
+    for (auto* l : { &cornerInputLabel, &cornerOutputLabel })
+    {
+        l->setJustificationType (juce::Justification::centred);
+        l->setFont (TLMLookAndFeel::makeFont (9.5f, true, 0.18f));
+        l->setColour (juce::Label::textColourId, juce::Colour (0xff43301d).withAlpha (0.92f));
+        l->setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+        l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
+        l->setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (l);
+    }
+    cornerInputLabel.setText ("INPUT", juce::dontSendNotification);
+    cornerOutputLabel.setText ("OUTPUT", juce::dontSendNotification);
 
     pedalOrder = processor.getPedalOrder();   // v0.8: restore the saved visual pedal order
     for (auto& ped : pedals)
@@ -331,6 +374,36 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
    #endif
     addChildComponent (audioSettingsNote);
 
+    // ---- v0.17.3 SETTINGS: WINDOW SIZE segmented control (Sam) -------
+    // 30% / 50% / 70% / 100% of the 1280x880 design size, default 50%.
+    sizeLabel.setText ("WINDOW SIZE", juce::dontSendNotification);
+    sizeLabel.setJustificationType (juce::Justification::centred);
+    sizeLabel.setColour (juce::Label::textColourId, juce::Colour (0xffd9bc7c));
+    sizeLabel.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+    sizeLabel.setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
+    sizeLabel.setInterceptsMouseClicks (false, false);
+    addChildComponent (sizeLabel);
+    for (int i = 0; i < 4; ++i)
+    {
+        auto& b = sizeButtons[(size_t) i];
+        b.setButtonText (juce::String (juce::roundToInt (TLMAmpAudioProcessor::windowScales[i] * 100.0)) + "%");
+        b.getProperties().set ("flatBar", 1);
+        b.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+        b.setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffd9bc7c));
+        b.setClickingTogglesState (true);
+        b.setRadioGroupId (7717);
+        b.onClick = [this, i]
+        {
+            const double s = TLMAmpAudioProcessor::windowScales[i];
+            processor.setWindowScale (s);
+            setSize (juce::roundToInt (AmpLayout::W * s),
+                     juce::roundToInt (AmpLayout::H * s));
+            refreshSizeButtons();
+        };
+        addChildComponent (b);   // applyView() reveals them on SETTINGS
+    }
+    refreshSizeButtons();
+
     settingsButton.setButtonText (juce::String (juce::CharPointer_UTF8 ("\xe2\x9a\x99")) + " SETTINGS");
     settingsButton.setClickingTogglesState (true);
     // v0.10: SETTINGS is a toggle - press it again to return to the view
@@ -346,8 +419,6 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton })
         addAndMakeVisible (b);
     addAndMakeVisible (presetBox);
-    addAndMakeVisible (namLabel);
-    addAndMakeVisible (irLabel);
 
     // ---- top bar: v0.8 flat styling - translucent pills + plain text over the photo ----
     {
@@ -364,19 +435,12 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         presetBox.setColour (juce::ComboBox::textColourId, barText);
         presetBox.setColour (juce::ComboBox::arrowColourId, barText);
 
-        for (auto* l : { &namLabel, &irLabel })
-        {
-            l->setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
-            l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
-            l->setColour (juce::Label::textColourId, barText);
-        }
-
-        // v0.11: the top bar is transparent now, so the NAM / IR status text
-        // sits straight on the light room background - dark ink to stay
-        // readable. (The buttons keep their cream text: they draw their own
-        // dark pill fill behind it.)
-        namLabel.setColour (juce::Label::textColourId, juce::Colour (0xff43301d));
-        irLabel .setColour (juce::Label::textColourId, juce::Colour (0xff43301d));
+        // v0.17.3 (Sam): no NAM/IR status text in the bar. Loaded
+        // state reads on the button itself: toggle state on = the
+        // flat-bar gold rim (TLMLookAndFeel) + gold text here; the
+        // name/status lives on the tooltip, errors pop a dialog.
+        namLoadButton.setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
+        irLoadButton .setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
     }
 
     // (re-assert after the flat-bar styling above, which sets both text
@@ -407,18 +471,12 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // ---- top bar: NAM ---------------------------------------------------------------------------
     namLoadButton.onClick  = [this] { chooseNam(); };
     namClearButton.onClick = [this] { processor.clearNam(); };
-    namLabel.setJustificationType (juce::Justification::centredLeft);
-    namLabel.setFont (TLMLookAndFeel::makeFont (12.0f, true));   // v0.8: plain simple font
-    namLabel.setMinimumHorizontalScale (0.7f);
-    namLabel.setBorderSize ({ 0, 8, 0, 8 });
+    namClearButton.setTooltip ("Clear NAM - back to the built-in amp");
 
     // ---- top bar: cab IR ------------------------------------------------------------------------
     irLoadButton.onClick  = [this] { chooseIr(); };
     irClearButton.onClick = [this] { processor.clearIr(); updateIrDisplay(); };
-    irLabel.setJustificationType (juce::Justification::centredLeft);
-    irLabel.setFont (TLMLookAndFeel::makeFont (12.0f, true));   // v0.8: plain simple font
-    irLabel.setMinimumHorizontalScale (0.7f);
-    irLabel.setBorderSize ({ 0, 8, 0, 8 });
+    irClearButton.setTooltip ("Clear IR - back to the built-in cab");
 
     // tuner (output is muted while it is on) and stereo/mono switch
     tunerButton.setClickingTogglesState (true);
@@ -536,35 +594,46 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         rtnLabel[slot].setMinimumHorizontalScale (0.65f);
         addChildComponent (rtnLabel[slot]);
     }
+    // v0.17.3 (Sam): SETTINGS knobs in the cream/gold amp-knob style
+    // (round, premium) instead of the black barrel knobs, and labels
+    // with NO black background bar (the LookAndFeel label default).
+    auto styleSettingsKnob = [] (juce::Slider& k)
+    {
+        k.getProperties().set ("knob", "amp");   // cream Fender-style knob
+    };
+    auto styleSettingsLabel = [] (juce::Label& l)
+    {
+        l.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+        l.setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
+    };
+    for (auto* l : { &rtnLabel[0], &rtnLabel[1], &diLabel, &fxNoteLabel })
+        styleSettingsLabel (*l);
+
     setupUnitKnob (rtnBlendKnob, TLMParams::rtnBlend, rtnBlendAtt);
+    styleSettingsKnob (rtnBlendKnob);
     rtnBlendLabel.setText ("BLEND A-B", juce::dontSendNotification);
     rtnBlendLabel.setJustificationType (juce::Justification::centred);
     rtnBlendLabel.setFont (TLMLookAndFeel::makeFont (11.0f, true, 0.1f));
     rtnBlendLabel.setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda));
+    styleSettingsLabel (rtnBlendLabel);
     addChildComponent (rtnBlendLabel);
 
-    styleFlat (tremOnButton);
-    styleFlat (springOnButton);
-    tremOnButton.setClickingTogglesState (true);
-    springOnButton.setClickingTogglesState (true);
-    addChildComponent (tremOnButton);
-    addChildComponent (springOnButton);
-    tremOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::tremOn, tremOnButton);
-    springOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::springOn, springOnButton);
-    setupUnitKnob (tremRateKnob,   TLMParams::tremRate,   tremRateAtt);
-    setupUnitKnob (tremDepthKnob,  TLMParams::tremDepth,  tremDepthAtt);
-    setupUnitKnob (springMixKnob,  TLMParams::springMix,  springMixAtt);
+    // TREMOLO/SPRING moved to the FXS view (v0.17.3, Sam); tube and
+    // warmth stay here.
     setupUnitKnob (tubeKnob,       TLMParams::tubeAmt,    tubeAtt);
     setupUnitKnob (warmthKnob,     TLMParams::warmthAmt,  warmthAtt);
+    styleSettingsKnob (tubeKnob);
+    styleSettingsKnob (warmthKnob);
     {
-        juce::Label* labels[5] = { &tremRateLabel, &tremDepthLabel, &springMixLabel, &tubeLabel, &warmthLabel };
-        const char* texts[5] = { "RATE", "DEPTH", "SPRING MIX", "TUBE", "WARMTH" };
-        for (int i = 0; i < 5; ++i)
+        juce::Label* labels[2] = { &tubeLabel, &warmthLabel };
+        const char* texts[2] = { "TUBE", "WARMTH" };
+        for (int i = 0; i < 2; ++i)
         {
             labels[i]->setText (texts[i], juce::dontSendNotification);
             labels[i]->setJustificationType (juce::Justification::centred);
             labels[i]->setFont (TLMLookAndFeel::makeFont (10.5f, true, 0.08f));
             labels[i]->setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda));
+            styleSettingsLabel (*labels[i]);
             addChildComponent (labels[i]);
         }
     }
@@ -601,13 +670,21 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     applyAmpHead (juce::jlimit (0, TLMParams::numAmpModels - 1, (int) processor.apvts.getRawParameterValue (TLMParams::voice)->load()));
     applyView();
 
-    // v0.10: resizable window, aspect locked to the 1280x880 design
-    // (Sam: the fixed window could not be made smaller). 70% .. 130%.
+    // v0.10: resizable window, aspect locked to the 1280x880 design.
+    // v0.17.3 (Sam): opens at the chosen WINDOW SIZE step (30/50/70/
+    // 100%, default 50% - "not too big, not too small, just right").
+    // Dragging the corner still works (30%..130%, aspect locked) but
+    // does not change the saved step: the next open returns to the
+    // step chosen in SETTINGS.
     setResizable (true, true);
-    setResizeLimits (896, 616, 1664, 1144);
+    setResizeLimits (384, 264, 1664, 1144);
     if (auto* cst = getConstrainer())
         cst->setFixedAspectRatio ((double) AmpLayout::W / (double) AmpLayout::H);
-    setSize (AmpLayout::W, AmpLayout::H);
+    {
+        const double s = processor.getWindowScale();
+        setSize (juce::roundToInt (AmpLayout::W * s),
+                 juce::roundToInt (AmpLayout::H * s));
+    }
     startTimerHz (24);
 }
 
@@ -642,7 +719,7 @@ void TLMAmpAudioProcessorEditor::applyView()
     layoutAmpControls();
     for (auto& b : headButtons)
         b.setVisible (amp);
-    lockButton.setVisible (amp);
+    // LOCK HEAD is in the bottom bar (all views) - nothing to toggle.
 
     for (auto& p : this->pedals)
         p->setVisible (pedalsView);
@@ -653,11 +730,8 @@ void TLMAmpAudioProcessorEditor::applyView()
     for (auto& p : fxsPedals)
         p->setVisible (fxs);
 
-    // simple gate: AMP view only (v0.17.2)
-    gateLabel.setVisible (amp);
-    gateThreshKnob.setVisible (amp);
-    gateOnButton.setVisible (amp);
-    gateValueLabel.setVisible (amp);
+    // simple gate (v0.17.3): in the bottom bar, visible in all views -
+    // nothing to toggle here.
 
     // EQ view: the unit switch + the shown unit's controls
     paraUnitButton.setVisible (eq);
@@ -701,6 +775,11 @@ void TLMAmpAudioProcessorEditor::applyView()
 
     audioSettingsButton.setVisible (view == View::settings);
     audioSettingsNote.setVisible (view == View::settings);
+    sizeLabel.setVisible (view == View::settings);
+    for (auto& b : sizeButtons)
+        b.setVisible (view == View::settings);
+    if (view == View::settings)
+        refreshSizeButtons();
 
     // v0.17 SETTINGS side panels
     const bool settings = (view == View::settings);
@@ -714,12 +793,9 @@ void TLMAmpAudioProcessorEditor::applyView()
     }
     rtnBlendKnob.setVisible (settings);
     rtnBlendLabel.setVisible (settings);
-    tremOnButton.setVisible (settings);
-    springOnButton.setVisible (settings);
-    for (auto* k : { &tremRateKnob, &tremDepthKnob, &springMixKnob, &tubeKnob, &warmthKnob })
+    for (auto* k : { &tubeKnob, &warmthKnob })
         k->setVisible (settings);
-    for (auto* l : { &tremRateLabel, &tremDepthLabel, &springMixLabel, &tubeLabel, &warmthLabel,
-                     &diLabel, &fxNoteLabel })
+    for (auto* l : { &tubeLabel, &warmthLabel, &diLabel, &fxNoteLabel })
         l->setVisible (settings);
     diRecordButton.setVisible (settings);
     if (settings)
@@ -895,31 +971,46 @@ void TLMAmpAudioProcessorEditor::resized()
 
     for (size_t i = 0; i < headButtons.size(); ++i)
         headButtons[i].setBounds (sc (AmpLayout::headButton ((int) i)));
-    lockButton.setBounds (sc (AmpLayout::lockButton()));
 
     // pedals, in their saved visual order
     layoutPedals();
 
-    // top bar (the backdrop's group dividers sit at x=584/860)
+    // top bar (the backdrop's group dividers sit at x=652/806).
+    // v0.17.3 (Sam): small INPUT / OUTPUT knobs at the extreme
+    // corners, and no status text after LOAD NAM / LOAD IR (it
+    // looked cluttered - state is on the buttons + tooltips now).
+    // The freed label space lets the whole row re-spread evenly
+    // between the corner knobs (x=140..1140, centred) with the
+    // preset box back to a comfortable width - nothing overlaps at
+    // any window size because everything scales through sc().
     const int y = 26, h = 30;
-    prevButton.setBounds (sc ({ 118, y, 24, h }));
-    presetBox.setBounds (sc ({ 148, y, 164, h }));
-    nextButton.setBounds (sc ({ 316, y, 24, h }));
-    saveButton.setBounds (sc ({ 344, y, 52, h }));
-    saveAsButton.setBounds (sc ({ 400, y, 62, h }));
-    deleteButton.setBounds (sc ({ 466, y, 52, h }));
-    browseButton.setBounds (sc ({ 522, y, 62, h }));   // v0.17 preset browser
-    meters.setBounds (sc ({ 1104, y - 2, 58, h + 4 }));   // v0.17 IN/OUT meters
+    cornerInputKnob.setBounds  (sc (juce::Rectangle<int> (34, 34).withCentre ({ 42, 37 })));
+    cornerInputLabel.setBounds (sc ({ 10, 54, 64, 13 }));
+    cornerOutputKnob.setBounds  (sc (juce::Rectangle<int> (34, 34).withCentre ({ 1238, 37 })));
+    cornerOutputLabel.setBounds (sc ({ 1206, 54, 64, 13 }));
+    {
+        const auto cornerFont = TLMLookAndFeel::makeFont (
+            juce::jlimit (6.5f, 9.5f, 9.5f * uiScale), true, 0.18f);
+        cornerInputLabel.setFont (cornerFont);
+        cornerOutputLabel.setFont (cornerFont);
+    }
 
-    namLoadButton.setBounds (sc ({ 596, y, 72, h }));
-    namLabel.setBounds (sc ({ 674, y, 150, h }));
-    namClearButton.setBounds (sc ({ 830, y, 24, h }));
+    prevButton.setBounds (sc ({ 140, y, 24, h }));
+    presetBox.setBounds (sc ({ 168, y, 180, h }));
+    nextButton.setBounds (sc ({ 352, y, 24, h }));
+    saveButton.setBounds (sc ({ 380, y, 56, h }));
+    saveAsButton.setBounds (sc ({ 440, y, 66, h }));
+    deleteButton.setBounds (sc ({ 510, y, 56, h }));
+    browseButton.setBounds (sc ({ 570, y, 66, h }));   // v0.17 preset browser
 
-    irLoadButton.setBounds (sc ({ 868, y, 64, h }));
-    irLabel.setBounds (sc ({ 938, y, 130, h }));
-    irClearButton.setBounds (sc ({ 1074, y, 24, h }));
+    namLoadButton.setBounds (sc ({ 668, y, 92, h }));
+    namClearButton.setBounds (sc ({ 764, y, 26, h }));
 
-    modeButton.setBounds (sc ({ 1168, y, 72, h }));
+    irLoadButton.setBounds (sc ({ 822, y, 84, h }));
+    irClearButton.setBounds (sc ({ 910, y, 26, h }));
+
+    meters.setBounds (sc ({ 968, y - 2, 64, h + 4 }));   // v0.17 IN/OUT meters
+    modeButton.setBounds (sc ({ 1064, y, 76, h }));
 
     // view switcher (v0.16.2): the icon row under the head names, which
     // sit under the amp stack (order follows the signal chain:
@@ -935,17 +1026,19 @@ void TLMAmpAudioProcessorEditor::resized()
         fxsPedals[(size_t) i]->setBounds (sc ({ AmpLayout::fxsX (i), AmpLayout::fxsY,
                                                 AmpLayout::fxsW, AmpLayout::fxsH }));
 
-    // simple gate (v0.17.2): GATE + toggle, one knob, dB readout,
-    // bottom-left of the AMP view.
-    gateLabel.setBounds      (sc ({ 44, 636, 84, 30 }));
-    gateOnButton.setBounds   (sc ({ 132, 640, 52, 26 }));
-    gateThreshKnob.setBounds (sc (juce::Rectangle<int> (84, 84).withCentre ({ 114, 716 })));
-    gateValueLabel.setBounds (sc ({ 44, 762, 140, 24 }));
-
-    // TUNER and SETTINGS live in the bottom bar, at its left;
-    // A/B compare at its centre. (v0.17.2: no credit text, Sam.)
-    tunerButton.setBounds (sc ({ 44, layout.bottomBar.getY() + 7, 64, 26 }));
-    settingsButton.setBounds (sc ({ 116, layout.bottomBar.getY() + 7, 108, 26 }));
+    // Bottom bar left cluster (v0.17.3, Sam): GATE pill + small knob +
+    // dB readout, then TUNER, SETTINGS and LOCK HEAD - one row, same
+    // pill height (26) throughout; A/B compare at the centre.
+    {
+        const int by = layout.bottomBar.getY() + 7;
+        gateOnButton.setBounds   (sc ({ 36, by, 64, 26 }));
+        gateThreshKnob.setBounds (sc (juce::Rectangle<int> (30, 30)
+                                          .withCentre ({ 121, layout.bottomBar.getCentreY() })));
+        gateValueLabel.setBounds (sc ({ 140, by + 3, 66, 20 }));
+        tunerButton.setBounds    (sc ({ 214, by, 64, 26 }));
+        settingsButton.setBounds (sc ({ 286, by, 108, 26 }));
+        lockButton.setBounds     (sc ({ 402, by, 108, 26 }));
+    }
     // v0.17 A/B compare in the bottom bar centre
     abButtonA.setBounds (sc ({ 596, layout.bottomBar.getY() + 7, 40, 26 }));
     abButtonB.setBounds (sc ({ 644, layout.bottomBar.getY() + 7, 40, 26 }));
@@ -1000,6 +1093,17 @@ void TLMAmpAudioProcessorEditor::resized()
     audioSettingsButton.setBounds (sc ({ 490, 478, 300, 36 }));
     audioSettingsNote.setBounds (sc ({ 415, 524, 450, 34 }));
 
+    // v0.17.3 WINDOW SIZE segmented control under the note, still
+    // inside the About panel (365,215,550,410 -> bottom 625)
+    sizeLabel.setBounds (sc ({ 490, 560, 300, 18 }));
+    sizeLabel.setFont (TLMLookAndFeel::makeFont (juce::jlimit (7.0f, 11.0f, 11.0f * uiScale), true, 0.14f));
+    for (int i = 0; i < 4; ++i)
+        sizeButtons[(size_t) i].setBounds (sc ({ 491 + i * 76, 582, 70, 30 }));
+
+    // v0.17.3: gate readout text shrinks with the window so it stays
+    // readable inside its bounds at 50% (12px at 100%)
+    gateValueLabel.setFont (TLMLookAndFeel::makeFont (juce::jlimit (7.0f, 12.0f, 12.0f * uiScale), true));
+
     // v0.17 SETTINGS side panels (About stays centred)
     rtnPanel.setBounds (sc ({ 24, 120, 316, 560 }));
     rtnLoadButton[0].setBounds (sc ({ 44, 176, 110, 32 }));
@@ -1012,21 +1116,15 @@ void TLMAmpAudioProcessorEditor::resized()
     rtnBlendLabel.setBounds (sc ({ 92, 500, 180, 20 }));
     fxNoteLabel.setBounds (sc ({ 36, 596, 292, 44 }));
 
-    fxPanel.setBounds (sc ({ 940, 120, 316, 560 }));
-    tremOnButton.setBounds (sc ({ 976, 168, 118, 32 }));
-    springOnButton.setBounds (sc ({ 1102, 168, 118, 32 }));
-    tremRateKnob.setBounds (sc (juce::Rectangle<int> (72, 72).withCentre ({ 1035, 262 })));
-    tremDepthKnob.setBounds (sc (juce::Rectangle<int> (72, 72).withCentre ({ 1161, 262 })));
-    tremRateLabel.setBounds (sc ({ 975, 302, 120, 18 }));
-    tremDepthLabel.setBounds (sc ({ 1101, 302, 120, 18 }));
-    springMixKnob.setBounds (sc (juce::Rectangle<int> (72, 72).withCentre ({ 1035, 386 })));
-    tubeKnob.setBounds (sc (juce::Rectangle<int> (72, 72).withCentre ({ 1161, 386 })));
-    springMixLabel.setBounds (sc ({ 975, 426, 120, 18 }));
-    tubeLabel.setBounds (sc ({ 1101, 426, 120, 18 }));
-    warmthKnob.setBounds (sc (juce::Rectangle<int> (72, 72).withCentre ({ 1098, 510 })));
-    warmthLabel.setBounds (sc ({ 1038, 550, 120, 18 }));
-    diRecordButton.setBounds (sc ({ 1008, 592, 180, 34 }));
-    diLabel.setBounds (sc ({ 952, 632, 292, 36 }));
+    // v0.17.3: right panel shrunk and aligned with the About panel
+    // (215..625) now tremolo/spring live in FXS - no empty hole.
+    fxPanel.setBounds (sc ({ 940, 215, 316, 410 }));
+    tubeKnob.setBounds (sc (juce::Rectangle<int> (84, 84).withCentre ({ 1035, 330 })));
+    warmthKnob.setBounds (sc (juce::Rectangle<int> (84, 84).withCentre ({ 1161, 330 })));
+    tubeLabel.setBounds (sc ({ 975, 378, 120, 18 }));
+    warmthLabel.setBounds (sc ({ 1101, 378, 120, 18 }));
+    diRecordButton.setBounds (sc ({ 1008, 446, 180, 34 }));
+    diLabel.setBounds (sc ({ 952, 488, 292, 36 }));
 
     // v0.17 preset browser overlay (centred panel)
     browserPanel.setBounds (sc ({ 340, 110, 600, 620 }));
@@ -1037,6 +1135,16 @@ void TLMAmpAudioProcessorEditor::resized()
     browserFavButton.setBounds (sc ({ 368, 656, 130, 34 }));
     browserLoadButton.setBounds (sc ({ 640, 656, 120, 34 }));
     browserCloseButton.setBounds (sc ({ 776, 656, 120, 34 }));
+}
+
+// v0.17.3: highlight the WINDOW SIZE step currently chosen.
+void TLMAmpAudioProcessorEditor::refreshSizeButtons()
+{
+    const double s = processor.getWindowScale();
+    for (int i = 0; i < 4; ++i)
+        sizeButtons[(size_t) i].setToggleState (
+            std::abs (TLMAmpAudioProcessor::windowScales[i] - s) < 0.01,
+            juce::dontSendNotification);
 }
 
 // v0.17.2: gate threshold readout (knob 0..10 -> -75..-25 dB, the
@@ -1242,8 +1350,44 @@ void TLMAmpAudioProcessorEditor::changeListenerCallback (juce::ChangeBroadcaster
 void TLMAmpAudioProcessorEditor::updateNamDisplay()
 {
     auto& nam = processor.getNam();
-    namLabel.setText (nam.getDisplayText(), juce::dontSendNotification);
+    const auto text = nam.getDisplayText();
+    if (text == lastNamDisplayText)
+        return;
+    lastNamDisplayText = text;
+    const bool failed = text.startsWith ("LOAD FAILED") || text.startsWith ("MISSING:");
+
+    // v0.17.3 (Sam): no status label - loaded state is the gold
+    // rim/text on the button, the name/status is its tooltip.
+    namLoadButton.setToggleState (nam.isLoaded(), juce::dontSendNotification);
+    namLoadButton.setColour (juce::TextButton::textColourOffId,
+                             failed ? juce::Colour (0xffff8a7a) : juce::Colour (0xfff5eeda));
+    namLoadButton.setTooltip ("NAM: " + text + "\nClick to load a .nam model");
+    namLoadButton.repaint();
     namClearButton.setEnabled (nam.isLoaded() || processor.apvts.state.hasProperty ("namPath"));
+
+    // The old label was the only place a load error showed, so a
+    // failure now pops a dialog instead (once per distinct error;
+    // deferred so it is safe from the constructor / change callback).
+    if (failed && text != lastNamErrorShown)
+    {
+        lastNamErrorShown = text;
+        juce::MessageManager::callAsync (
+            [safe = juce::Component::SafePointer<TLMAmpAudioProcessorEditor> (this), text]
+            {
+                if (safe != nullptr)
+                    juce::AlertWindow::showAsync (
+                        juce::MessageBoxOptions::makeOptionsOk (
+                            juce::MessageBoxIconType::WarningIcon, "NAM model not loaded",
+                            text + "\n\nThe built-in amp is still playing. "
+                                   "Hover LOAD NAM to see this status again.",
+                            "OK", safe.getComponent()),
+                        nullptr);
+            });
+    }
+    else if (! failed)
+    {
+        lastNamErrorShown.clear();
+    }
 }
 
 //==============================================================================
@@ -1410,9 +1554,40 @@ void TLMAmpAudioProcessorEditor::chooseIr()
 void TLMAmpAudioProcessorEditor::updateIrDisplay()
 {
     const auto text = processor.getIrDisplayText();
-    if (irLabel.getText() != text)
-        irLabel.setText (text, juce::dontSendNotification);
+    if (text == lastIrDisplayText)   // timer polls this at 24 Hz
+        return;
+    lastIrDisplayText = text;
+    const bool failed = text.startsWith ("LOAD FAILED") || text.startsWith ("MISSING:");
+
+    // v0.17.3 (Sam): same as NAM - gold button when an IR is loaded,
+    // name/status on the tooltip, error dialog on failure.
+    irLoadButton.setToggleState (processor.isIrLoaded(), juce::dontSendNotification);
+    irLoadButton.setColour (juce::TextButton::textColourOffId,
+                            failed ? juce::Colour (0xffff8a7a) : juce::Colour (0xfff5eeda));
+    irLoadButton.setTooltip ("Cab IR: " + text + "\nClick to load a .wav / .aif IR");
+    irLoadButton.repaint();
     irClearButton.setEnabled (processor.isIrLoaded() || processor.apvts.state.hasProperty ("irPath"));
+
+    if (failed && text != lastIrErrorShown)
+    {
+        lastIrErrorShown = text;
+        juce::MessageManager::callAsync (
+            [safe = juce::Component::SafePointer<TLMAmpAudioProcessorEditor> (this), text]
+            {
+                if (safe != nullptr)
+                    juce::AlertWindow::showAsync (
+                        juce::MessageBoxOptions::makeOptionsOk (
+                            juce::MessageBoxIconType::WarningIcon, "Cab IR not loaded",
+                            text + "\n\nThe built-in cab is still playing. "
+                                   "Hover LOAD IR to see this status again.",
+                            "OK", safe.getComponent()),
+                        nullptr);
+            });
+    }
+    else if (! failed)
+    {
+        lastIrErrorShown.clear();
+    }
 }
 
 namespace

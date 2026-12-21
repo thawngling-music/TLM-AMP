@@ -40,6 +40,12 @@ class FootSwitch : public juce::Button
 public:
     FootSwitch() : juce::Button ("footswitch") { setClickingTogglesState (true); }
 
+    // v0.17.3 (Sam): the indicator light lives ON the switch itself -
+    // a glowing ring around the plunger, lit in the pedal's LED
+    // colour when the effect is on, dim when bypassed. (The old
+    // plate LED sat underneath this component and was painted over.)
+    void setLedColour (juce::Colour c) { ledColour = c; repaint(); }
+
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
         // v0.15: the gold-bezel stomp switch from Sam's Asato reference -
@@ -67,6 +73,27 @@ public:
         g.setColour (juce::Colour (0xff5e4514));
         g.drawEllipse (c.x - R * 0.96f, c.y - R * 0.96f + dy, R * 1.92f, R * 1.92f, 1.0f);
 
+        // LED ring around the plunger (v0.17.3): dark groove, then the
+        // lit/dim ring itself, with a soft halo spilling onto the bezel
+        // when on.
+        const bool ledOn = getToggleState();
+        const float ringR = R * 0.75f;
+        if (ledOn)
+        {
+            g.setGradientFill (juce::ColourGradient (ledColour.withAlpha (0.45f), c.x, c.y + dy,
+                                                     ledColour.withAlpha (0.0f), c.x + R * 1.05f, c.y + dy, true));
+            g.fillEllipse (c.x - R * 1.05f, c.y - R * 1.05f + dy, R * 2.10f, R * 2.10f);
+        }
+        g.setColour (juce::Colour (0xff2a2a2e));
+        g.drawEllipse (c.x - ringR, c.y - ringR + dy, ringR * 2.0f, ringR * 2.0f, R * 0.20f);
+        g.setColour (ledOn ? ledColour : ledColour.darker (1.7f).withSaturation (0.25f));
+        g.drawEllipse (c.x - ringR, c.y - ringR + dy, ringR * 2.0f, ringR * 2.0f, R * 0.13f);
+        if (ledOn)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.65f));
+            g.drawEllipse (c.x - ringR, c.y - ringR + dy, ringR * 2.0f, ringR * 2.0f, R * 0.045f);
+        }
+
         // teal plunger
         const float pr = R * 0.56f;
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xff6fb3a4), c.x - pr * 0.4f, c.y - pr * 0.5f + dy,
@@ -75,6 +102,9 @@ public:
         g.setColour (juce::Colours::white.withAlpha (over ? 0.42f : 0.30f));
         g.fillEllipse (c.x - pr * 0.55f, c.y - pr * 0.62f + dy, pr * 0.62f, pr * 0.42f);
     }
+
+private:
+    juce::Colour ledColour { 0xff5aa2ff };   // blue; orange on the Overdrive (spec.band)
 };
 
 //==============================================================================
@@ -194,6 +224,11 @@ public:
         for (size_t i = 0; i < 3; ++i)
         {
             auto& k = knobs[i];
+            if (spec.ids[i] == nullptr)   // v0.17.3: units with fewer knobs (TREMOLO 2, SPRING 1)
+            {
+                k.setVisible (false);
+                continue;
+            }
             k.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
             k.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
             k.setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
@@ -207,6 +242,7 @@ public:
             attachments[i] = std::make_unique<SliderAttachment> (apvts, spec.ids[i], k);
         }
 
+        footSwitch.setLedColour (spec.band);   // v0.17.3: LED ring on the switch
         addAndMakeVisible (footSwitch);
         onAttachment = std::make_unique<ButtonAttachment> (apvts, spec.onId, footSwitch);
     }
@@ -229,6 +265,7 @@ public:
         if (on != ledOn)
         {
             ledOn = on;
+            footSwitch.repaint();   // v0.17.3: the LED ring is on the switch
             repaint();
         }
     }
@@ -325,6 +362,8 @@ public:
         g.setFont (TLMLookAndFeel::makeFont (10.0f * wS, true, 0.05f));
         for (size_t i = 0; i < 3; ++i)
         {
+            if (spec.ids[i] == nullptr)
+                continue;   // v0.17.3: no caption for a missing knob
             const auto a = knobAxis ((int) i, w, h);
             g.drawText (spec.labels[i],
                         juce::Rectangle<int> ((int) std::lround (a.x - 42.0f * wS), (int) std::lround (a.y + knobBox (w) * 0.5f + 1.0f * wS),
@@ -352,21 +391,10 @@ public:
             }
         }
 
-        // bypass LED on the plate, above the footswitch
-        const juce::Point<float> led (0.50f * w, 0.795f * h);
-        const auto ledCol = spec.band;
-        if (ledOn)
-        {
-            g.setGradientFill (juce::ColourGradient (ledCol.withAlpha (0.55f), led.x, led.y,
-                                                     ledCol.withAlpha (0.0f), led.x + 10.0f * wS, led.y, true));
-            g.fillEllipse (led.x - 10.0f * wS, led.y - 10.0f * wS, 20.0f * wS, 20.0f * wS);
-        }
-        g.setColour (juce::Colour (0xff2a2a2e));
-        g.fillEllipse (led.x - 5.5f * wS, led.y - 5.5f * wS, 11.0f * wS, 11.0f * wS);
-        g.setColour (ledOn ? ledCol : ledCol.darker (1.6f).withSaturation (0.3f));
-        g.fillEllipse (led.x - 4.0f * wS, led.y - 4.0f * wS, 8.0f * wS, 8.0f * wS);
-        g.setColour (juce::Colours::white.withAlpha (ledOn ? 0.55f : 0.2f));
-        g.fillEllipse (led.x - 2.0f * wS, led.y - 3.0f * wS, 2.6f * wS, 1.9f * wS);
+        // v0.17.3 (Sam): no separate plate LED any more - the light is
+        // the glowing ring ON the footswitch (FootSwitch::paintButton).
+        // The old plate LED at 0.795h sat underneath the footswitch
+        // component, so it was painted over and never seen.
 
         // while carried, a bright rim so the lifted pedal reads clearly (v0.8)
         if (dragging)

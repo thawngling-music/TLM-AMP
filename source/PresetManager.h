@@ -86,6 +86,7 @@ public:
 
         auto state = proc.apvts.copyState();
         state.removeProperty ("headLock", nullptr);       // the lock is a session setting, not part of a preset
+        state.removeProperty ("windowScale", nullptr);    // v0.17.3: window size is a session setting too
         state.setProperty (TLMParams::ampLayoutKey, TLMParams::currentAmpLayout, nullptr);   // v0.6: this file uses the 3-head layout
         state.setProperty ("eqLayout", 2, nullptr);   // v0.17.2: 8-band EQ layout
 

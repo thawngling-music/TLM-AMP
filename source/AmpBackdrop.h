@@ -45,10 +45,12 @@ struct AmpLayout
     static constexpr int pedalJackOut = pedalW;            // v0.15: the output jack is the pedal's right edge
     static int pedalX (int i) { return (W - (numPedals * pedalW + (numPedals - 1) * pedalGap)) / 2 + i * (pedalW + pedalGap); }
 
-    // v0.17.1 FXS view: three larger units (ENV FILTER / OCTAVER /
-    // DOUBLER) standing on the room floor like the pedals.
-    static constexpr int numFxs = 3, fxsW = 224, fxsH = 312, fxsGap = 84, fxsY = 304;   // v0.17.2: shorter FXS units (Sam)
-    static int fxsX (int i) { return (W - (numFxs * fxsW + (numFxs - 1) * fxsGap)) / 2 + i * (fxsW + fxsGap); }
+    // FXS view: five units since v0.17.3 (ENV FILTER / OCTAVER /
+    // DOUBLER / TREMOLO / SPRING - Sam moved tremolo+spring here from
+    // SETTINGS), same size and row as the pedal row so all five fit
+    // tidily at every window size.
+    static constexpr int numFxs = 5, fxsW = pedalW, fxsH = pedalH, fxsGap = pedalGap, fxsY = pedalY;
+    static int fxsX (int i) { return pedalX (i); }
 
     // v0.17.1 gate cluster on the AMP view (bottom-left, clear of the
     // head-names row and the view icon row).
@@ -67,12 +69,12 @@ struct AmpLayout
     }
 
     // amp-head chooser (v0.13): the three head names are plain transparent
-    // text centred under the amp (no black strip any more - Sam), and LOCK
-    // HEAD sits on its own at the right-hand side.
+    // text centred under the amp (no black strip any more - Sam).
     // v0.16.2: the names row moved up to sit directly under the new stack
     // (the view icon buttons sit under the names).
+    // v0.17.3 (Sam): LOCK HEAD moved from here into the bottom bar,
+    // next to SETTINGS (editor lays it out with that cluster).
     static juce::Rectangle<int> headButton (int i) { return { 385 + i * 180, 724, 170, 26 }; }
-    static juce::Rectangle<int> lockButton() { return { 1130, 724, 124, 26 }; }
 
     // CAB view (v0.16.2): the same stack artwork (head on cab in one
     // image), drawn smaller and higher, with the mic controls in the left
@@ -592,14 +594,17 @@ private:
     {
         // v0.11: no bar behind the text any more - plain dark ink straight
         // on the room background, so it stays readable on the pastel wall.
-        g.setColour (juce::Colour (0xff43301d).withAlpha (0.92f));
-        g.setFont (F::makeFont (9.5f, true, 0.18f));
-        g.drawText ("PRESET", juce::Rectangle<int> (52, L.bar.getY() + 12, 60, 30), juce::Justification::centredLeft, false);
+        // v0.17.3 (Sam): the painted "PRESET" text is gone - the
+        // top-left corner now holds the small INPUT level knob
+        // (editor child, with its own label under it), and the
+        // preset box reads clearly enough on its own.
 
         // faint separators between the row's control groups
+        // (v0.17.3: moved with the re-spread top bar - preset group |
+        // LOAD NAM group | LOAD IR group; no status text any more)
         g.setColour (juce::Colour (0xff43301d).withAlpha (0.28f));
-        g.fillRect (584, L.bar.getY() + 10, 1, 34);
-        g.fillRect (860, L.bar.getY() + 10, 1, 34);
+        g.fillRect (652, L.bar.getY() + 10, 1, 34);
+        g.fillRect (806, L.bar.getY() + 10, 1, 34);
     }
 
     void paintStripText (juce::Graphics& g)
@@ -609,7 +614,7 @@ private:
         g.setFont (F::makeFont (9.5f, true, 0.18f));
         // clear of the strip's left rivet and of the first head button (x=214)
         g.drawText ("AMP HEAD", juce::Rectangle<int> (L.strip.getX() + 19, L.strip.getY() + 4, 74, 30), juce::Justification::centredLeft, false);
-        divider (g, AmpLayout::lockButton().getX() - 12, L.strip.getY() + 4, 30);
+        divider (g, 1118, L.strip.getY() + 4, 30);   // strip's right-end divider (was beside LOCK HEAD)
     }
 
     // v0.11: black bottom bar on every view, taken full-bleed to the left,
@@ -770,7 +775,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.17.2", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.3", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -1303,13 +1308,13 @@ private:
                     juce::Justification::centred, false);
         g.setColour (juce::Colour (0xff6e5a3c));
         g.setFont (TLMLookAndFeel::makeFont (15.0f, true, 0.06f));
-        g.drawText ("after EQ   -   ENV FILTER  >  OCTAVER  >  DOUBLER",
+        g.drawText ("after EQ   -   ENV FILTER  >  OCTAVER  >  DOUBLER   -   TREMOLO   -   SPRING",
                     juce::Rectangle<int> (0, 178, AmpLayout::W, 24),
                     juce::Justification::centred, false);
 
         for (int i = 0; i < AmpLayout::numFxs; ++i)
             paintUnitShadow (g, (float) (AmpLayout::fxsX (i) + AmpLayout::fxsW / 2),
-                             (float) (AmpLayout::fxsY + AmpLayout::fxsH + 6), 228.0f, 19.0f, 0.30f);
+                             (float) (AmpLayout::fxsY + AmpLayout::fxsH + 6), 172.0f, 17.0f, 0.30f);
 
         const float jackY = (float) AmpLayout::fxsY + AmpLayout::fxsH * 0.30f;
         for (int i = 0; i < AmpLayout::numFxs - 1; ++i)

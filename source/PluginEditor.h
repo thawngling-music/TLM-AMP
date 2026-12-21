@@ -110,22 +110,6 @@ private:
     juce::String title;
 };
 
-// v0.17.2: simple GATE control (Sam's spec): "GATE" label + on/off
-// toggle switch, one threshold knob (editor child) and a dB readout
-// underneath. This component only paints the label; the toggle, knob
-// and readout are editor children placed over it.
-class GateLabel : public juce::Component
-{
-public:
-    GateLabel() { setInterceptsMouseClicks (false, false); }
-    void paint (juce::Graphics& g) override
-    {
-        g.setColour (juce::Colour (0xff43301d));
-        g.setFont (TLMLookAndFeel::makeFont (19.0f, true, 0.12f));
-        g.drawText ("GATE", getLocalBounds(), juce::Justification::centredLeft, false);
-    }
-};
-
 // v0.17.2: the parametric EQ display - spectrum analyser behind the
 // response curve, 8 draggable band nodes (drag = freq/gain, wheel = Q,
 // double-click = band on/off). Own rendering in the TLM cream/gold
@@ -449,16 +433,36 @@ private:
     juce::ComboBox presetBox;
     juce::Array<PresetManager::Entry> entries;
 
+    // v0.17.3 (Sam): no status text after LOAD NAM / LOAD IR any
+    // more (clutter). The buttons themselves show the state - gold
+    // rim + gold text when a model/IR is loaded, plain when built-in,
+    // red text after a failed load - and the loaded name/status is
+    // on the button tooltip (tooltipWindow below). Load errors also
+    // pop a dialog (see updateNamDisplay/updateIrDisplay), since the
+    // old labels were the only place they were shown.
     juce::TextButton namLoadButton { "LOAD NAM" }, namClearButton { "X" };
-    juce::Label namLabel;
     std::unique_ptr<juce::FileChooser> namChooser;
+    juce::String lastNamErrorShown;   // dedupes the error dialog
+    juce::String lastNamDisplayText;  // change guard (timer polls IR)
 
     juce::TextButton irLoadButton { "LOAD IR" }, irClearButton { "X" };
-    juce::Label irLabel;
     std::unique_ptr<juce::FileChooser> irChooser;
+    juce::String lastIrErrorShown;
+    juce::String lastIrDisplayText;
+
+    juce::TooltipWindow tooltipWindow { this, 600 };
 
     juce::TextButton tunerButton { "TUNER" }, modeButton { "STEREO" };
     std::unique_ptr<ButtonAttachment> modeAtt;
+
+    // v0.17.3 (Sam): small INPUT / OUTPUT level knobs at the extreme
+    // top-left / top-right corners of the window, visible in every
+    // view. Duplicate controls bound to the SAME parameters as the
+    // amp head's INPUT LVL / OUTPUT knobs - no new parameters, no
+    // audio change; turning either knob moves both.
+    juce::Slider cornerInputKnob, cornerOutputKnob;
+    std::unique_ptr<SliderAttachment> cornerInputAtt, cornerOutputAtt;
+    juce::Label cornerInputLabel, cornerOutputLabel;
 
     // tuner
     TunerDisplay tunerDisplay;
@@ -471,15 +475,15 @@ private:
     // pedals: drive, compressor, chorus, delay, reverb (v0.17.1 - the
     // gate lives on the AMP view, doubler/env/octaver in the FXS view)
     std::vector<std::unique_ptr<PedalComponent>> pedals;
-    std::vector<std::unique_ptr<PedalComponent>> fxsPedals;   // env filter, octaver, doubler
+    std::vector<std::unique_ptr<PedalComponent>> fxsPedals;   // env, octaver, doubler, tremolo, spring (v0.17.3)
 
-    // v0.17.2 simple gate (Sam): "GATE" label + toggle + ONE threshold
-    // knob + dB readout, bottom-left of the AMP view. Release/depth
-    // parameters remain in state for compatibility but are not shown.
-    GateLabel gateLabel;
+    // v0.17.3 simple gate (Sam): a GATE on/off pill + small threshold
+    // knob + dB readout in the BOTTOM BAR, left of TUNER/SETTINGS, same
+    // row and height as those pills, visible in every view. Release/
+    // depth parameters remain in state for compatibility, not shown.
     juce::Slider gateThreshKnob;
     std::unique_ptr<SliderAttachment> gateThreshAtt;
-    juce::TextButton gateOnButton { "" };
+    juce::TextButton gateOnButton { "GATE" };
     std::unique_ptr<ButtonAttachment> gateOnAtt;
     juce::Label gateValueLabel;
     void refreshGateReadout();
@@ -553,6 +557,14 @@ private:
     juce::TextButton audioSettingsButton { "AUDIO / MIDI SETTINGS" };
     juce::Label audioSettingsNote;
 
+    // v0.17.3 (Sam): WINDOW SIZE selector in SETTINGS - segmented
+    // 30% / 50% / 70% / 100% of the 1280x880 design size (default
+    // 50%). The choice lives on the processor and in the plugin
+    // state; see TLMAmpAudioProcessor::windowScales.
+    juce::Label sizeLabel;
+    std::array<juce::TextButton, 4> sizeButtons;
+    void refreshSizeButtons();
+
     // --- v0.17 additions ---------------------------------------------------
     LevelMeters meters;
     juce::TextButton abButtonA { "A" }, abButtonB { "B" };
@@ -580,7 +592,7 @@ private:
 
     // SETTINGS side panels: capture models (left), amp FX + DI (right)
     SettingsPanel rtnPanel { "CAPTURE MODELS" };
-    SettingsPanel fxPanel { "AMP FX" };
+    SettingsPanel fxPanel { "AMP POLISH" };   // v0.17.3: tube/warmth + DI (tremolo/spring moved to FXS)
     juce::TextButton rtnLoadButton[2] { juce::TextButton ("LOAD A"), juce::TextButton ("LOAD B") };
     juce::TextButton rtnClearButton[2] { juce::TextButton ("X"), juce::TextButton ("X") };
     juce::Label rtnLabel[2], rtnBlendLabel, fxNoteLabel, diLabel;
@@ -590,11 +602,11 @@ private:
     void chooseRtn (int slot);
     void updateRtnDisplay();
 
-    juce::TextButton tremOnButton { "TREMOLO" }, springOnButton { "SPRING" };
-    std::unique_ptr<ButtonAttachment> tremOnAtt, springOnAtt;
-    juce::Slider tremRateKnob, tremDepthKnob, springMixKnob, tubeKnob, warmthKnob;
-    std::unique_ptr<SliderAttachment> tremRateAtt, tremDepthAtt, springMixAtt, tubeAtt, warmthAtt;
-    juce::Label tremRateLabel, tremDepthLabel, springMixLabel, tubeLabel, warmthLabel;
+    // v0.17.3: tremolo/spring controls live in the FXS view now (Sam);
+    // only tube/warmth stay in SETTINGS.
+    juce::Slider tubeKnob, warmthKnob;
+    std::unique_ptr<SliderAttachment> tubeAtt, warmthAtt;
+    juce::Label tubeLabel, warmthLabel;
     juce::TextButton diRecordButton { "RECORD DI" };
 
     // MIDI Learn: right-click any knob
