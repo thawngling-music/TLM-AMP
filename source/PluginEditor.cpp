@@ -64,7 +64,8 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     lockButton.onClick = [this] { processor.setHeadLock (lockButton.getToggleState()); };
     addAndMakeVisible (lockButton);
 
-    // ---- pedals ---------------------------------------------------------------------------------
+    // ---- pedals (v0.17.1: five - gate moved to the AMP view,
+    // doubler/env/octaver to the FXS view after EQ) ----------------------
     using Spec = PedalComponent::Spec;
     const std::vector<Spec> specs
     {
@@ -73,9 +74,9 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         // plate carries its own pattern in its own colour (plate,
         // plateKind). The printed name is the Spec name; the bypass LED
         // colour is spec.band (orange on the Overdrive, blue elsewhere).
-        { "NOISE GATE", juce::Colour (0xff7a6a62), 0, juce::Colour (0xff5aa2ff),
-          TLMParams::gateOn, { TLMParams::gateThresh, TLMParams::gateRelease, TLMParams::gateDepth }, { "THRESH", "RELEASE", "DEPTH" }, false },
-
+        // bodyIndex (i + 1) keeps each pedal's rendered artwork: the
+        // artwork set was rendered gate-first, and the gate body (0) is
+        // simply unused now.
         { "OVERDRIVE", juce::Colour (0xffa85c3a), 1, juce::Colour (0xffff8c3a),
           TLMParams::driveOn, { TLMParams::drive, TLMParams::driveTone, TLMParams::driveLevel }, { "GAIN", "TONE", "VOLUME" }, false },
 
@@ -89,43 +90,72 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
           TLMParams::delayOn, { TLMParams::dtime, TLMParams::dmix, TLMParams::dfb }, { "TIME", "MIX", "REPEATS" }, false },
 
         { "REVERB", juce::Colour (0xffb28e60), 5, juce::Colour (0xff5aa2ff),
-          TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" }, false },
-
-        // v0.17 pedals (code-drawn bodies in the same language)
-        { "DOUBLER", juce::Colour (0xff4e7a7a), 3, juce::Colour (0xff5aa2ff),
-          TLMParams::doublerOn, { TLMParams::doublerMix, TLMParams::doublerDetune, TLMParams::doublerWidth }, { "MIX", "DETUNE", "WIDTH" }, false },
-
-        { "ENV FILTER", juce::Colour (0xff8a5a8e), 1, juce::Colour (0xff5aa2ff),
-          TLMParams::envOn, { TLMParams::envSens, TLMParams::envFreq, TLMParams::envReso }, { "SENS", "FREQ", "RESO" }, false },
-
-        { "OCTAVER", juce::Colour (0xff5a4e7a), 4, juce::Colour (0xff5aa2ff),
-          TLMParams::octOn, { TLMParams::octMix, TLMParams::octTone, TLMParams::octLevel }, { "MIX", "TONE", "LEVEL" }, false }
+          TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" }, false }
     };
 
     for (size_t i = 0; i < specs.size(); ++i)
     {
-        pedals.push_back (std::make_unique<PedalComponent> (processor.apvts, specs[i], this, this, (int) i));
+        pedals.push_back (std::make_unique<PedalComponent> (processor.apvts, specs[i], this, this, (int) i + 1));
         addAndMakeVisible (*pedals.back());
     }
+
+    // ---- FXS view units (v0.17.1): ENV FILTER -> OCTAVER -> DOUBLER,
+    // in chain order; code-drawn bodies (bodyIndex >= 6), not draggable.
+    const std::vector<Spec> fxsSpecs
+    {
+        { "ENV FILTER", juce::Colour (0xff8a5a8e), 1, juce::Colour (0xff5aa2ff),
+          TLMParams::envOn, { TLMParams::envSens, TLMParams::envFreq, TLMParams::envReso }, { "SENS", "FREQ", "RESO" }, false },
+
+        { "OCTAVER", juce::Colour (0xff5a4e7a), 4, juce::Colour (0xff5aa2ff),
+          TLMParams::octOn, { TLMParams::octMix, TLMParams::octTone, TLMParams::octLevel }, { "MIX", "TONE", "LEVEL" }, false },
+
+        { "DOUBLER", juce::Colour (0xff4e7a7a), 3, juce::Colour (0xff5aa2ff),
+          TLMParams::doublerOn, { TLMParams::doublerMix, TLMParams::doublerDetune, TLMParams::doublerWidth }, { "MIX", "DETUNE", "WIDTH" }, false }
+    };
+
+    for (size_t i = 0; i < fxsSpecs.size(); ++i)
+    {
+        fxsPedals.push_back (std::make_unique<PedalComponent> (processor.apvts, fxsSpecs[i], this, nullptr, 6 + (int) i));
+        addChildComponent (*fxsPedals.back());   // applyView() reveals them on the FXS view
+    }
+
+    // ---- gate cluster (v0.17.1, AMP view): THRESH + RELEASE + DEPTH +
+    // ON, on the old gate pedal's parameters.
+    addChildComponent (gatePanel);
+    setupUnitKnob (gateThreshKnob,  TLMParams::gateThresh,  gateThreshAtt);
+    setupUnitKnob (gateReleaseKnob, TLMParams::gateRelease, gateReleaseAtt);
+    setupUnitKnob (gateDepthKnob,   TLMParams::gateDepth,   gateDepthAtt);
+    gateOnButton.getProperties().set ("flatBar", 1);
+    gateOnButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+    gateOnButton.setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffd9bc7c));
+    gateOnButton.setClickingTogglesState (true);
+    addChildComponent (gateOnButton);
+    gateOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::gateOn, gateOnButton);
 
     pedalOrder = processor.getPedalOrder();   // v0.8: restore the saved visual pedal order
     for (auto& ped : pedals)
         for (auto& k : ped->knobs)
             k.addMouseListener (this, false);   // v0.17 MIDI Learn right-click
+    for (auto& ped : fxsPedals)
+        for (auto& k : ped->knobs)
+            k.addMouseListener (this, false);
 
     // ---- view switcher: AMP | PEDALS | EQ pills under the title, SETTINGS in the bottom bar ----
     ampViewButton.setClickingTogglesState (true);
     pedalsViewButton.setClickingTogglesState (true);
     eqViewButton.setClickingTogglesState (true);
     cabViewButton.setClickingTogglesState (true);
+    fxsViewButton.setClickingTogglesState (true);
     ampViewButton.onClick    = [this] { view = View::amp;    applyView(); };
     pedalsViewButton.onClick = [this] { view = View::pedals; applyView(); };
     eqViewButton.onClick     = [this] { view = View::eq;     applyView(); };
     cabViewButton.onClick    = [this] { view = View::cab;    applyView(); };
+    fxsViewButton.onClick    = [this] { view = View::fxs;    applyView(); };
     addAndMakeVisible (ampViewButton);
     addAndMakeVisible (pedalsViewButton);
     addAndMakeVisible (eqViewButton);
     addAndMakeVisible (cabViewButton);
+    addAndMakeVisible (fxsViewButton);
 
     // v0.16.2: the view switcher is the icon row under the amp stack in
     // Sam's approved preview - the LookAndFeel draws the line icon for
@@ -134,7 +164,8 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     ampViewButton.getProperties().set ("viewIcon", 1);
     cabViewButton.getProperties().set ("viewIcon", 2);
     eqViewButton.getProperties().set ("viewIcon", 3);
-    for (auto* b : { &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton })
+    fxsViewButton.getProperties().set ("viewIcon", 4);
+    for (auto* b : { &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton, &fxsViewButton })
     {
         b->getProperties().set ("viewPill", 1);
         b->setButtonText ({});
@@ -142,7 +173,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
 
     // the selected pill reads gold (TLMLookAndFeel uses textColourOnId for toggled flat buttons)
     {
-        juce::TextButton* pills[4] = { &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton };
+        juce::TextButton* pills[5] = { &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton, &fxsViewButton };
         for (auto* b : pills)
             b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
     }
@@ -271,7 +302,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     {
         const auto barText = juce::Colour (0xfff5eeda);
         for (auto* b : { &prevButton, &nextButton, &saveButton, &saveAsButton, &deleteButton, &namLoadButton, &namClearButton, &irLoadButton, &irClearButton, &tunerButton, &modeButton,
-                         &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton, &settingsButton })
+                         &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton, &fxsViewButton, &settingsButton })
         {
             b->getProperties().set ("flatBar", 1);   // TLMLookAndFeel draws these flat (see isFlatBarButton)
             b->setColour (juce::TextButton::textColourOffId, barText);
@@ -300,7 +331,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // (re-assert after the flat-bar styling above, which sets both text
     // colours on every bar button including the pills)
     {
-        juce::TextButton* pills[4] = { &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton };
+        juce::TextButton* pills[5] = { &ampViewButton, &pedalsViewButton, &eqViewButton, &cabViewButton, &fxsViewButton };
         for (auto* b : pills)
             b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
     }
@@ -541,11 +572,12 @@ void TLMAmpAudioProcessorEditor::applyView()
     const bool pedalsView = (view == View::pedals);
     const bool eq     = (view == View::eq);
     const bool cab    = (view == View::cab);
+    const bool fxs    = (view == View::fxs);
 
     if (view != View::settings)
         lastMainView = view;   // SETTINGS toggles back to here
 
-    backdrop.setViewMode (amp ? 0 : pedalsView ? 1 : view == View::settings ? 2 : eq ? 3 : 4);
+    backdrop.setViewMode (amp ? 0 : pedalsView ? 1 : view == View::settings ? 2 : eq ? 3 : cab ? 4 : 5);
     backdrop.setEqUnit (eqUnit,
                         processor.apvts.getRawParameterValue (TLMParams::paraOn)->load() > 0.5f,
                         processor.apvts.getRawParameterValue (TLMParams::pultOn)->load() > 0.5f);
@@ -565,6 +597,17 @@ void TLMAmpAudioProcessorEditor::applyView()
         p->setVisible (pedalsView);
     if (pedalsView)
         layoutPedals();
+
+    // FXS view (v0.17.1)
+    for (auto& p : fxsPedals)
+        p->setVisible (fxs);
+
+    // gate cluster: AMP view only (v0.17.1)
+    gatePanel.setVisible (amp);
+    gateThreshKnob.setVisible (amp);
+    gateReleaseKnob.setVisible (amp);
+    gateDepthKnob.setVisible (amp);
+    gateOnButton.setVisible (amp);
 
     // EQ view: the unit switch + the shown unit's controls
     paraUnitButton.setVisible (eq);
@@ -628,6 +671,7 @@ void TLMAmpAudioProcessorEditor::applyView()
     pedalsViewButton.setToggleState (pedalsView, juce::dontSendNotification);
     eqViewButton.setToggleState (eq, juce::dontSendNotification);
     cabViewButton.setToggleState (cab, juce::dontSendNotification);
+    fxsViewButton.setToggleState (fxs, juce::dontSendNotification);
     settingsButton.setToggleState (view == View::settings, juce::dontSendNotification);
 }
 
@@ -678,7 +722,7 @@ void TLMAmpAudioProcessorEditor::pedalDragEnded (PedalComponent& pedal)
     }
 
     // rebuild the order: remove the dragged pedal, insert it at the target slot
-    std::array<int, 9> next;
+    std::array<int, 5> next;
     int w = 0;
     for (int slot = 0; slot < AmpLayout::numPedals; ++slot)
     {
@@ -820,12 +864,28 @@ void TLMAmpAudioProcessorEditor::resized()
     modeButton.setBounds (sc ({ 1168, y, 72, h }));
 
     // view switcher (v0.16.2): the icon row under the head names, which
-    // sit under the amp stack (v0.13 order: PEDALS | AMP | CAB | EQ,
-    // following the signal chain)
-    pedalsViewButton.setBounds (sc ({ 521, 762, 52, 38 }));
-    ampViewButton.setBounds (sc ({ 583, 762, 52, 38 }));
-    cabViewButton.setBounds (sc ({ 645, 762, 52, 38 }));
-    eqViewButton.setBounds (sc ({ 707, 762, 52, 38 }));
+    // sit under the amp stack (order follows the signal chain:
+    // PEDALS | AMP | CAB | EQ | FXS since v0.17.1)
+    pedalsViewButton.setBounds (sc ({ 490, 762, 52, 38 }));
+    ampViewButton.setBounds (sc ({ 552, 762, 52, 38 }));
+    cabViewButton.setBounds (sc ({ 614, 762, 52, 38 }));
+    eqViewButton.setBounds (sc ({ 676, 762, 52, 38 }));
+    fxsViewButton.setBounds (sc ({ 738, 762, 52, 38 }));
+
+    // FXS view units (v0.17.1)
+    for (int i = 0; i < (int) fxsPedals.size(); ++i)
+        fxsPedals[(size_t) i]->setBounds (sc ({ AmpLayout::fxsX (i), AmpLayout::fxsY,
+                                                AmpLayout::fxsW, AmpLayout::fxsH }));
+
+    // gate cluster (v0.17.1): panel + knobs + ON, bottom-left of AMP view
+    {
+        const auto gp = AmpLayout::gatePanel();
+        gatePanel.setBounds (sc (gp));
+        gateThreshKnob.setBounds  (sc (juce::Rectangle<int> (56, 56).withCentre ({ gp.getX() + 128, gp.getY() + 34 })));
+        gateReleaseKnob.setBounds (sc (juce::Rectangle<int> (44, 44).withCentre ({ gp.getX() + 212, gp.getY() + 34 })));
+        gateDepthKnob.setBounds   (sc (juce::Rectangle<int> (44, 44).withCentre ({ gp.getX() + 292, gp.getY() + 34 })));
+        gateOnButton.setBounds    (sc ({ gp.getX() + 344, gp.getY() + 22, 60, 36 }));
+    }
 
     // TUNER and SETTINGS live in the bottom bar, at its left; the
     // "DEVELOPED BY Thawng Ling" credit is drawn at its right by the backdrop.
@@ -939,11 +999,13 @@ void TLMAmpAudioProcessorEditor::timerCallback()
 {
     for (auto& p : pedals)
         p->pollLed();
+    for (auto& p : fxsPedals)
+        p->pollLed();
 
     // v0.14: the compressor pedal's main LED row shows the INPUT SIGNAL
-    // level (Sam) - pedal index 2 = Compressor.
-    if (pedals.size() > 2)
-        pedals[2]->setSignalDb (processor.compInDb.load());
+    // level (Sam) - pedal index 1 = Compressor (v0.17.1: gate left the row).
+    if (pedals.size() > 1)
+        pedals[1]->setSignalDb (processor.compInDb.load());
 
     // v0.13: keep the EQ backdrop's unit lamps in sync with the parameters
     backdrop.setEqUnit (eqUnit,

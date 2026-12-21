@@ -40,10 +40,19 @@ struct AmpLayout
 
     // on the pedals view, a channel above the enclosures (y 308..330) carries
     // the patch cables between pedals
-    static constexpr int numPedals = 9, pedalW = 118, pedalH = 224, pedalGap = 14, pedalY = 340;   // v0.17: nine pedals in one tidy row (was six at 158x300)
+    static constexpr int numPedals = 5, pedalW = 168, pedalH = 318, pedalGap = 26, pedalY = 300;   // v0.17.1: five pedals (gate -> AMP view, doubler/env/octaver -> FXS)
     static constexpr int pedalJackIn = 0;                  // v0.15: the input jack is the pedal's left edge (side jacks now)
     static constexpr int pedalJackOut = pedalW;            // v0.15: the output jack is the pedal's right edge
     static int pedalX (int i) { return (W - (numPedals * pedalW + (numPedals - 1) * pedalGap)) / 2 + i * (pedalW + pedalGap); }
+
+    // v0.17.1 FXS view: three larger units (ENV FILTER / OCTAVER /
+    // DOUBLER) standing on the room floor like the pedals.
+    static constexpr int numFxs = 3, fxsW = 210, fxsH = 398, fxsGap = 90, fxsY = 260;
+    static int fxsX (int i) { return (W - (numFxs * fxsW + (numFxs - 1) * fxsGap)) / 2 + i * (fxsW + fxsGap); }
+
+    // v0.17.1 gate cluster on the AMP view (bottom-left, clear of the
+    // head-names row and the view icon row).
+    static juce::Rectangle<int> gatePanel() { return { 36, 748, 424, 80 }; }
 
     float colWidth() const { return ((float) plate.getWidth() - 32.0f - jackW) / (float) numCols; }
 
@@ -257,6 +266,10 @@ public:
         if (viewMode == 1)
         {
             paintPedalFloor (g);
+        }
+        else if (viewMode == 5)
+        {
+            paintFxsFloor (g);
         }
         else if (viewMode == 2)
         {
@@ -786,7 +799,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.17.0", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.1", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -1308,6 +1321,53 @@ private:
         paintPatchCables (g);
     }
 
+    // v0.17.1 FXS view floor: title, chain caption, unit shadows and
+    // patch cables between the three FXS units (same language as the
+    // pedal floor; the units themselves are editor components).
+    void paintFxsFloor (juce::Graphics& g)
+    {
+        g.setColour (juce::Colour (0xff43301d));
+        g.setFont (TLMLookAndFeel::makeFont (40.0f, true, 0.10f));
+        g.drawText ("FXS", juce::Rectangle<int> (0, 118, AmpLayout::W, 52),
+                    juce::Justification::centred, false);
+        g.setColour (juce::Colour (0xff6e5a3c));
+        g.setFont (TLMLookAndFeel::makeFont (15.0f, true, 0.06f));
+        g.drawText ("after EQ   -   ENV FILTER  >  OCTAVER  >  DOUBLER",
+                    juce::Rectangle<int> (0, 178, AmpLayout::W, 24),
+                    juce::Justification::centred, false);
+
+        for (int i = 0; i < AmpLayout::numFxs; ++i)
+            paintUnitShadow (g, (float) (AmpLayout::fxsX (i) + AmpLayout::fxsW / 2),
+                             (float) (AmpLayout::fxsY + AmpLayout::fxsH + 6), 228.0f, 19.0f, 0.30f);
+
+        const float jackY = (float) AmpLayout::fxsY + AmpLayout::fxsH * 0.30f;
+        for (int i = 0; i < AmpLayout::numFxs - 1; ++i)
+        {
+            const float outX = (float) (AmpLayout::fxsX (i)     + AmpLayout::fxsW);
+            const float inX  = (float) (AmpLayout::fxsX (i + 1));
+            for (auto r : { juce::Rectangle<float> (outX - 2.0f,  jackY - 7.0f, 12.0f, 14.0f),
+                            juce::Rectangle<float> (inX - 10.0f, jackY - 7.0f, 12.0f, 14.0f) })
+            {
+                g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe8c46e), r.getX(), r.getY(),
+                                                         juce::Colour (0xff8c6a28), r.getX(), r.getBottom(), false));
+                g.fillRoundedRectangle (r, 3.0f);
+                g.setColour (juce::Colour (0xff140e06).withAlpha (0.5f));
+                g.drawRoundedRectangle (r, 3.0f, 0.8f);
+            }
+            juce::Path cable;
+            cable.startNewSubPath (outX + 8.0f, jackY);
+            cable.cubicTo (outX + 16.0f, jackY + 58.0f, inX - 16.0f, jackY + 58.0f, inX - 8.0f, jackY);
+            g.setColour (juce::Colours::black.withAlpha (0.35f));
+            g.strokePath (cable, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
+                          juce::AffineTransform::translation (1.5f, 2.5f));
+            g.setColour (juce::Colour (0xff26242a));
+            g.strokePath (cable, juce::PathStrokeType (4.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (juce::Colours::white.withAlpha (0.18f));
+            g.strokePath (cable, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
+                          juce::AffineTransform::translation (-1.0f, -1.2f));
+        }
+    }
+
     // Patch cables between the pedals' SIDE jacks (v0.15): gold plug
     // barrels protruding from the body edges, one dark cable sagging
     // between each pair. Drawn in the backdrop, behind the pedals, so
@@ -1354,7 +1414,7 @@ private:
     juce::Image stickerImage;
     juce::Image stackImages[3];   // v0.16.2: one rendered head-on-cab stack artwork per voice
     float uiScale = 1.0f;       // v0.10: editor resize scale (design space is 1280x880)
-    int viewMode = 0;           // 0 amp, 1 pedals, 2 settings, 3 EQ, 4 cab
+    int viewMode = 0;           // 0 amp, 1 pedals, 2 settings, 3 EQ, 4 cab, 5 FXS
     int eqUnit = 0;             // v0.13 EQ view: 0 = parametric, 1 = Pultec
     bool eqParaOn = false, eqPultOn = false;
 };

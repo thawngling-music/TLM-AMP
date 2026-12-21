@@ -40,47 +40,58 @@ namespace tlm17
 // f at the midpoint. One sample of group delay is inherent to the method;
 // it runs inside the oversampled sections, so at 4x it is a quarter of a
 // host sample and is not separately reported.
+//
+// v0.17.1 fix: the antiderivative arithmetic is DOUBLE precision. In float,
+// logCosh() suffers catastrophic cancellation near zero (terms of ~0.69
+// cancelling to ~1e-4), leaving ~1e-7 absolute error in F; dividing that by
+// the tiny sample-to-sample differences of near-silence (dx ~ 1e-5..1e-4
+// inside the oversampled sections) manufactured constant hiss/crackle
+// ~25 dB above the input noise floor, worst on the Clean head. Double
+// precision makes the same computation exact to ~1e-16, so silence stays
+// silent and hiss passes at its true level. The waveshaper maths and the
+// aliasing benefit are unchanged.
 struct AdaaTanh
 {
     // f(x) = tanh(x + bias) - tanh(bias);  F(x) = logcosh(x + bias) - x*tanh(bias)
-    float bias = 0.0f;
-    float prevX = 0.0f;
-    float prevF = 0.0f;
-    bool  primed = false;
+    double bias = 0.0;
+    double tanhBias = 0.0;
+    double prevX = 0.0;
+    bool   primed = false;
 
-    void reset() { primed = false; prevX = prevF = 0.0f; }
-    void setBias (float b) { bias = b; }
+    void reset() { primed = false; prevX = 0.0; }
+    void setBias (float b) { bias = (double) b; tanhBias = std::tanh (bias); }
 
-    static float logCosh (float x)
+    static double logCosh (double x)
     {
-        const float ax = std::abs (x);
+        const double ax = std::abs (x);
         // log(cosh(x)) = |x| - log(2) + log1p(exp(-2|x|)) - stable for large |x|
-        return ax - 0.6931471805599453f + std::log1p (std::exp (-2.0f * ax));
+        return ax - 0.6931471805599453 + std::log1p (std::exp (-2.0 * ax));
     }
 
-    float antiderivative (float x) const
+    double antiderivative (double x) const
     {
-        return logCosh (x + bias) - x * std::tanh (bias);
+        return logCosh (x + bias) - x * tanhBias;
     }
 
-    float process (float x)
+    float process (float xf)
     {
-        float y;
+        const double x = (double) xf;
+        double y;
         if (! primed)
         {
-            y = std::tanh (x + bias) - std::tanh (bias);
+            y = std::tanh (x + bias) - tanhBias;
             primed = true;
         }
         else
         {
-            const float dx = x - prevX;
-            if (std::abs (dx) < 1.0e-5f)
-                y = std::tanh (0.5f * (x + prevX) + bias) - std::tanh (bias);
+            const double dx = x - prevX;
+            if (std::abs (dx) < 1.0e-5)
+                y = std::tanh (0.5 * (x + prevX) + bias) - tanhBias;
             else
                 y = (antiderivative (x) - antiderivative (prevX)) / dx;
         }
         prevX = x;
-        return y;
+        return (float) y;
     }
 };
 

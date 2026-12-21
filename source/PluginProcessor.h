@@ -256,16 +256,17 @@ public:
     void setHeadLock (bool on) { headLock = on; }
     bool isHeadLocked() const { return headLock.load(); }
 
-    // PEDAL ORDER (v0.8, nine pedals since v0.17): the on-screen order of
-    // the pedal units, as a permutation of the pedal indices 0..8 (gate,
-    // drive, comp, chorus, delay, reverb, doubler, env filter, octaver);
-    // pedalOrder[slot] = pedal shown in that slot. VISUAL ONLY - the audio
-    // chain order is fixed whatever order the pedals are displayed in.
-    // Persisted as the "pedalOrder" state property; pre-v0.17 six-pedal
-    // orders are migrated by appending the three new pedals. Message
-    // thread only (editor + state I/O).
-    std::array<int, 9> getPedalOrder() const { return pedalOrder; }
-    void setPedalOrder (const std::array<int, 9>& order);
+    // PEDAL ORDER (v0.8; five pedals since v0.17.1 - the gate moved to
+    // the AMP view and doubler/env/octaver to the FXS view): the on-screen
+    // order of the pedal units, as a permutation of the pedal indices
+    // 0..4 (drive, comp, chorus, delay, reverb); pedalOrder[slot] = pedal
+    // shown in that slot. VISUAL ONLY - the audio chain order is fixed
+    // whatever order the pedals are displayed in. Persisted as the
+    // "pedalOrder" state property; older six- and nine-pedal orders are
+    // migrated by dropping the units that left the row, keeping the
+    // relative order of the five that remain. Message thread only.
+    std::array<int, 5> getPedalOrder() const { return pedalOrder; }
+    void setPedalOrder (const std::array<int, 5>& order);
 
     // Tuner: while on, the output is muted and the raw input is tapped into a ring buffer for the editor.
     static constexpr int tunerBufSize = 8192;
@@ -330,7 +331,7 @@ private:
 
     // Tuner tap
     std::atomic<bool> headLock { false };
-    std::array<int, 9> pedalOrder { 0, 1, 2, 3, 4, 5, 6, 7, 8 };   // v0.8/v0.17 visual pedal order
+    std::array<int, 5> pedalOrder { 0, 1, 2, 3, 4 };   // v0.17.1 visual pedal order (drive..reverb)
     std::atomic<bool> tunerOn { false };
     std::array<std::atomic<float>, tunerBufSize> tunerBuf {};
     std::atomic<int> tunerWrite { 0 };
@@ -365,9 +366,12 @@ private:
     tlm17::AirWarm airWarm;
     tlm17::Tremolo tremFx;
     tlm17::AirVerbity springFx;
+    // v0.17.1 FXS section (after EQ): env filter -> octaver -> doubler.
+    // Env/octaver are mono algorithms, so the stereo block runs one
+    // instance per channel.
     tlm17::Doubler doublerFx;
-    tlm17::EnvelopeFilter envFx;
-    tlm17::Octaver octFx;
+    tlm17::EnvelopeFilter envFxL, envFxR;
+    tlm17::Octaver octFxL, octFxR;
     juce::AudioBuffer<float> rtnScratch, springScratchL, springScratchR, monoScratchR;
     float lastToneBass = 1e9f, lastToneMid = 1e9f, lastToneTreble = 1e9f;
     // v0.17 RTNeural models A/B

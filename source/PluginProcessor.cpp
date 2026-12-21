@@ -30,20 +30,24 @@ namespace
     // knob 0..10 (5 = flat) -> dB
     inline float knobToDb (float v, float dbPerStep) { return (v - 5.0f) * dbPerStep; }
 
-    // --- v0.8 visual pedal order (nine pedals since v0.17): "0,1,...,8" ----
-    bool isValidPedalOrder (const std::array<int, 9>& order)
+    // --- visual pedal order (v0.8; five pedals since v0.17.1) ----------
+    // Current indices: 0 drive, 1 comp, 2 chorus, 3 delay, 4 reverb.
+    // Older state stored six pedals (0 gate, 1 drive .. 5 reverb) or nine
+    // (plus 6 doubler, 7 env filter, 8 octaver). Migration keeps the five
+    // remaining pedals in their saved relative order, renumbered 0..4.
+    bool isValidPedalOrder (const std::array<int, 5>& order)
     {
-        std::array<bool, 9> seen {};
+        std::array<bool, 5> seen {};
         for (int v : order)
         {
-            if (v < 0 || v >= 9 || seen[(size_t) v])
+            if (v < 0 || v >= 5 || seen[(size_t) v])
                 return false;
             seen[(size_t) v] = true;
         }
         return true;
     }
 
-    juce::String pedalOrderToString (const std::array<int, 9>& order)
+    juce::String pedalOrderToString (const std::array<int, 5>& order)
     {
         juce::StringArray parts;
         for (int v : order)
@@ -51,22 +55,34 @@ namespace
         return parts.joinIntoString (",");
     }
 
-    // Returns false (leaving `out` untouched) for anything that is not a
-    // permutation of 0..8, so corrupt state can never break the pedal row.
-    // Pre-v0.17 state stored six pedals; those orders migrate by appending
-    // the three new pedals (6,7,8) at the end.
-    bool pedalOrderFromString (const juce::String& text, std::array<int, 9>& out)
+    // Returns false (leaving `out` untouched) for anything that does not
+    // migrate to a permutation of 0..4, so corrupt state can never break
+    // the pedal row.
+    bool pedalOrderFromString (const juce::String& text, std::array<int, 5>& out)
     {
         auto parts = juce::StringArray::fromTokens (text, ",", "");
-        if (parts.size() != 9 && parts.size() != 6)
+        if (parts.size() != 5 && parts.size() != 6 && parts.size() != 9)
             return false;
 
-        std::array<int, 9> parsed { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
-        for (int i = 0; i < parts.size(); ++i)
-            parsed[(size_t) i] = parts[i].getIntValue();
-        if (parts.size() == 6)
+        std::array<int, 5> parsed { 0, 1, 2, 3, 4 };
+        if (parts.size() == 5)
         {
-            parsed[6] = 6; parsed[7] = 7; parsed[8] = 8;
+            for (int i = 0; i < 5; ++i)
+                parsed[(size_t) i] = parts[i].getIntValue();
+        }
+        else
+        {
+            // legacy numbering: keep drive..reverb (old 1..5), drop the
+            // gate (0) and the FXS units (6..8), renumber to 0..4
+            int w = 0;
+            for (int i = 0; i < parts.size(); ++i)
+            {
+                const int v = parts[i].getIntValue();
+                if (v >= 1 && v <= 5 && w < 5)
+                    parsed[(size_t) w++] = v - 1;
+            }
+            if (w != 5)
+                return false;
         }
 
         if (! isValidPedalOrder (parsed))
@@ -395,8 +411,8 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     springFx.prepare (sr);
     springFx.setParams (0.45f, 0.55f, 0.35f, 1.0f);   // D=1: core returns wet only
     doublerFx.prepare (sr);
-    envFx.prepare (sr);
-    octFx.prepare (sr);
+    envFxL.prepare (sr); envFxR.prepare (sr);
+    octFxL.prepare (sr); octFxR.prepare (sr);
     adaaStage1.reset(); adaaStage2.reset(); adaaStage3.reset(); adaaDrive.reset();
     rtnScratch.setSize (1, preparedMaxBlock);
     springScratchL.setSize (1, preparedMaxBlock);
@@ -540,11 +556,17 @@ void TLMAmpAudioProcessor::updateParameters()
     doublerFx.mix    = juce::jlimit (0.0f, 1.0f, p.doublerMix->load() / 10.0f);
     doublerFx.detune = juce::jlimit (0.0f, 1.0f, p.doublerDetune->load() / 10.0f);
     doublerFx.width  = juce::jlimit (0.0f, 1.0f, p.doublerWidth->load() / 10.0f);
-    envFx.sens = juce::jlimit (0.0f, 1.0f, p.envSens->load() / 10.0f);
-    envFx.freq = juce::jlimit (0.0f, 1.0f, p.envFreq->load() / 10.0f);
-    envFx.reso = juce::jlimit (0.0f, 1.0f, p.envReso->load() / 10.0f);
-    octFx.mix  = juce::jlimit (0.0f, 1.0f, p.octMix->load() / 10.0f);
-    octFx.tone = juce::jlimit (0.0f, 1.0f, p.octTone->load() / 10.0f);
+    for (auto* e : { &envFxL, &envFxR })
+    {
+        e->sens = juce::jlimit (0.0f, 1.0f, p.envSens->load() / 10.0f);
+        e->freq = juce::jlimit (0.0f, 1.0f, p.envFreq->load() / 10.0f);
+        e->reso = juce::jlimit (0.0f, 1.0f, p.envReso->load() / 10.0f);
+    }
+    for (auto* o : { &octFxL, &octFxR })
+    {
+        o->mix  = juce::jlimit (0.0f, 1.0f, p.octMix->load() / 10.0f);
+        o->tone = juce::jlimit (0.0f, 1.0f, p.octTone->load() / 10.0f);
+    }
 
     // Cab voicing network (built-in amp only). cabHP is fixed (set in prepareToPlay).
     {
@@ -819,20 +841,6 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         gateGain = 1.0f; gateOpen = true; gateEnv = 0.0f;
     }
 
-    // 1.5) v0.17 octaver + envelope filter pedals (pre-drive, mono).
-    // Both default off; while off the signal is untouched.
-    if (p.octOn->load() > 0.5f)
-    {
-        const float lvl = 0.4f + (p.octLevel->load() / 10.0f) * 1.2f;
-        for (int i = 0; i < numSamples; ++i)
-            mono[i] = octFx.processSample (mono[i]) * lvl;
-    }
-    if (p.envOn->load() > 0.5f)
-    {
-        for (int i = 0; i < numSamples; ++i)
-            mono[i] = envFx.processSample (mono[i]) * 1.1f;
-    }
-
     // 2) Drive pedal (tube-screamer style: bass stays clean, upper band is
     // clipped; v0.17: Signalsmith 2x FIR oversampling + ADAA waveshaper)
     if (p.driveOn->load() > 0.5f && numSamples <= driveScratch.getNumSamples())
@@ -1104,7 +1112,7 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
-    // 6.3) v0.17 amp tremolo + spring reverb + doubler. All default off.
+    // 6.3) v0.17 amp tremolo + spring reverb. Both default off.
     if (p.tremOn->load() > 0.5f)
     {
         for (int i = 0; i < numSamples; ++i)
@@ -1135,23 +1143,6 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 right[i] += sR[i] * mix;
         }
     }
-    if (p.doublerOn->load() > 0.5f)
-    {
-        if (right != nullptr)
-        {
-            doublerFx.process (left, right, numSamples);
-        }
-        else if (numSamples <= monoScratchR.getNumSamples())
-        {
-            float* rScratch = monoScratchR.getWritePointer (0);
-            for (int i = 0; i < numSamples; ++i)
-                rScratch[i] = left[i];
-            doublerFx.process (left, rScratch, numSamples);
-            for (int i = 0; i < numSamples; ++i)
-                left[i] = 0.5f * (left[i] + rScratch[i]);
-        }
-    }
-
     // Chorus
     if (p.chorusOn->load() > 0.5f && chorusAmt > 0.001f)
         chorusFx.process (left, right, numSamples);
@@ -1223,6 +1214,43 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             float* d = buffer.getWritePointer (ch);
             for (int i = 0; i < numSamples; ++i)
                 d[i] = (std::tanh (d[i] * 1.12f + bias) - biasComp) * 0.95f;
+        }
+    }
+
+    // 6.7) FXS section (v0.17.1, Sam): ENV FILTER -> OCTAVER -> DOUBLER,
+    // after the EQ, before warmth/output. All default off; while off the
+    // signal is untouched. Env/octaver run one instance per channel.
+    if (p.envOn->load() > 0.5f)
+    {
+        for (int i = 0; i < numSamples; ++i)
+            left[i] = envFxL.processSample (left[i]) * 1.1f;
+        if (right != nullptr)
+            for (int i = 0; i < numSamples; ++i)
+                right[i] = envFxR.processSample (right[i]) * 1.1f;
+    }
+    if (p.octOn->load() > 0.5f)
+    {
+        const float lvl = 0.4f + (p.octLevel->load() / 10.0f) * 1.2f;
+        for (int i = 0; i < numSamples; ++i)
+            left[i] = octFxL.processSample (left[i]) * lvl;
+        if (right != nullptr)
+            for (int i = 0; i < numSamples; ++i)
+                right[i] = octFxR.processSample (right[i]) * lvl;
+    }
+    if (p.doublerOn->load() > 0.5f)
+    {
+        if (right != nullptr)
+        {
+            doublerFx.process (left, right, numSamples);
+        }
+        else if (numSamples <= monoScratchR.getNumSamples())
+        {
+            float* rScratch = monoScratchR.getWritePointer (0);
+            for (int i = 0; i < numSamples; ++i)
+                rScratch[i] = left[i];
+            doublerFx.process (left, rScratch, numSamples);
+            for (int i = 0; i < numSamples; ++i)
+                left[i] = 0.5f * (left[i] + rScratch[i]);
         }
     }
 
@@ -1405,9 +1433,9 @@ juce::AudioProcessorEditor* TLMAmpAudioProcessor::createEditor()
     return new TLMAmpAudioProcessorEditor (*this);
 }
 
-void TLMAmpAudioProcessor::setPedalOrder (const std::array<int, 9>& order)
+void TLMAmpAudioProcessor::setPedalOrder (const std::array<int, 5>& order)
 {
-    // Ignore anything that is not a permutation of 0..8 (identity stays the fallback).
+    // Ignore anything that is not a permutation of 0..4 (identity stays the fallback).
     if (isValidPedalOrder (order))
         pedalOrder = order;
 }

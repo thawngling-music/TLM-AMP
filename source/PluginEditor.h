@@ -110,6 +110,38 @@ private:
     juce::String title;
 };
 
+// v0.17.1: the noise gate's AMP-view panel (Sam: gate is no longer a
+// stompbox - a simple control cluster in the cream/gold language).
+// Paints the dark rounded panel + captions; the editor places the real
+// knobs and ON toggle on top. Design space 424x80, scaled by bounds.
+class GatePanel : public juce::Component
+{
+public:
+    GatePanel() { setInterceptsMouseClicks (false, false); }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat();
+        const float u = b.getWidth() / 424.0f;   // design scale
+        g.setColour (juce::Colours::black.withAlpha (0.82f));
+        g.fillRoundedRectangle (b.reduced (0.5f), 12.0f * u);
+        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.65f));
+        g.drawRoundedRectangle (b.reduced (0.5f), 12.0f * u, 1.2f);
+        g.setColour (juce::Colour (0xffd9bc7c));
+        g.setFont (TLMLookAndFeel::makeFont (17.0f * u, true, 0.10f));
+        g.drawText ("GATE", juce::Rectangle<int> ((int) (18 * u), 0, (int) (72 * u), getHeight()),
+                    juce::Justification::centredLeft, false);
+        g.setColour (juce::Colour (0xfff5eeda));
+        g.setFont (TLMLookAndFeel::makeFont (10.0f * u, true, 0.08f));
+        const struct { float cx; const char* t; } caps[] = {
+            { 128.0f, "THRESH" }, { 212.0f, "RELEASE" }, { 292.0f, "DEPTH" } };
+        for (auto c : caps)
+            g.drawText (c.t, juce::Rectangle<int> ((int) ((c.cx - 42.0f) * u), (int) (62.0f * u),
+                                                   (int) (84.0f * u), (int) (16.0f * u)),
+                        juce::Justification::centred, false);
+    }
+};
+
 class TLMAmpAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    public juce::FileDragAndDropTarget,
                                    public PedalDragHandler,
@@ -201,12 +233,23 @@ private:
     bool haveNote = false;
     int silentFrames = 0, tickCount = 0;
 
-    // pedals: gate, drive, compressor, chorus, delay, reverb
+    // pedals: drive, compressor, chorus, delay, reverb (v0.17.1 - the
+    // gate lives on the AMP view, doubler/env/octaver in the FXS view)
     std::vector<std::unique_ptr<PedalComponent>> pedals;
+    std::vector<std::unique_ptr<PedalComponent>> fxsPedals;   // env filter, octaver, doubler
+
+    // v0.17.1 gate cluster (AMP view): THRESH knob + small RELEASE /
+    // DEPTH knobs + ON toggle, on the GatePanel. Same parameters the
+    // old gate pedal used, so presets/state carry over unchanged.
+    GatePanel gatePanel;
+    juce::Slider gateThreshKnob, gateReleaseKnob, gateDepthKnob;
+    std::unique_ptr<SliderAttachment> gateThreshAtt, gateReleaseAtt, gateDepthAtt;
+    juce::TextButton gateOnButton { "ON" };
+    std::unique_ptr<ButtonAttachment> gateOnAtt;
 
     // v0.8: on-screen pedal order (pedalOrder[slot] = pedal index). Visual only;
     // mirrored to/from the processor's "pedalOrder" state property.
-    std::array<int, 9> pedalOrder { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+    std::array<int, 5> pedalOrder { 0, 1, 2, 3, 4 };
     int draggedPedal = -1;   // index into pedals while a drag is in flight
     void layoutPedals();
 
@@ -214,7 +257,7 @@ private:
     // order follows the signal chain (Sam): PEDALS | AMP | CAB | EQ,
     // switched by the pills centred under the title; SETTINGS is switched
     // by the small button in the bottom bar (all views).
-    enum class View { amp, pedals, settings, eq, cab };
+    enum class View { amp, pedals, settings, eq, cab, fxs };
     View view = View::amp;
     View lastMainView = View::amp;   // v0.10: SETTINGS toggles back to this view
 
@@ -223,7 +266,7 @@ private:
     // sc(); the backdrop paints in design space under the same scale.
     float uiScale = 1.0f;
     juce::Rectangle<int> sc (juce::Rectangle<int> r) const;
-    juce::TextButton ampViewButton { "AMP" }, pedalsViewButton { "PEDALS" }, eqViewButton { "EQ" }, cabViewButton { "CAB" };
+    juce::TextButton ampViewButton { "AMP" }, pedalsViewButton { "PEDALS" }, eqViewButton { "EQ" }, cabViewButton { "CAB" }, fxsViewButton { "FXS" };
     juce::TextButton settingsButton;
     void applyView();
 

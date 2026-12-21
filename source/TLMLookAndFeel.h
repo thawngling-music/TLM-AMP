@@ -283,7 +283,8 @@ public:
     }
 
     // v0.16.2: line icons for the view switcher (property "viewIcon":
-    // 0 = pedal, 1 = amp, 2 = cab, 3 = eq), drawn centred in the button.
+    // 0 = pedal, 1 = amp, 2 = cab, 3 = eq, 4 = fxs since v0.17.1),
+    // drawn centred in the button.
     static void drawViewIcon (juce::Graphics& g, int icon, juce::Rectangle<float> bounds, juce::Colour col)
     {
         const auto c = bounds.getCentre();
@@ -310,7 +311,7 @@ public:
             g.drawEllipse (c.x - 7.0f, c.y - 7.0f, 14.0f, 14.0f, 1.8f);
             g.drawEllipse (c.x - 2.5f, c.y - 2.5f, 5.0f, 5.0f, 1.4f);
         }
-        else   // eq: three faders
+        else if (icon == 3)   // eq: three faders
         {
             for (int i = 0; i < 3; ++i)
             {
@@ -319,6 +320,24 @@ public:
                 const float hy = c.y + (i == 0 ? -4.0f : i == 1 ? 5.0f : -7.0f);
                 g.fillRoundedRectangle (fx - 4.0f, hy - 3.0f, 8.0f, 6.0f, 2.0f);
             }
+        }
+        else   // fxs: a sparkle over a wave (v0.17.1)
+        {
+            juce::Path wave;
+            wave.startNewSubPath (c.x - 13.0f, c.y + 8.0f);
+            wave.cubicTo (c.x - 6.0f, c.y + 1.0f, c.x - 2.0f, c.y + 15.0f, c.x + 3.0f, c.y + 8.0f);
+            wave.cubicTo (c.x + 7.0f, c.y + 3.0f, c.x + 10.0f, c.y + 12.0f, c.x + 13.0f, c.y + 8.0f);
+            g.strokePath (wave, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            // four-point sparkle
+            juce::Path star;
+            const float sx = c.x - 6.0f, sy = c.y - 7.0f, r1 = 7.0f, r2 = 2.2f;
+            star.startNewSubPath (sx, sy - r1);
+            star.lineTo (sx + r2, sy - r2); star.lineTo (sx + r1, sy);
+            star.lineTo (sx + r2, sy + r2); star.lineTo (sx, sy + r1);
+            star.lineTo (sx - r2, sy + r2); star.lineTo (sx - r1, sy);
+            star.lineTo (sx - r2, sy - r2); star.closeSubPath();
+            g.fillPath (star);
+            g.fillEllipse (c.x + 7.0f, c.y - 11.0f, 3.4f, 3.4f);
         }
     }
 
