@@ -87,6 +87,7 @@ public:
         auto state = proc.apvts.copyState();
         state.removeProperty ("headLock", nullptr);       // the lock is a session setting, not part of a preset
         state.setProperty (TLMParams::ampLayoutKey, TLMParams::currentAmpLayout, nullptr);   // v0.6: this file uses the 3-head layout
+        state.setProperty ("eqLayout", 2, nullptr);   // v0.17.2: 8-band EQ layout
 
         if (auto xml = state.createXml())
             if (xml->writeTo (fileFor (name)))
@@ -128,6 +129,7 @@ public:
         proc.apvts.replaceState (juce::ValueTree::fromXml (*xml));
         proc.apvts.state.setProperty ("presetName", e.name, nullptr);
         proc.migrateLegacyVoice();       // v0.6: pre-v0.6 preset files store a 6-head voice index
+        proc.migrateLegacyEq();          // v0.17.2: old 4-band EQ + HP/LP -> 8-band EQ
         proc.restoreNamFromState();
         proc.restoreIrFromState();
         proc.restoreRtnFromState();      // v0.17: capture models follow the preset

@@ -119,18 +119,21 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         addChildComponent (*fxsPedals.back());   // applyView() reveals them on the FXS view
     }
 
-    // ---- gate cluster (v0.17.1, AMP view): THRESH + RELEASE + DEPTH +
-    // ON, on the old gate pedal's parameters.
-    addChildComponent (gatePanel);
-    setupUnitKnob (gateThreshKnob,  TLMParams::gateThresh,  gateThreshAtt);
-    setupUnitKnob (gateReleaseKnob, TLMParams::gateRelease, gateReleaseAtt);
-    setupUnitKnob (gateDepthKnob,   TLMParams::gateDepth,   gateDepthAtt);
-    gateOnButton.getProperties().set ("flatBar", 1);
-    gateOnButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
-    gateOnButton.setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffd9bc7c));
+    // ---- simple gate (v0.17.2, Sam): GATE label + toggle + ONE
+    // threshold knob + dB readout, bottom-left of the AMP view.
+    // Release/depth stay in state for compatibility, not shown.
+    addChildComponent (gateLabel);
+    setupAmpKnob (gateThreshKnob, TLMParams::gateThresh, gateThreshAtt);
+    gateThreshKnob.onValueChange = [this] { refreshGateReadout(); };
+    gateOnButton.getProperties().set ("gateToggle", 1);
     gateOnButton.setClickingTogglesState (true);
     addChildComponent (gateOnButton);
     gateOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::gateOn, gateOnButton);
+    gateValueLabel.setJustificationType (juce::Justification::centred);
+    gateValueLabel.setFont (TLMLookAndFeel::makeFont (15.0f, true));
+    gateValueLabel.setColour (juce::Label::textColourId, juce::Colour (0xff43301d));
+    addChildComponent (gateValueLabel);
+    refreshGateReadout();
 
     pedalOrder = processor.getPedalOrder();   // v0.8: restore the saved visual pedal order
     for (auto& ped : pedals)
@@ -178,28 +181,76 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
             b->setColour (juce::TextButton::textColourOnId, juce::Colour (0xffd9bc7c));
     }
 
-    // ---- v0.13 EQ view: two switchable units (parametric + Pultec) ------
+    // ---- EQ view: PARAMETRIC (v0.17.2 dynamic 8-band) + PROGRAM units --
+    addChildComponent (eqDisplay);
+    eqDisplay.onBandSelected = [this] (int b) { selectEqBand (b); };
+    eqDisplay.onParamsChanged = [this] { refreshEqReadout(); };
+
+    for (auto* box : { &eqShapeBox, &eqModeBox, &eqSlopeBox })
     {
-        const char* freqIds[4] = { TLMParams::paraFreq1, TLMParams::paraFreq2, TLMParams::paraFreq3, TLMParams::paraFreq4 };
-        const char* gainIds[4] = { TLMParams::paraGain1, TLMParams::paraGain2, TLMParams::paraGain3, TLMParams::paraGain4 };
-        for (int i = 0; i < 4; ++i)
-        {
-            setupUnitKnob (paraFreq[i], freqIds[i], paraFreqAtt[i]);
-            setupUnitKnob (paraGain[i], gainIds[i], paraGainAtt[i]);
-        }
+        box->setColour (juce::ComboBox::backgroundColourId, juce::Colours::black.withAlpha (0.45f));
+        box->setColour (juce::ComboBox::outlineColourId, juce::Colours::white.withAlpha (0.35f));
+        box->setColour (juce::ComboBox::textColourId, juce::Colour (0xfff5eeda));
+        box->setColour (juce::ComboBox::arrowColourId, juce::Colour (0xfff5eeda));
+        addChildComponent (box);
     }
-    setupUnitKnob (eqHp, TLMParams::eqHp, eqHpAtt);   // the parametric unit's side knobs
-    setupUnitKnob (eqLp, TLMParams::eqLp, eqLpAtt);
-    eqHp.onValueChange = [this] { refreshEqReadouts(); };
-    eqLp.onValueChange = [this] { refreshEqReadouts(); };
-    for (auto* l : { &eqHpValue, &eqLpValue })
+    if (auto* prm = processor.apvts.getParameter (TLMParams::eq2Id (0, "shape")))
+        eqShapeBox.addItemList (prm->getAllValueStrings(), 1);
+    if (auto* prm = processor.apvts.getParameter (TLMParams::eq2Id (0, "mode")))
+        eqModeBox.addItemList (prm->getAllValueStrings(), 1);
+    if (auto* prm = processor.apvts.getParameter (TLMParams::eq2Id (0, "slope")))
+        eqSlopeBox.addItemList (prm->getAllValueStrings(), 1);
+
+    // band-panel knobs: attachments rebind per selected band in
+    // selectEqBand(); style them like the unit knobs here.
+    for (auto* k : { &eqQKnob, &eqDynThrKnob, &eqDynRangeKnob, &eqOutKnob })
+    {
+        k->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        k->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        k->setRotaryParameters (juce::degreesToRadians (225.0f), juce::degreesToRadians (495.0f), true);
+        k->getProperties().set ("knob", "pedal");
+        k->setPopupDisplayEnabled (true, true, this);
+        k->onValueChange = [this] { refreshEqReadout(); eqDisplay.repaint(); };
+        addChildComponent (k);
+    }
+    eqOutAtt = std::make_unique<SliderAttachment> (processor.apvts, TLMParams::eq2Out, eqOutKnob);
+    registerKnob (eqOutKnob, TLMParams::eq2Out);
+
+    eqBandOnButton.getProperties().set ("flatBar", 1);
+    eqBandOnButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+    eqBandOnButton.setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffd9bc7c));
+    eqBandOnButton.setClickingTogglesState (true);
+    addChildComponent (eqBandOnButton);
+
+    eqAnalyserButton.getProperties().set ("flatBar", 1);
+    eqAnalyserButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+    eqAnalyserButton.setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffd9bc7c));
+    eqAnalyserButton.setClickingTogglesState (true);
+    eqAnalyserButton.setToggleState (true, juce::dontSendNotification);
+    eqAnalyserButton.onClick = [this]
+    {
+        eqDisplay.analyserPost = eqAnalyserButton.getToggleState();
+        eqAnalyserButton.setButtonText (eqDisplay.analyserPost ? "POST" : "PRE");
+        eqDisplay.repaint();
+    };
+    addChildComponent (eqAnalyserButton);
+
+    eqBandReadout.setJustificationType (juce::Justification::centredLeft);
+    eqBandReadout.setFont (TLMLookAndFeel::makeFont (14.0f, true));
+    eqBandReadout.setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda));
+    addChildComponent (eqBandReadout);
+    for (auto* l : { &eqQLabel, &eqDynThrLabel, &eqDynRangeLabel, &eqOutLabel })
     {
         l->setJustificationType (juce::Justification::centred);
-        l->setFont (TLMLookAndFeel::makeFont (11.0f, true));
+        l->setFont (TLMLookAndFeel::makeFont (10.5f, true, 0.12f));
         l->setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda).withAlpha (0.85f));
         addChildComponent (l);
     }
-    refreshEqReadouts();
+    eqQLabel.setText ("Q", juce::dontSendNotification);
+    eqDynThrLabel.setText ("DYN THR", juce::dontSendNotification);
+    eqDynRangeLabel.setText ("DYN RANGE", juce::dontSendNotification);
+    eqOutLabel.setText ("OUTPUT", juce::dontSendNotification);
+    selectEqBand (eqDisplay.selected);
 
     setupUnitKnob (pultLowBoost,  TLMParams::pultLowBoost,  pultLowBoostAtt);
     setupUnitKnob (pultLowAtten,  TLMParams::pultLowAtten,  pultLowAttenAtt);
@@ -220,7 +271,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     }
     paraOnButton.setClickingTogglesState (true);
     pultOnButton.setClickingTogglesState (true);
-    paraOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::paraOn, paraOnButton);
+    paraOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::eq2On, paraOnButton);
     pultOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::pultOn, pultOnButton);
 
     // stepped selectors (choice parameters) on both EQ units + cab mics
@@ -579,7 +630,7 @@ void TLMAmpAudioProcessorEditor::applyView()
 
     backdrop.setViewMode (amp ? 0 : pedalsView ? 1 : view == View::settings ? 2 : eq ? 3 : cab ? 4 : 5);
     backdrop.setEqUnit (eqUnit,
-                        processor.apvts.getRawParameterValue (TLMParams::paraOn)->load() > 0.5f,
+                        processor.apvts.getRawParameterValue (TLMParams::eq2On)->load() > 0.5f,
                         processor.apvts.getRawParameterValue (TLMParams::pultOn)->load() > 0.5f);
 
     for (auto* k : { &inputKnob, &gainKnob, &bassKnob, &midKnob, &trebleKnob, &presenceKnob, &outputKnob, &voiceKnob })
@@ -602,12 +653,11 @@ void TLMAmpAudioProcessorEditor::applyView()
     for (auto& p : fxsPedals)
         p->setVisible (fxs);
 
-    // gate cluster: AMP view only (v0.17.1)
-    gatePanel.setVisible (amp);
+    // simple gate: AMP view only (v0.17.2)
+    gateLabel.setVisible (amp);
     gateThreshKnob.setVisible (amp);
-    gateReleaseKnob.setVisible (amp);
-    gateDepthKnob.setVisible (amp);
     gateOnButton.setVisible (amp);
+    gateValueLabel.setVisible (amp);
 
     // EQ view: the unit switch + the shown unit's controls
     paraUnitButton.setVisible (eq);
@@ -615,16 +665,24 @@ void TLMAmpAudioProcessorEditor::applyView()
     paraUnitButton.setToggleState (eqUnit == 0, juce::dontSendNotification);
     pultUnitButton.setToggleState (eqUnit == 1, juce::dontSendNotification);
     const bool para = eq && eqUnit == 0, pult = eq && eqUnit == 1;
-    for (int i = 0; i < 4; ++i)
-    {
-        paraFreq[i].setVisible (para);
-        paraGain[i].setVisible (para);
-    }
-    eqHp.setVisible (para);
-    eqLp.setVisible (para);
-    eqHpValue.setVisible (para);
-    eqLpValue.setVisible (para);
+    eqDisplay.setVisible (para);
+    eqShapeBox.setVisible (para);
+    eqModeBox.setVisible (para);
+    eqSlopeBox.setVisible (para);
+    eqQKnob.setVisible (para);
+    eqDynThrKnob.setVisible (para);
+    eqDynRangeKnob.setVisible (para);
+    eqOutKnob.setVisible (para);
+    eqBandOnButton.setVisible (para);
+    eqAnalyserButton.setVisible (para);
+    eqBandReadout.setVisible (para);
+    eqQLabel.setVisible (para);
+    eqDynThrLabel.setVisible (para);
+    eqDynRangeLabel.setVisible (para);
+    eqOutLabel.setVisible (para);
     paraOnButton.setVisible (para);
+    if (para)
+        refreshEqReadout();
     pultLowBoost.setVisible (pult);
     pultLowAtten.setVisible (pult);
     pultHighBoost.setVisible (pult);
@@ -877,34 +935,37 @@ void TLMAmpAudioProcessorEditor::resized()
         fxsPedals[(size_t) i]->setBounds (sc ({ AmpLayout::fxsX (i), AmpLayout::fxsY,
                                                 AmpLayout::fxsW, AmpLayout::fxsH }));
 
-    // gate cluster (v0.17.1): panel + knobs + ON, bottom-left of AMP view
-    {
-        const auto gp = AmpLayout::gatePanel();
-        gatePanel.setBounds (sc (gp));
-        gateThreshKnob.setBounds  (sc (juce::Rectangle<int> (56, 56).withCentre ({ gp.getX() + 128, gp.getY() + 34 })));
-        gateReleaseKnob.setBounds (sc (juce::Rectangle<int> (44, 44).withCentre ({ gp.getX() + 212, gp.getY() + 34 })));
-        gateDepthKnob.setBounds   (sc (juce::Rectangle<int> (44, 44).withCentre ({ gp.getX() + 292, gp.getY() + 34 })));
-        gateOnButton.setBounds    (sc ({ gp.getX() + 344, gp.getY() + 22, 60, 36 }));
-    }
+    // simple gate (v0.17.2): GATE + toggle, one knob, dB readout,
+    // bottom-left of the AMP view.
+    gateLabel.setBounds      (sc ({ 44, 636, 84, 30 }));
+    gateOnButton.setBounds   (sc ({ 132, 640, 52, 26 }));
+    gateThreshKnob.setBounds (sc (juce::Rectangle<int> (84, 84).withCentre ({ 114, 716 })));
+    gateValueLabel.setBounds (sc ({ 44, 762, 140, 24 }));
 
-    // TUNER and SETTINGS live in the bottom bar, at its left; the
-    // "DEVELOPED BY Thawng Ling" credit is drawn at its right by the backdrop.
+    // TUNER and SETTINGS live in the bottom bar, at its left;
+    // A/B compare at its centre. (v0.17.2: no credit text, Sam.)
     tunerButton.setBounds (sc ({ 44, layout.bottomBar.getY() + 7, 64, 26 }));
     settingsButton.setBounds (sc ({ 116, layout.bottomBar.getY() + 7, 108, 26 }));
     // v0.17 A/B compare in the bottom bar centre
     abButtonA.setBounds (sc ({ 596, layout.bottomBar.getY() + 7, 40, 26 }));
     abButtonB.setBounds (sc ({ 644, layout.bottomBar.getY() + 7, 40, 26 }));
 
-    // EQ view (v0.13): unit knobs on the backdrop's AmpLayout centres
-    for (int i = 0; i < 4; ++i)
-    {
-        paraFreq[i].setBounds (sc (juce::Rectangle<int> (76, 76).withCentre (AmpLayout::paraFreqCentre (i))));
-        paraGain[i].setBounds (sc (juce::Rectangle<int> (76, 76).withCentre (AmpLayout::paraGainCentre (i))));
-    }
-    eqHp.setBounds (sc (juce::Rectangle<int> (56, 56).withCentre (AmpLayout::paraHpCentre())));
-    eqLp.setBounds (sc (juce::Rectangle<int> (56, 56).withCentre (AmpLayout::paraLpCentre())));
-    eqHpValue.setBounds (sc ({ AmpLayout::paraHpCentre().x - 60, AmpLayout::paraHpCentre().y + 66, 120, 18 }));
-    eqLpValue.setBounds (sc ({ AmpLayout::paraLpCentre().x - 60, AmpLayout::paraLpCentre().y + 66, 120, 18 }));
+    // EQ view PARAMETRIC (v0.17.2): display + selected-band panel strip
+    eqDisplay.setBounds (sc ({ 90, 198, 1100, 402 }));
+    eqBandReadout.setBounds (sc ({ 96, 610, 560, 26 }));
+    eqAnalyserButton.setBounds (sc ({ 1108, 608, 76, 28 }));
+    eqShapeBox.setBounds (sc ({ 96, 648, 150, 34 }));
+    eqModeBox.setBounds  (sc ({ 256, 648, 120, 34 }));
+    eqSlopeBox.setBounds (sc ({ 386, 648, 130, 34 }));
+    eqBandOnButton.setBounds (sc ({ 526, 648, 110, 34 }));
+    eqQKnob.setBounds        (sc (juce::Rectangle<int> (72, 72).withCentre ({ 712, 676 })));
+    eqDynThrKnob.setBounds   (sc (juce::Rectangle<int> (72, 72).withCentre ({ 822, 676 })));
+    eqDynRangeKnob.setBounds (sc (juce::Rectangle<int> (72, 72).withCentre ({ 932, 676 })));
+    eqOutKnob.setBounds      (sc (juce::Rectangle<int> (72, 72).withCentre ({ 1082, 676 })));
+    eqQLabel.setBounds        (sc ({ 652, 716, 120, 18 }));
+    eqDynThrLabel.setBounds   (sc ({ 762, 716, 120, 18 }));
+    eqDynRangeLabel.setBounds (sc ({ 872, 716, 120, 18 }));
+    eqOutLabel.setBounds      (sc ({ 1022, 716, 120, 18 }));
     {
         juce::Slider* pk[5] = { &pultLowBoost, &pultLowAtten, &pultHighBoost, &pultHighAtten, &pultBandwidth };
         const juce::Point<int> pc[5] = { AmpLayout::pultKnobCentre (0), AmpLayout::pultKnobCentre (1),
@@ -978,20 +1039,61 @@ void TLMAmpAudioProcessorEditor::resized()
     browserCloseButton.setBounds (sc ({ 776, 656, 120, 34 }));
 }
 
-// v0.11: live Hz readouts under the EQ view's two filter faders. At the
-// fully-open end of a fader's travel the filter is bypassed -> "OFF".
-void TLMAmpAudioProcessorEditor::refreshEqReadouts()
+// v0.17.2: gate threshold readout (knob 0..10 -> -75..-25 dB, the
+// mapping updateParameters has always used).
+void TLMAmpAudioProcessorEditor::refreshGateReadout()
 {
-    auto fmt = [] (float hz, bool isHighPass)
-    {
-        if (isHighPass ? (hz <= 10.5f) : (hz >= 19990.0f))
-            return juce::String ("OFF");
-        if (hz < 1000.0f)
-            return juce::String (juce::roundToInt (hz)) + " Hz";
-        return juce::String (hz / 1000.0f, 1) + " kHz";
-    };
-    eqHpValue.setText (fmt ((float) eqHp.getValue(), true),  juce::dontSendNotification);
-    eqLpValue.setText (fmt ((float) eqLp.getValue(), false), juce::dontSendNotification);
+    const float db = -75.0f + (float) gateThreshKnob.getValue() * 5.0f;
+    gateValueLabel.setText (juce::String (db, 1) + " dB", juce::dontSendNotification);
+}
+
+// v0.17.2: rebind the band-panel controls to the selected EQ band.
+void TLMAmpAudioProcessorEditor::selectEqBand (int band)
+{
+    eqDisplay.selected = juce::jlimit (0, 7, band);
+    const int b = eqDisplay.selected;
+    auto id = [b] (const char* s) { return TLMParams::eq2Id (b, s); };
+    eqShapeAtt.reset(); eqModeAtt.reset(); eqSlopeAtt.reset();
+    eqQAtt.reset(); eqDynThrAtt.reset(); eqDynRangeAtt.reset(); eqBandOnAtt.reset();
+    eqShapeAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, id ("shape"), eqShapeBox);
+    eqModeAtt  = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, id ("mode"), eqModeBox);
+    eqSlopeAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, id ("slope"), eqSlopeBox);
+    eqQAtt        = std::make_unique<SliderAttachment> (processor.apvts, id ("q"), eqQKnob);
+    eqDynThrAtt   = std::make_unique<SliderAttachment> (processor.apvts, id ("dyn_thr"), eqDynThrKnob);
+    eqDynRangeAtt = std::make_unique<SliderAttachment> (processor.apvts, id ("dyn_range"), eqDynRangeKnob);
+    eqBandOnAtt   = std::make_unique<ButtonAttachment> (processor.apvts, id ("on"), eqBandOnButton);
+    registerKnob (eqQKnob, id ("q").toRawUTF8());
+    registerKnob (eqDynThrKnob, id ("dyn_thr").toRawUTF8());
+    registerKnob (eqDynRangeKnob, id ("dyn_range").toRawUTF8());
+    refreshEqReadout();
+    eqDisplay.repaint();
+}
+
+void TLMAmpAudioProcessorEditor::refreshEqReadout()
+{
+    const int b = eqDisplay.selected;
+    const auto bp = eqDisplay.band (b);
+    static const char* shapes[7] = { "BELL", "LOW SHELF", "HIGH SHELF", "LOW CUT",
+                                     "HIGH CUT", "NOTCH", "BAND PASS" };
+    static const char* modes[5] = { "STEREO", "MID", "SIDE", "LEFT", "RIGHT" };
+    const juce::String freq = bp.freq < 1000.0f
+        ? juce::String (juce::roundToInt (bp.freq)) + " Hz"
+        : juce::String (bp.freq / 1000.0f, 2) + " kHz";
+    juce::String text = "BAND " + juce::String (b + 1) + "  " + shapes[juce::jlimit (0, 6, bp.shape)]
+                      + "  " + freq;
+    if (bp.shape == tlmeq::Bell || bp.shape == tlmeq::LowShelf || bp.shape == tlmeq::HighShelf)
+        text += "  " + juce::String (bp.gainDb, 1) + " dB";
+    if (bp.shape == tlmeq::LowCut || bp.shape == tlmeq::HighCut)
+        text += "  " + juce::String (bp.slopeDbOct) + " dB/oct";
+    text += "  Q " + juce::String (bp.q, 2);
+    if (bp.dynRangeDb != 0.0f)
+        text += "  DYN " + juce::String (bp.dynRangeDb, 1) + " dB @ "
+              + juce::String (bp.dynThresholdDb, 0) + " dB";
+    text += "  " + juce::String (modes[juce::jlimit (0, 4, bp.chanMode)]);
+    if (! bp.enabled)
+        text += "  (OFF)";
+    if (eqBandReadout.getText() != text)
+        eqBandReadout.setText (text, juce::dontSendNotification);
 }
 
 //==============================================================================
@@ -1009,8 +1111,13 @@ void TLMAmpAudioProcessorEditor::timerCallback()
 
     // v0.13: keep the EQ backdrop's unit lamps in sync with the parameters
     backdrop.setEqUnit (eqUnit,
-                        processor.apvts.getRawParameterValue (TLMParams::paraOn)->load() > 0.5f,
+                        processor.apvts.getRawParameterValue (TLMParams::eq2On)->load() > 0.5f,
                         processor.apvts.getRawParameterValue (TLMParams::pultOn)->load() > 0.5f);
+    if (view == View::eq && eqUnit == 0)
+    {
+        eqDisplay.repaint();   // analyser + dynamic indicators at timer rate
+        refreshEqReadout();
+    }
 
     // v0.8: adopt a pedal order loaded from DAW state while the editor is open
     // (preset loads replace the APVTS state directly, bypassing the processor's

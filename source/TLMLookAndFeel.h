@@ -366,6 +366,21 @@ public:
             return;
         }
 
+        // v0.17.2: the simple GATE on/off switch (Sam's reference: a
+        // small pill toggle beside the GATE label).
+        if ((int) b.getProperties().getWithDefault ("gateToggle", juce::var (0)) == 1)
+        {
+            auto r = b.getLocalBounds().toFloat().reduced (1.0f);
+            const bool on = b.getToggleState();
+            g.setColour (on ? juce::Colour (0xff2e4a6b) : juce::Colour (0xff8a8a8a));
+            g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+            const float d = r.getHeight() - 6.0f;
+            const float cx = on ? r.getRight() - 3.0f - d * 0.5f : r.getX() + 3.0f + d * 0.5f;
+            g.setColour (juce::Colours::white);
+            g.fillEllipse (cx - d * 0.5f, r.getCentreY() - d * 0.5f, d, d);
+            return;
+        }
+
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
 
         if (isFlatBarButton (b))

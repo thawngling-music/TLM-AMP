@@ -6,6 +6,7 @@
 #include "ModChorus.h"
 #include "TlmDsp17.h"
 #include "RtNeuralEngine.h"
+#include "TlmEq.h"   // v0.17.2: 8-band dynamic parametric EQ + analyser (own DSP)
 
 namespace TLMParams
 {
@@ -49,6 +50,17 @@ namespace TLMParams
     inline constexpr const char* paraGain2 = "para_gain2";
     inline constexpr const char* paraGain3 = "para_gain3";
     inline constexpr const char* paraGain4 = "para_gain4";
+
+    // Parametric EQ v2 (v0.17.2): 8-band dynamic EQ replacing the v0.13
+    // four-band unit. The old para_*/eq_hp/eq_lp parameters stay in the
+    // layout so old states/presets load; migrateLegacyEq() maps them onto
+    // these bands once (state property "eqLayout" >= 2 marks done).
+    inline constexpr const char* eq2On  = "eq2_on";
+    inline constexpr const char* eq2Out = "eq2_out";   // output gain -18..+18 dB
+    inline juce::String eq2Id (int band, const char* suffix)   // band 0..7
+    {
+        return "eq2_b" + juce::String (band + 1) + "_" + suffix;
+    }
 
     // Pultec-style program EQ (v0.13, EQ view PULTEC unit): TLM's own
     // "Signature Program Equalizer" - low BOOST + ATTEN at one selected
@@ -253,6 +265,18 @@ public:
     bool isStandalone() const { return wrapperType == wrapperType_Standalone; }
 
     // HEAD LOCK: while on, loading a preset keeps the amp head you chose instead of switching to the preset's head.
+    // v0.17.2: map a pre-v0.17.2 state's old parametric EQ + master
+    // HP/LP onto the new 8-band EQ (once, guarded by the eqLayout state
+    // property). Called from setStateInformation and preset loading.
+    void migrateLegacyEq();
+
+    // v0.17.2 EQ display support for the editor (message thread).
+    tlmeq::Analyser& getEqAnalyser (bool post) { return post ? eqAnalyserPost : eqAnalyserPre; }
+    float getEqBandDynGainDb (int band) const
+    {
+        return (band >= 0 && band < 8) ? eqDynGainDb[(size_t) band].load() : 0.0f;
+    }
+
     void setHeadLock (bool on) { headLock = on; }
     bool isHeadLocked() const { return headLock.load(); }
 
@@ -311,7 +335,10 @@ private:
              tremOn, tremRate, tremDepth, springOn, springMix, tubeAmt, warmthAmt, rtnBlend,
              doublerOn, doublerMix, doublerDetune, doublerWidth,
              envOn, envSens, envFreq, envReso,
-             octOn, octMix, octTone, octLevel;
+             octOn, octMix, octTone, octLevel,
+             eq2On, eq2Out;
+        Atom eq2BandOn[8] {}, eq2Shape[8] {}, eq2Freq[8] {}, eq2Gain[8] {}, eq2Q[8] {},
+             eq2Slope[8] {}, eq2DynThr[8] {}, eq2DynRange[8] {}, eq2Mode[8] {};
     } p {};
 
     double sampleRate = 44100.0;
@@ -343,11 +370,13 @@ private:
     Duplicator brightShelf;   // v0.16.2: fixed bright-switch shelf (coefficients set in prepareToPlay)
     // built-in cab voicing network: HP -> body peak -> mid-dip -> presence peak -> 2 x LP (~24 dB/oct)
     Duplicator cabHP, cabBody, cabNotch, cabPres, cabLP, cabLP2;
-    // master EQ filters (v0.11): run on the stereo FX block, after reverb, before the output gain
-    Duplicator eqHpFilter, eqLpFilter;
-
-    // v0.13 EQ units + cab section (all run on the stereo FX block)
-    Duplicator paraFilters[4];                                   // parametric bands
+    // v0.17.2 parametric EQ v2 (replaces the v0.13 four-band unit) +
+    // pre/post spectrum analysers for its display.
+    tlmeq::DynamicEq eq2;
+    tlmeq::Analyser eqAnalyserPre, eqAnalyserPost;
+    std::array<std::atomic<float>, 8> eqDynGainDb {};
+    juce::AudioBuffer<float> eqMonoScratch;   // mono-mix tap for the analysers
+    // v0.13 Pultec-style unit + cab section (all run on the stereo FX block)
     Duplicator pultLowBoostF, pultLowAttenF, pultLowDipF,        // Pultec: boost shelf, atten shelf, atten dip peak
                pultHighBoostF, pultHighAttenF;                   //         boost peak, atten shelf
     Duplicator micAFilters[4], micBFilters[4];                   // per mic: peak, low shelf, high shelf, distance LP
@@ -417,8 +446,6 @@ private:
     float gateAtkCoef = 0.1f, gateRelCoef = 0.001f, gateEnvDecay = 0.999f;
 
     // Last-applied values so filter coefficients only update when something changes
-    float lastEqHp = 1e9f, lastEqLp = 1e9f;
-    float lastPara[8] = { 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f };   // freq1..4, gain1..4
     float lastPult[8] = { 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f };   // lowBoost, lowAtten, lowFreq, highBoost, bw, highFreq, highAtten, attenSel
     float lastMicA[3] = { 1e9f, 1e9f, 1e9f }, lastMicB[3] = { 1e9f, 1e9f, 1e9f };   // type, pos, dist per mic
     float lastBass = 1e9f, lastMid = 1e9f, lastTreble = 1e9f, lastPres = 1e9f, lastCab = 1e9f,

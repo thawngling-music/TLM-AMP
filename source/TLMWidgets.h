@@ -166,9 +166,9 @@ struct PedalDragHandler
 };
 
 //==============================================================================
-// v0.15: one compact stompbox in the Mateus Asato pedal language Sam
-// chose - cream enclosure with corner screws and side jacks, a gold TLM
-// script at the top, two teal knurled knobs across the top and one in
+// v0.15/v0.17.2: one compact stompbox - cream enclosure with corner
+// screws and side jacks (no lettering on the body since v0.17.2, Sam),
+// two teal knurled knobs across the top and one in
 // the middle (tick rings drawn by the LookAndFeel), a bold name band,
 // and a patterned bottom plate carrying the bypass LED and the gold
 // footswitch. The backdrop draws the floor shadow and patch cables.
@@ -288,7 +288,7 @@ public:
     static juce::Point<float> knobAxis (int i, float w, float h)
     {
         static constexpr float xs[3] = { 0.265f, 0.735f, 0.50f };
-        static constexpr float ys[3] = { 0.225f, 0.225f, 0.475f };
+        static constexpr float ys[3] = { 0.195f, 0.195f, 0.455f };   // v0.17.2 shorter body
         return { w * xs[i], h * ys[i] };
     }
 
@@ -306,7 +306,7 @@ public:
         }
         const float fs = w * (56.0f / 158.0f);
         footSwitch.setBounds (juce::Rectangle<int> ((int) std::lround (fs), (int) std::lround (fs))
-                                  .withCentre ({ (int) std::lround (0.50f * w), (int) std::lround (0.905f * h) }));
+                                  .withCentre ({ (int) std::lround (0.50f * w), (int) std::lround (0.885f * h) }));
     }
 
     void paint (juce::Graphics& g) override
@@ -314,15 +314,11 @@ public:
         const float w = (float) getWidth(), h = (float) getHeight();
         const float wS = w / 158.0f;   // design scale (the pedal is 158x300 in design space)
 
-        // the body IS the rendered artwork - enclosure, screws, jack
-        // sockets, gold script, name band and patterned plate are baked
-        // in; only the live controls and readouts are drawn in code.
-        // v0.17: the three new pedals (bodyIndex >= 6) have no rendered
-        // artwork yet, so their enclosures are drawn in the same language.
-        if (bodyIndex >= 6)
-            paintCodeBody (g, w, h, wS);
-        else if (auto bodyImg = PedalArt::body (bodyIndex); bodyImg.isValid())
-            g.drawImage (bodyImg, 0.0f, 0.0f, w, h, 0, 0, bodyImg.getWidth(), bodyImg.getHeight());
+        // v0.17.2 (Sam): all pedal/FXS bodies are code-drawn in the
+        // cream/gold language with NO lettering on the body, at the
+        // shorter proportions. (The v0.15 rendered artwork had the
+        // lettering baked in, so it is no longer used.)
+        paintCodeBody (g, w, h, wS);
 
         // knob captions UNDER each knob
         g.setColour (juce::Colour (0xff3a3228));
@@ -331,7 +327,7 @@ public:
         {
             const auto a = knobAxis ((int) i, w, h);
             g.drawText (spec.labels[i],
-                        juce::Rectangle<int> ((int) std::lround (a.x - 42.0f * wS), (int) std::lround (a.y + 0.128f * h - 6.0f * wS),
+                        juce::Rectangle<int> ((int) std::lround (a.x - 42.0f * wS), (int) std::lround (a.y + knobBox (w) * 0.5f + 1.0f * wS),
                                               (int) std::lround (84.0f * wS), (int) std::lround (12.0f * wS)),
                         juce::Justification::centred, false);
         }
@@ -342,9 +338,9 @@ public:
             const int lit = juce::jlimit (0, 12, (int) std::lround ((signalDb + 45.0f) / 42.0f * 12.0f));
             g.setColour (juce::Colour (0xff3a3228).withAlpha (0.85f));
             g.setFont (TLMLookAndFeel::makeFont (9.0f * wS, true, 0.14f));
-            g.drawText ("INPUT SIGNAL", juce::Rectangle<int> (0, (int) std::lround (0.648f * h - 5.0f * wS), (int) w, (int) std::lround (10.0f * wS)),
+            g.drawText ("INPUT SIGNAL", juce::Rectangle<int> (0, (int) std::lround (0.598f * h - 5.0f * wS), (int) w, (int) std::lround (10.0f * wS)),
                         juce::Justification::centred, false);
-            const float spacing = w * 0.052f, x0 = w * 0.5f - spacing * 5.5f, rowY = 0.678f * h;
+            const float spacing = w * 0.052f, x0 = w * 0.5f - spacing * 5.5f, rowY = 0.632f * h;
             for (int i = 0; i < 12; ++i)
             {
                 const float lx = x0 + (float) i * spacing;
@@ -357,7 +353,7 @@ public:
         }
 
         // bypass LED on the plate, above the footswitch
-        const juce::Point<float> led (0.50f * w, 0.815f * h);
+        const juce::Point<float> led (0.50f * w, 0.795f * h);
         const auto ledCol = spec.band;
         if (ledOn)
         {
@@ -402,22 +398,49 @@ public:
             g.setColour (juce::Colour (0xff6a5c44));
             g.drawLine (c.x - 3.0f * wS, c.y, c.x + 3.0f * wS, c.y, 1.2f);
         }
-        // gold script
-        g.setColour (juce::Colour (0xffa87c1e));
-        g.setFont (TLMLookAndFeel::makeFont (17.0f * wS, true, 0.04f));
-        g.drawText ("TLM", juce::Rectangle<int> (0, (int) (0.045f * h), (int) w, (int) (22.0f * wS)),
-                    juce::Justification::centred, false);
-        // patterned plate (lower third)
-        auto plate = juce::Rectangle<float> (8.0f * wS, 0.70f * h, w - 16.0f * wS, 0.26f * h);
+        // side jack sockets (gold barrels at the cable height)
+        for (float jx : { 2.0f * wS, w - 2.0f * wS })
+        {
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe8c46e), jx, 0.30f * h - 8.0f * wS,
+                                                     juce::Colour (0xff8c6a28), jx, 0.30f * h + 8.0f * wS, false));
+            g.fillRoundedRectangle (jx - 5.0f * wS, 0.30f * h - 8.0f * wS, 10.0f * wS, 16.0f * wS, 3.0f * wS);
+        }
+        // patterned plate (lower third), pattern by plateKind
+        auto plate = juce::Rectangle<float> (8.0f * wS, 0.755f * h, w - 16.0f * wS, 0.215f * h);
         g.setColour (spec.plate);
         g.fillRoundedRectangle (plate, 8.0f * wS);
-        g.setColour (juce::Colours::white.withAlpha (0.16f));
-        for (float x = plate.getX() - plate.getHeight(); x < plate.getRight(); x += 10.0f * wS)
-            g.drawLine (x, plate.getBottom(), x + plate.getHeight(), plate.getY(), 2.0f * wS);
+        {
+            juce::Graphics::ScopedSaveState save (g);
+            g.reduceClipRegion (plate.toNearestInt());
+            g.setColour (juce::Colours::white.withAlpha (0.16f));
+            const float step = 10.0f * wS;
+            if (spec.plateKind % 3 == 0)          // diagonal hatch
+                for (float x = plate.getX() - plate.getHeight(); x < plate.getRight(); x += step)
+                    g.drawLine (x, plate.getBottom(), x + plate.getHeight(), plate.getY(), 2.0f * wS);
+            else if (spec.plateKind % 3 == 1)     // lattice
+            {
+                for (float x = plate.getX(); x < plate.getRight(); x += step)
+                    g.drawLine (x, plate.getY(), x, plate.getBottom(), 1.6f * wS);
+                for (float y = plate.getY(); y < plate.getBottom(); y += step)
+                    g.drawLine (plate.getX(), y, plate.getRight(), y, 1.6f * wS);
+            }
+            else                                  // waves
+                for (float y = plate.getY() + step * 0.5f; y < plate.getBottom(); y += step)
+                {
+                    juce::Path wave;
+                    for (float x = plate.getX(); x <= plate.getRight(); x += 4.0f * wS)
+                    {
+                        const float yy = y + std::sin ((x - plate.getX()) / (14.0f * wS)) * 3.0f * wS;
+                        if (x == plate.getX()) wave.startNewSubPath (x, yy);
+                        else wave.lineTo (x, yy);
+                    }
+                    g.strokePath (wave, juce::PathStrokeType (1.8f * wS));
+                }
+        }
         g.setColour (juce::Colour (0xff5e4c2c));
         g.drawRoundedRectangle (plate.reduced (0.5f), 8.0f * wS, 1.0f);
         // name band
-        auto band = juce::Rectangle<float> (8.0f * wS, 0.615f * h, w - 16.0f * wS, 0.075f * h);
+        auto band = juce::Rectangle<float> (8.0f * wS, 0.655f * h, w - 16.0f * wS, 0.085f * h);
         g.setColour (juce::Colour (0xff2e2a24));
         g.fillRoundedRectangle (band, 4.0f * wS);
         g.setColour (juce::Colour (0xfff5eeda));

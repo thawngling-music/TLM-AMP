@@ -8,7 +8,7 @@
 // in the Neural Archetype design language Sam confirmed: a black top bar
 // with the utility controls, a gold script "TLM Signature" title under it
 // with the AMP | PEDALS | EQ view pills beneath, and a thin black bottom
-// bar (TUNER + SETTINGS left, "DEVELOPED BY Thawng Ling" right). The amp
+// bar (TUNER + SETTINGS left, A/B centre). The amp
 // head is centred (840 wide) in a pastel skin; on its grille sits a gold
 // engraved plate carrying the "TLM Signature" script and Sam's mascot
 // sticker (Mateus Asato plate style). A fourth view, EQ, shows the amp's
@@ -40,14 +40,14 @@ struct AmpLayout
 
     // on the pedals view, a channel above the enclosures (y 308..330) carries
     // the patch cables between pedals
-    static constexpr int numPedals = 5, pedalW = 168, pedalH = 318, pedalGap = 26, pedalY = 300;   // v0.17.1: five pedals (gate -> AMP view, doubler/env/octaver -> FXS)
+    static constexpr int numPedals = 5, pedalW = 176, pedalH = 252, pedalGap = 24, pedalY = 336;   // v0.17.2: shorter pedals (Sam)   // v0.17.1: five pedals (gate -> AMP view, doubler/env/octaver -> FXS)
     static constexpr int pedalJackIn = 0;                  // v0.15: the input jack is the pedal's left edge (side jacks now)
     static constexpr int pedalJackOut = pedalW;            // v0.15: the output jack is the pedal's right edge
     static int pedalX (int i) { return (W - (numPedals * pedalW + (numPedals - 1) * pedalGap)) / 2 + i * (pedalW + pedalGap); }
 
     // v0.17.1 FXS view: three larger units (ENV FILTER / OCTAVER /
     // DOUBLER) standing on the room floor like the pedals.
-    static constexpr int numFxs = 3, fxsW = 210, fxsH = 398, fxsGap = 90, fxsY = 260;
+    static constexpr int numFxs = 3, fxsW = 224, fxsH = 312, fxsGap = 84, fxsY = 304;   // v0.17.2: shorter FXS units (Sam)
     static int fxsX (int i) { return (W - (numFxs * fxsW + (numFxs - 1) * fxsGap)) / 2 + i * (fxsW + fxsGap); }
 
     // v0.17.1 gate cluster on the AMP view (bottom-left, clear of the
@@ -614,7 +614,7 @@ private:
 
     // v0.11: black bottom bar on every view, taken full-bleed to the left,
     // right and bottom window edges (Sam) - TUNER and SETTINGS buttons
-    // (editor children) sit at its left; the credit is drawn at its right.
+    // (editor children) sit at its left, A/B compare at its centre.
     void paintBottomShade (juce::Graphics& g)
     {
         const auto r = L.bottomBar.toFloat();
@@ -624,11 +624,7 @@ private:
         g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.65f));
         g.fillRect (r.getX(), r.getY(), r.getWidth(), 1.0f);
 
-        g.setColour (juce::Colour (0xffd9bc7c));
-        g.setFont (F::makeFont (11.0f, true, 0.28f));
-        g.drawText ("DEVELOPED BY Thawng Ling",
-                    juce::Rectangle<int> ((int) r.getRight() - 316, (int) r.getY(), 300, (int) r.getHeight()),
-                    juce::Justification::centredRight, false);
+        // v0.17.2 (Sam): no credit text in the bottom bar.
     }
 
     // EQ view (v0.13): one brushed rack panel carrying two switchable
@@ -637,7 +633,10 @@ private:
     // the knobs and selectors are editor children on the AmpLayout centres.
     void paintEq (juce::Graphics& g)
     {
-        const auto p = L.eqUnitPanel;
+        // v0.17.2: the parametric display + band panel need the full width;
+        // the program unit keeps its rack panel.
+        const auto p = eqUnit == 0 ? juce::Rectangle<int> (70, 190, 1140, 560)
+                                   : L.eqUnitPanel;
 
         juce::DropShadow (juce::Colours::black.withAlpha (0.45f), 18, { 0, 8 }).drawForRectangle (g, p);
         if (eqUnit == 1)
@@ -692,44 +691,16 @@ private:
 
     void paintEqPara (juce::Graphics& g, juce::Rectangle<int> p)
     {
+        // v0.17.2: the EqDisplay component + band panel (editor children)
+        // draw the analyser, curve, nodes and controls; the backdrop only
+        // carries the title and the on lamp.
         g.setColour (juce::Colour (0xffd9bc7c));
-        g.setFont (F::makeScript (30.0f));
-        g.drawText ("TLM", juce::Rectangle<int> (p.getX() + 34, p.getY() + 20, 120, 40), juce::Justification::centredLeft, false);
+        g.setFont (F::makeScript (26.0f));
+        g.drawText ("TLM", juce::Rectangle<int> (p.getX() + 24, p.getY() - 44, 110, 36), juce::Justification::centredLeft, false);
         g.setFont (F::makeFont (11.0f, true, 0.30f));
-        g.drawText ("EQUALIZER", juce::Rectangle<int> (p.getX() + 36, p.getY() + 58, 160, 16), juce::Justification::centredLeft, false);
-
+        g.drawText ("PARAMETRIC EQUALIZER", juce::Rectangle<int> (p.getX() + 130, p.getY() - 34, 300, 18), juce::Justification::centredLeft, false);
         g.setColour (eqParaOn ? juce::Colour (0xff7ee787) : juce::Colour (0xff274d2d));
-        g.fillEllipse ((float) p.getRight() - 52.0f, (float) p.getY() + 30.0f, 11.0f, 11.0f);
-
-        static const char* bandNames[4] = { "LO", "LO MID", "HI MID", "HI" };
-        static const juce::StringArray freqVals[4] = {
-            { "20", "50", "100", "200" }, { "100", "300", "600", "1k" },
-            { "500", "1.5k", "3k", "5k" }, { "2k", "6k", "12k", "20k" } };
-        static const juce::StringArray gainVals = { "-12", "-6", "0", "+6", "+12" };
-
-        g.setColour (juce::Colours::white.withAlpha (0.6f));
-        g.setFont (F::makeFont (10.0f, true, 0.24f));
-        g.drawText ("FREQUENCY", juce::Rectangle<int> (400 - 60, 252, 120, 14), juce::Justification::centred, false);
-
-        for (int i = 0; i < 4; ++i)
-        {
-            knobScale (g, AmpLayout::paraFreqCentre (i), 44.0f, freqVals[i]);
-            knobScale (g, AmpLayout::paraGainCentre (i), 44.0f, gainVals);
-            g.setColour (juce::Colour (0xfff5eeda));
-            g.setFont (F::makeFont (13.0f, true, 0.18f));
-            const auto gc = AmpLayout::paraGainCentre (i);
-            g.drawText (bandNames[i], juce::Rectangle<int> (gc.x - 70, gc.y + 62, 140, 18), juce::Justification::centred, false);
-        }
-
-        knobScale (g, AmpLayout::paraHpCentre(), 32.0f, { "10", "100", "1k" });
-        knobScale (g, AmpLayout::paraLpCentre(), 32.0f, { "1k", "6k", "20k" });
-        g.setColour (juce::Colour (0xfff5eeda));
-        g.setFont (F::makeFont (11.0f, true, 0.16f));
-        g.drawText ("HIGH PASS", juce::Rectangle<int> (AmpLayout::paraHpCentre().x - 60, AmpLayout::paraHpCentre().y + 48, 120, 16), juce::Justification::centred, false);
-        g.drawText ("LOW PASS", juce::Rectangle<int> (AmpLayout::paraLpCentre().x - 60, AmpLayout::paraLpCentre().y + 48, 120, 16), juce::Justification::centred, false);
-        g.setColour (juce::Colours::white.withAlpha (0.45f));
-        g.setFont (F::makeFont (9.5f, false));
-        g.drawText ("GAIN", juce::Rectangle<int> (400 - 60, 520 + 88, 120, 14), juce::Justification::centred, false);
+        g.fillEllipse ((float) p.getRight() - 40.0f, (float) p.getY() - 32.0f, 11.0f, 11.0f);
     }
 
     void paintEqPultec (juce::Graphics& g, juce::Rectangle<int> p)
@@ -799,7 +770,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.17.1", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.2", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);

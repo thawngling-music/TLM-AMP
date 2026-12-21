@@ -110,35 +110,270 @@ private:
     juce::String title;
 };
 
-// v0.17.1: the noise gate's AMP-view panel (Sam: gate is no longer a
-// stompbox - a simple control cluster in the cream/gold language).
-// Paints the dark rounded panel + captions; the editor places the real
-// knobs and ON toggle on top. Design space 424x80, scaled by bounds.
-class GatePanel : public juce::Component
+// v0.17.2: simple GATE control (Sam's spec): "GATE" label + on/off
+// toggle switch, one threshold knob (editor child) and a dB readout
+// underneath. This component only paints the label; the toggle, knob
+// and readout are editor children placed over it.
+class GateLabel : public juce::Component
 {
 public:
-    GatePanel() { setInterceptsMouseClicks (false, false); }
+    GateLabel() { setInterceptsMouseClicks (false, false); }
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (juce::Colour (0xff43301d));
+        g.setFont (TLMLookAndFeel::makeFont (19.0f, true, 0.12f));
+        g.drawText ("GATE", getLocalBounds(), juce::Justification::centredLeft, false);
+    }
+};
+
+// v0.17.2: the parametric EQ display - spectrum analyser behind the
+// response curve, 8 draggable band nodes (drag = freq/gain, wheel = Q,
+// double-click = band on/off). Own rendering in the TLM cream/gold
+// language. Reads parameters from the APVTS; writes them with gestures.
+class EqDisplay : public juce::Component
+{
+public:
+    explicit EqDisplay (TLMAmpAudioProcessor& p) : proc (p) {}
+
+    std::function<void (int)> onBandSelected;
+    std::function<void()> onParamsChanged;
+    bool analyserPost = true;
+    int selected = 2;
+
+    static juce::Colour bandColour (int i)
+    {
+        static const juce::uint32 cols[8] = { 0xffd97b5a, 0xffd9a441, 0xffa8b45a, 0xff5aa27a,
+                                              0xff4e9aa8, 0xff5a7ad9, 0xff8a5ad9, 0xffd95a8a };
+        return juce::Colour (cols[i & 7]);
+    }
+
+    tlmeq::BandParams band (int i) const
+    {
+        auto& apvts = proc.apvts;
+        auto get = [&apvts, i] (const char* s)
+        {
+            return apvts.getRawParameterValue (TLMParams::eq2Id (i, s))->load();
+        };
+        static constexpr int slopes[4] = { 6, 12, 24, 48 };
+        tlmeq::BandParams bp;
+        bp.enabled        = get ("on") > 0.5f;
+        bp.shape          = juce::jlimit (0, 6, (int) get ("shape"));
+        bp.freq           = get ("freq");
+        bp.gainDb         = get ("gain");
+        bp.q              = get ("q");
+        bp.slopeDbOct     = slopes[juce::jlimit (0, 3, (int) get ("slope"))];
+        bp.dynThresholdDb = get ("dyn_thr");
+        bp.dynRangeDb     = get ("dyn_range");
+        bp.chanMode       = juce::jlimit (0, 4, (int) get ("mode"));
+        return bp;
+    }
 
     void paint (juce::Graphics& g) override
     {
-        const auto b = getLocalBounds().toFloat();
-        const float u = b.getWidth() / 424.0f;   // design scale
-        g.setColour (juce::Colours::black.withAlpha (0.82f));
-        g.fillRoundedRectangle (b.reduced (0.5f), 12.0f * u);
-        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.65f));
-        g.drawRoundedRectangle (b.reduced (0.5f), 12.0f * u, 1.2f);
-        g.setColour (juce::Colour (0xffd9bc7c));
-        g.setFont (TLMLookAndFeel::makeFont (17.0f * u, true, 0.10f));
-        g.drawText ("GATE", juce::Rectangle<int> ((int) (18 * u), 0, (int) (72 * u), getHeight()),
-                    juce::Justification::centredLeft, false);
-        g.setColour (juce::Colour (0xfff5eeda));
-        g.setFont (TLMLookAndFeel::makeFont (10.0f * u, true, 0.08f));
-        const struct { float cx; const char* t; } caps[] = {
-            { 128.0f, "THRESH" }, { 212.0f, "RELEASE" }, { 292.0f, "DEPTH" } };
-        for (auto c : caps)
-            g.drawText (c.t, juce::Rectangle<int> ((int) ((c.cx - 42.0f) * u), (int) (62.0f * u),
-                                                   (int) (84.0f * u), (int) (16.0f * u)),
+        const auto bounds = getLocalBounds().toFloat();
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff232328), 0.0f, bounds.getY(),
+                                                 juce::Colour (0xff101013), 0.0f, bounds.getBottom(), false));
+        g.fillRoundedRectangle (bounds, 12.0f);
+        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.55f));
+        g.drawRoundedRectangle (bounds.reduced (0.5f), 12.0f, 1.0f);
+
+        const auto plot = plotArea();
+        // grid: dB lines every 6 dB, freq lines per decade marker
+        g.setFont (TLMLookAndFeel::makeFont (9.5f, true));
+        for (int db = -18; db <= 18; db += 6)
+        {
+            const float y = gainToY ((float) db);
+            g.setColour (juce::Colours::white.withAlpha (db == 0 ? 0.30f : 0.10f));
+            g.fillRect (plot.getX(), y, plot.getWidth(), 1.0f);
+            g.setColour (juce::Colour (0xfff5eeda).withAlpha (0.55f));
+            g.drawText ((db > 0 ? "+" : "") + juce::String (db),
+                        juce::Rectangle<int> ((int) bounds.getX() + 4, (int) y - 7, 30, 14),
+                        juce::Justification::centredLeft, false);
+        }
+        static const struct { float hz; const char* t; } marks[] = {
+            { 20, "20" }, { 50, "50" }, { 100, "100" }, { 200, "200" }, { 500, "500" },
+            { 1000, "1k" }, { 2000, "2k" }, { 5000, "5k" }, { 10000, "10k" }, { 20000, "20k" } };
+        for (auto m : marks)
+        {
+            const float x = freqToX (m.hz);
+            g.setColour (juce::Colours::white.withAlpha (0.08f));
+            g.fillRect (x, plot.getY(), 1.0f, plot.getHeight());
+            g.setColour (juce::Colour (0xfff5eeda).withAlpha (0.55f));
+            g.drawText (m.t, juce::Rectangle<int> ((int) x - 20, (int) plot.getBottom() + 3, 40, 14),
                         juce::Justification::centred, false);
+        }
+
+        // spectrum analyser silhouette (gold, translucent)
+        {
+            constexpr int nPts = 220;
+            float spec[nPts];
+            if (proc.getEqAnalyser (analyserPost).getSpectrumDb (spec, nPts, -90.0f))
+            {
+                juce::Path sp;
+                for (int i = 0; i < nPts; ++i)
+                {
+                    const float x = plot.getX() + plot.getWidth() * (float) i / (float) (nPts - 1);
+                    const float frac = juce::jlimit (0.0f, 1.0f, (spec[i] + 90.0f) / 80.0f);
+                    const float y = plot.getBottom() - frac * plot.getHeight();
+                    if (i == 0) sp.startNewSubPath (x, plot.getBottom());
+                    sp.lineTo (x, y);
+                }
+                sp.lineTo (plot.getRight(), plot.getBottom());
+                sp.closeSubPath();
+                g.setColour (juce::Colour (0xffd9a441).withAlpha (0.28f));
+                g.fillPath (sp);
+                g.setColour (juce::Colour (0xffd9a441).withAlpha (0.55f));
+                g.strokePath (sp, juce::PathStrokeType (1.2f));
+            }
+        }
+
+        // response curve (static + output gain; dynamic shown on nodes)
+        const double sr = proc.getCurrentSampleRate();
+        const float outDb = proc.apvts.getRawParameterValue (TLMParams::eq2Out)->load();
+        const bool eqOn = proc.apvts.getRawParameterValue (TLMParams::eq2On)->load() > 0.5f;
+        juce::Path curve;
+        constexpr int nPts = 220;
+        for (int i = 0; i < nPts; ++i)
+        {
+            const float hz = 20.0f * std::pow (1000.0f, (float) i / (float) (nPts - 1));
+            float db = outDb;
+            for (int b = 0; b < 8; ++b)
+                db += tlmeq::DynamicEq::bandResponseDb (band (b), hz, sr);
+            const float x = freqToX (hz);
+            const float y = gainToY (juce::jlimit (-21.0f, 21.0f, db));
+            if (i == 0) curve.startNewSubPath (x, y);
+            else        curve.lineTo (x, y);
+        }
+        g.setColour (juce::Colour (0xfff5eeda).withAlpha (eqOn ? 0.95f : 0.35f));
+        g.strokePath (curve, juce::PathStrokeType (2.4f));
+
+        // nodes
+        for (int b = 0; b < 8; ++b)
+        {
+            const auto bp = band (b);
+            const auto c = nodePos (bp);
+            const float r = (b == selected) ? 15.0f : 11.0f;
+            const auto col = bandColour (b);
+            if (bp.dynRangeDb != 0.0f && bp.enabled)
+            {
+                // dynamic gain indicator: small bar above/below the node
+                const float dyn = proc.getEqBandDynGainDb (b);
+                const float h = juce::jlimit (-18.0f, 18.0f, dyn) * 1.6f;
+                g.setColour (col.withAlpha (0.85f));
+                g.fillRect (c.x - 2.0f, h > 0 ? c.y - r - h : c.y + r, 4.0f, std::abs (h));
+            }
+            g.setColour (bp.enabled ? col : col.withAlpha (0.30f));
+            g.fillEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f);
+            g.setColour (b == selected ? juce::Colours::white : juce::Colours::black.withAlpha (0.55f));
+            g.drawEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f, b == selected ? 2.2f : 1.2f);
+            g.setColour (juce::Colours::black.withAlpha (bp.enabled ? 0.85f : 0.4f));
+            g.setFont (TLMLookAndFeel::makeFont (r * 1.05f, true));
+            g.drawText (juce::String (b + 1),
+                        juce::Rectangle<int> ((int) (c.x - r), (int) (c.y - r), (int) (r * 2), (int) (r * 2)),
+                        juce::Justification::centred, false);
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        int best = -1;
+        float bestDist = 30.0f;
+        for (int b = 0; b < 8; ++b)
+        {
+            const float d = nodePos (band (b)).getDistanceFrom (e.position);
+            if (d < bestDist) { bestDist = d; best = b; }
+        }
+        if (best >= 0)
+        {
+            selected = best;
+            dragBand = best;
+            if (onBandSelected) onBandSelected (best);
+            repaint();
+        }
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragBand < 0)
+            return;
+        const auto bp = band (dragBand);
+        setParam (dragBand, "freq", juce::jlimit (10.0f, 30000.0f, xToFreq (e.position.x)));
+        if (bp.shape == tlmeq::Bell || bp.shape == tlmeq::LowShelf || bp.shape == tlmeq::HighShelf)
+            setParam (dragBand, "gain", juce::jlimit (-18.0f, 18.0f, yToGain (e.position.y)));
+        if (onParamsChanged) onParamsChanged();
+        repaint();
+    }
+
+    void mouseUp (const juce::MouseEvent&) override { dragBand = -1; }
+
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        for (int b = 0; b < 8; ++b)
+            if (nodePos (band (b)).getDistanceFrom (e.position) < 26.0f)
+            {
+                setParam (b, "on", band (b).enabled ? 0.0f : 1.0f);
+                selected = b;
+                if (onBandSelected) onBandSelected (b);
+                if (onParamsChanged) onParamsChanged();
+                repaint();
+                return;
+            }
+    }
+
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override
+    {
+        int target = selected;
+        for (int b = 0; b < 8; ++b)
+            if (nodePos (band (b)).getDistanceFrom (e.position) < 30.0f)
+                target = b;
+        const float q = band (target).q * std::pow (1.18f, wheel.deltaY * 4.0f);
+        setParam (target, "q", juce::jlimit (0.1f, 10.0f, q));
+        if (onParamsChanged) onParamsChanged();
+        repaint();
+    }
+
+private:
+    TLMAmpAudioProcessor& proc;
+    int dragBand = -1;
+
+    juce::Rectangle<float> plotArea() const
+    {
+        return getLocalBounds().toFloat().reduced (38.0f, 16.0f).withTrimmedBottom (18.0f);
+    }
+    float freqToX (float hz) const
+    {
+        const auto p = plotArea();
+        return p.getX() + p.getWidth() * std::log10 (juce::jlimit (20.0f, 20000.0f, hz) / 20.0f) / 3.0f;
+    }
+    float xToFreq (float x) const
+    {
+        const auto p = plotArea();
+        return 20.0f * std::pow (10.0f, 3.0f * (x - p.getX()) / p.getWidth());
+    }
+    float gainToY (float db) const
+    {
+        const auto p = plotArea();
+        return p.getCentreY() - db / 18.0f * (p.getHeight() * 0.5f);
+    }
+    float yToGain (float y) const
+    {
+        const auto p = plotArea();
+        return (p.getCentreY() - y) / (p.getHeight() * 0.5f) * 18.0f;
+    }
+    juce::Point<float> nodePos (const tlmeq::BandParams& bp) const
+    {
+        const bool gainShape = bp.shape == tlmeq::Bell || bp.shape == tlmeq::LowShelf
+                            || bp.shape == tlmeq::HighShelf;
+        return { freqToX (bp.freq), gainToY (gainShape ? bp.gainDb : 0.0f) };
+    }
+    void setParam (int b, const char* suffix, float plainValue)
+    {
+        if (auto* prm = proc.apvts.getParameter (TLMParams::eq2Id (b, suffix)))
+        {
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost (prm->convertTo0to1 (plainValue));
+            prm->endChangeGesture();
+        }
     }
 };
 
@@ -238,14 +473,16 @@ private:
     std::vector<std::unique_ptr<PedalComponent>> pedals;
     std::vector<std::unique_ptr<PedalComponent>> fxsPedals;   // env filter, octaver, doubler
 
-    // v0.17.1 gate cluster (AMP view): THRESH knob + small RELEASE /
-    // DEPTH knobs + ON toggle, on the GatePanel. Same parameters the
-    // old gate pedal used, so presets/state carry over unchanged.
-    GatePanel gatePanel;
-    juce::Slider gateThreshKnob, gateReleaseKnob, gateDepthKnob;
-    std::unique_ptr<SliderAttachment> gateThreshAtt, gateReleaseAtt, gateDepthAtt;
-    juce::TextButton gateOnButton { "ON" };
+    // v0.17.2 simple gate (Sam): "GATE" label + toggle + ONE threshold
+    // knob + dB readout, bottom-left of the AMP view. Release/depth
+    // parameters remain in state for compatibility but are not shown.
+    GateLabel gateLabel;
+    juce::Slider gateThreshKnob;
+    std::unique_ptr<SliderAttachment> gateThreshAtt;
+    juce::TextButton gateOnButton { "" };
     std::unique_ptr<ButtonAttachment> gateOnAtt;
+    juce::Label gateValueLabel;
+    void refreshGateReadout();
 
     // v0.8: on-screen pedal order (pedalOrder[slot] = pedal index). Visual only;
     // mirrored to/from the processor's "pedalOrder" state property.
@@ -273,20 +510,27 @@ private:
     // EQ view (v0.13): two switchable hardware-style units. The unit
     // switch is editor-only; each unit's knobs bind its own parameters.
     int eqUnit = 0;   // 0 = parametric, 1 = Pultec
-    juce::TextButton paraUnitButton { "PARAMETRIC" }, pultUnitButton { "PULTEC" };
+    juce::TextButton paraUnitButton { "PARAMETRIC" }, pultUnitButton { "PROGRAM" };
     juce::TextButton paraOnButton { "ON" }, pultOnButton { "ON" };
     std::unique_ptr<ButtonAttachment> paraOnAtt, pultOnAtt;
     void setupUnitKnob (juce::Slider& s, const char* paramId, std::unique_ptr<SliderAttachment>& att);
 
-    // Parametric unit: 4 x (FREQ + GAIN) knobs, plus the v0.11 master
-    // high-pass / low-pass as the unit's side knobs (same eq_hp / eq_lp
-    // parameters, now rotary knobs instead of faders) with Hz readouts.
-    juce::Slider paraFreq[4], paraGain[4];
-    std::unique_ptr<SliderAttachment> paraFreqAtt[4], paraGainAtt[4];
-    juce::Slider eqHp, eqLp;
-    std::unique_ptr<SliderAttachment> eqHpAtt, eqLpAtt;
-    juce::Label eqHpValue, eqLpValue;
-    void refreshEqReadouts();
+    // Parametric unit v2 (v0.17.2): analyser display with draggable
+    // nodes + selected-band panel (shape/mode/slope selectors, Q and
+    // dynamic threshold/range knobs, band on/off, output gain,
+    // analyser pre/post). Attachments rebind to the selected band.
+    EqDisplay eqDisplay { processor };
+    juce::ComboBox eqShapeBox, eqModeBox, eqSlopeBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
+        eqShapeAtt, eqModeAtt, eqSlopeAtt;
+    juce::Slider eqQKnob, eqDynThrKnob, eqDynRangeKnob, eqOutKnob;
+    std::unique_ptr<SliderAttachment> eqQAtt, eqDynThrAtt, eqDynRangeAtt, eqOutAtt;
+    juce::TextButton eqBandOnButton { "BAND ON" };
+    std::unique_ptr<ButtonAttachment> eqBandOnAtt;
+    juce::TextButton eqAnalyserButton { "POST" };
+    juce::Label eqBandReadout, eqQLabel, eqDynThrLabel, eqDynRangeLabel, eqOutLabel;
+    void selectEqBand (int band);
+    void refreshEqReadout();
     void layoutAmpControls();   // v0.14: amp knobs/power/lamp on the head in AMP view, and small on the stacked head in CAB view
 
     // Pultec unit: BOOST / ATTEN / BOOST / ATTEN knobs + BANDWIDTH, and
