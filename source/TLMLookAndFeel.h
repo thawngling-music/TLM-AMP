@@ -431,7 +431,9 @@ public:
 
         if (isFlatBarButton (b))   // plain simple font, one flat colour, no shadow/emboss
         {
-            g.setFont (makeFont (11.0f, true));
+            // v0.17.3: shrink with the button at the 50%/30% window
+            // sizes so labels stay inside their pills (11px at 100%).
+            g.setFont (makeFont (juce::jlimit (7.0f, 11.0f, (float) b.getHeight() * 0.42f), true));
             // v0.9: a toggled flat button (the selected view pill) uses its "on" colour (gold)
             const auto col = b.getToggleState() ? b.findColour (juce::TextButton::textColourOnId)
                                                 : b.findColour (juce::TextButton::textColourOffId);
