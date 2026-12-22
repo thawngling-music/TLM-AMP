@@ -169,7 +169,7 @@ target_include_directories(TLMAmp SYSTEM PRIVATE
 # LOAD NAM error). Force-load the whole archive.
 if(APPLE)
     set(TLM_NAMCORE_LINK NAMCoreLib)
-    target_link_options(TLMAmp PRIVATE "-Wl,-force_load,$<TARGET_FILE:NAMCoreLib>")
+    target_link_options(TLMAmp INTERFACE "-Wl,-force_load,$<TARGET_FILE:NAMCoreLib>")
 else()
     set(TLM_NAMCORE_LINK "-Wl,--whole-archive" NAMCoreLib "-Wl,--no-whole-archive")
 endif()
