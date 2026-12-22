@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.17.4)
+project(TLMAmp VERSION 0.17.6)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -138,7 +138,13 @@ juce_add_binary_data(TLMImages
         source/pedal-comp.png
         source/pedal-chorus.png
         source/pedal-delay.png
-        source/pedal-reverb.png)
+        source/pedal-reverb.png
+        source/factory-high-gain.nam
+        source/cab-ir-darwin-1x12.wav
+        source/cab-ir-darwin-2x12.wav
+        source/cab-ir-darwin-4x12.wav
+        source/cab-ir-jester-emerald-4x12.wav
+        source/cab-ir-jester-brutal-4x12.wav)
 
 target_sources(TLMAmp PRIVATE
     source/PluginProcessor.cpp
@@ -155,9 +161,21 @@ target_include_directories(TLMAmp SYSTEM PRIVATE
     "${cycfiq_SOURCE_DIR}/q_lib/include"
     "${cycfiinfra_SOURCE_DIR}/include")
 
+# NAMCore registers its architecture config parsers (WaveNet/LSTM/...)
+# via static initializers in otherwise-unreferenced objects. A plain
+# static-lib link drops them, and every .nam load then fails with
+# "No config parser registered for architecture: WaveNet" (found by
+# the factory-nam harness 2026-12-22; likely Sam's long-standing
+# LOAD NAM error). Force-load the whole archive.
+if(APPLE)
+    set(TLM_NAMCORE_LINK "-Wl,-force_load,$<TARGET_FILE:NAMCoreLib>")
+else()
+    set(TLM_NAMCORE_LINK "-Wl,--whole-archive" NAMCoreLib "-Wl,--no-whole-archive")
+endif()
+
 target_link_libraries(TLMAmp
     PRIVATE
-        NAMCoreLib
+        ${TLM_NAMCORE_LINK}
         FFTConvolverLib
         RTNeural
         TLMImages
@@ -167,3 +185,6 @@ target_link_libraries(TLMAmp
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# v0.17.5: embedded Factory High Gain capture (MIT model, see NOTICES.md)
+target_compile_definitions(TLMAmp PRIVATE TLM_HAS_FACTORY_NAM=1)

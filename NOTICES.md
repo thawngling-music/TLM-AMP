@@ -1,6 +1,6 @@
 # Third-party notices — TLM Amp v0.17
 
-TLM Amp includes the following open-source components. All are permissive (MIT / BSD-3-Clause); no GPL code is included.
+TLM Amp includes the following open-source components. All are permissive (MIT / BSD-3-Clause / CC0 / CC BY 4.0); no GPL code is included.
 
 - JUCE 8.0.4 (ISC/GPLv3 dual - used under ISC terms for this build configuration; see juce.com)
 - NeuralAmpModelerCore v0.5.4 (MIT)
@@ -199,3 +199,51 @@ SOFTWARE.
 JUCE 8.0.4 (juce.com), dual-licensed ISC / GPLv3; TLM Amp uses it under the
 ISC terms for this build configuration. Full licence text ships with the
 JUCE distribution (LICENSE.md) fetched at build time.
+
+
+## Factory High Gain capture
+
+Factory High Gain capture: Neural Amp Modeler model by Steven
+Atkinson, from https://github.com/sdatkinson/NeuralAmpModelerPlugin
+— MIT License, Copyright (c) 2022 Steven Atkinson.
+
+```
+MIT License
+
+Copyright (c) 2022 Steven Atkinson
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Factory cab IRs (v0.17.6, opt-in)
+
+IR: Darwin's Cat, darwinscat.com — the Darwin 1x12 / 2x12 / 4x12
+factory cab IRs (source files blues-02-1x12-soul.wav,
+blues-05-2x12-mojo.wav, blues-03-4x12-burn.wav from the Darwin's Cat
+Guitar Cab Builder IR archives v1.1) are licensed under the Creative
+Commons Attribution 4.0 International licence (CC BY 4.0),
+https://creativecommons.org/licenses/by/4.0/ — renamed for bundling,
+audio unchanged.
+
+The Emerald 4x12 / Brutal 4x12 factory cab IRs (source files
+5_Don_Spinacio_48.wav from Jester's Emerald Pack and
+3_Kitten_Slayer.wav from Jester's Brutal Pack, by Bastian
+Karschewski, Jester Dyne Productions) are licensed under CC0 1.0
+(public domain dedication), https://creativecommons.org/publicdomain/zero/1.0/
+— renamed for bundling, audio unchanged.
