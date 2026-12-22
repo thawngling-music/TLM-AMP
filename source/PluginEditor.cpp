@@ -45,14 +45,17 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     brightAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::bright, brightSwitch);
 
     // ---- amp-head chooser: pick any head directly, no preset needed.
-    // v0.13: plain transparent text (no black strip - Sam); the selected
-    // head reads gold, the others dark ink on the room floor.
+    // v0.17.4 (Sam): pill buttons in the same flat-bar family as the
+    // top-bar SAVE / SAVE AS pills (was plain transparent text),
+    // closer together under the stack; the selected head reads gold
+    // with the flat-bar gold rim. Click behaviour + LOCK HEAD are
+    // unchanged; visible in the AMP view only (applyView).
     for (size_t i = 0; i < headButtons.size(); ++i)
     {
         headButtons[i].setButtonText (juce::String (TLMParams::ampModelNames[i]).toUpperCase());
-        headButtons[i].getProperties().set ("plainText", 1);
-        headButtons[i].setColour (juce::TextButton::textColourOffId, juce::Colour (0xff43301d));
-        headButtons[i].setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffa87c1e));
+        headButtons[i].getProperties().set ("flatBar", 1);
+        headButtons[i].setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+        headButtons[i].setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffd9bc7c));
         headButtons[i].setClickingTogglesState (true);
         headButtons[i].onClick = [this, i] { selectHead ((int) i); };
         addAndMakeVisible (headButtons[i]);
@@ -344,10 +347,11 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     setupUnitKnob (micBDist,     TLMParams::micBDist,  micBDistAtt);
     setupUnitKnob (micBLevel,    TLMParams::micBLevel, micBLevelAtt);
     setupUnitKnob (roomSendKnob, TLMParams::roomSend,  roomSendAtt);
-    // v0.15: the CAB knobs use the black knurled "mic" painter (their
-    // tick rings are painted by the backdrop around them)
+    // v0.17.4 (Sam, CAB Variant A): the CAB knobs use the cream/gold
+    // amp-knob painter like the head knobs (was the black knurled
+    // "mic" painter); their tick rings are painted by the backdrop.
     for (auto* k : { &micAPos, &micADist, &micALevel, &micBPos, &micBDist, &micBLevel, &roomSendKnob })
-        k->getProperties().set ("knob", "mic");
+        k->getProperties().set ("knob", "amp");
 
     // ---- v0.11 SETTINGS view: Audio/MIDI device settings -------------------
     audioSettingsButton.getProperties().set ("flatBar", 1);   // same flat pill style as the bar buttons
@@ -375,7 +379,9 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     addChildComponent (audioSettingsNote);
 
     // ---- v0.17.3 SETTINGS: WINDOW SIZE segmented control (Sam) -------
-    // 30% / 50% / 70% / 100% of the 1280x880 design size, default 50%.
+    // 30% / 50% / 70% / 100% of the 1280x880 design size, default
+    // 70% since v0.17.4 (refreshSizeButtons highlights the step the
+    // processor holds, so the default highlight follows it).
     sizeLabel.setText ("WINDOW SIZE", juce::dontSendNotification);
     sizeLabel.setJustificationType (juce::Justification::centred);
     sizeLabel.setColour (juce::Label::textColourId, juce::Colour (0xffd9bc7c));
@@ -672,7 +678,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
 
     // v0.10: resizable window, aspect locked to the 1280x880 design.
     // v0.17.3 (Sam): opens at the chosen WINDOW SIZE step (30/50/70/
-    // 100%, default 50% - "not too big, not too small, just right").
+    // 100%, default 70% since v0.17.4).
     // Dragging the corner still works (30%..130%, aspect locked) but
     // does not change the saved step: the next open returns to the
     // step chosen in SETTINGS.
@@ -768,6 +774,9 @@ void TLMAmpAudioProcessorEditor::applyView()
     pultOnButton.setVisible (pult);
 
     // CAB view
+    if (cab)
+        backdrop.setCabMicPositions (processor.apvts.getRawParameterValue (TLMParams::micAPos)->load() / 10.0f,
+                                     processor.apvts.getRawParameterValue (TLMParams::micBPos)->load() / 10.0f);
     micATypeBox.setVisible (cab);
     micBTypeBox.setVisible (cab);
     for (auto* k : { &micAPos, &micADist, &micALevel, &micBPos, &micBDist, &micBLevel, &roomSendKnob })
@@ -928,25 +937,24 @@ juce::Rectangle<int> TLMAmpAudioProcessorEditor::sc (juce::Rectangle<int> r) con
 }
 
 // v0.14: the head's own controls are visible in the AMP view at full
-// size and in the CAB view small, mapped onto the stacked head through
-// AmpLayout::cabStackPoint (the backdrop's own stack geometry).
+// size on the stack artwork and, since v0.17.4 (CAB Variant A), small
+// and LIVE on the CAB view's head strip - the same knobs/power/lamp/
+// bright on the AmpLayout::cabHead* centres the backdrop paints.
 void TLMAmpAudioProcessorEditor::layoutAmpControls()
 {
     const bool stacked = (view == View::cab);
     int col = 0;
     for (auto* k : { &inputKnob, &gainKnob, &bassKnob, &midKnob, &trebleKnob, &presenceKnob, &outputKnob, &voiceKnob })
     {
-        const auto c = AmpLayout::panelKnobCentre (col++);
-        k->setBounds (stacked ? sc (juce::Rectangle<int> (36, 36).withCentre (AmpLayout::cabStackPoint (c)))
-                              : sc (juce::Rectangle<int> (54, 54).withCentre (c)));
+        const int i = col++;
+        k->setBounds (stacked ? sc (juce::Rectangle<int> (32, 32).withCentre (AmpLayout::cabHeadKnobCentre (i)))
+                              : sc (juce::Rectangle<int> (54, 54).withCentre (AmpLayout::panelKnobCentre (i))));
     }
     if (stacked)
     {
-        // (the power switch paints at a fixed size around its centre, so
-        // it keeps its AMP-view bounds even on the small stacked head)
-        powerSwitch.setBounds (sc (juce::Rectangle<int> (30, 44).withCentre (AmpLayout::cabStackPoint (AmpLayout::powerCentre()))));
-        lamp.setBounds (sc (juce::Rectangle<int> (19, 19).withCentre (AmpLayout::cabStackPoint (AmpLayout::lampCentre()))));
-        brightSwitch.setBounds (sc (juce::Rectangle<int> (16, 28).withCentre (AmpLayout::cabStackPoint (AmpLayout::brightCentre()))));
+        powerSwitch.setBounds (sc (juce::Rectangle<int> (20, 32).withCentre (AmpLayout::cabPowerCentre())));
+        lamp.setBounds (sc (juce::Rectangle<int> (20, 20).withCentre (AmpLayout::cabLampCentre())));
+        brightSwitch.setBounds (sc (juce::Rectangle<int> (16, 28).withCentre (AmpLayout::cabBrightCentre())));
     }
     else
     {
@@ -984,10 +992,12 @@ void TLMAmpAudioProcessorEditor::resized()
     // preset box back to a comfortable width - nothing overlaps at
     // any window size because everything scales through sc().
     const int y = 26, h = 30;
-    cornerInputKnob.setBounds  (sc (juce::Rectangle<int> (34, 34).withCentre ({ 42, 37 })));
-    cornerInputLabel.setBounds (sc ({ 10, 54, 64, 13 }));
-    cornerOutputKnob.setBounds  (sc (juce::Rectangle<int> (34, 34).withCentre ({ 1238, 37 })));
-    cornerOutputLabel.setBounds (sc ({ 1206, 54, 64, 13 }));
+    // v0.17.4 (Sam): corner knobs a touch bigger, 34 -> 36 px
+    // (centres unchanged; labels nudged down clear of the knob).
+    cornerInputKnob.setBounds  (sc (juce::Rectangle<int> (36, 36).withCentre ({ 42, 37 })));
+    cornerInputLabel.setBounds (sc ({ 10, 56, 64, 13 }));
+    cornerOutputKnob.setBounds  (sc (juce::Rectangle<int> (36, 36).withCentre ({ 1238, 37 })));
+    cornerOutputLabel.setBounds (sc ({ 1206, 56, 64, 13 }));
     {
         const auto cornerFont = TLMLookAndFeel::makeFont (
             juce::jlimit (6.5f, 9.5f, 9.5f * uiScale), true, 0.18f);
@@ -1009,7 +1019,7 @@ void TLMAmpAudioProcessorEditor::resized()
     irLoadButton.setBounds (sc ({ 822, y, 84, h }));
     irClearButton.setBounds (sc ({ 910, y, 26, h }));
 
-    meters.setBounds (sc ({ 968, y - 2, 64, h + 4 }));   // v0.17 IN/OUT meters
+    meters.setBounds (sc ({ 968, y - 2, 92, h + 4 }));   // v0.17.4 segmented IN/OUT meters (labels beside the bars; ends 1060, clear of STEREO at 1064)
     modeButton.setBounds (sc ({ 1064, y, 76, h }));
 
     // view switcher (v0.16.2): the icon row under the head names, which
@@ -1032,7 +1042,9 @@ void TLMAmpAudioProcessorEditor::resized()
     {
         const int by = layout.bottomBar.getY() + 7;
         gateOnButton.setBounds   (sc ({ 36, by, 64, 26 }));
-        gateThreshKnob.setBounds (sc (juce::Rectangle<int> (30, 30)
+        // v0.17.4 (Sam): gate knob a touch bigger too, 30 -> 32 px
+        // (centre unchanged; still clear of the GATE pill and readout).
+        gateThreshKnob.setBounds (sc (juce::Rectangle<int> (32, 32)
                                           .withCentre ({ 121, layout.bottomBar.getCentreY() })));
         gateValueLabel.setBounds (sc ({ 140, by + 3, 66, 20 }));
         tunerButton.setBounds    (sc ({ 214, by, 64, 26 }));
@@ -1075,7 +1087,9 @@ void TLMAmpAudioProcessorEditor::resized()
     paraOnButton.setBounds (sc ({ 190, 156, 64, 26 }));
     pultOnButton.setBounds (sc ({ 190, 156, 64, 26 }));
 
-    // CAB view (v0.13): mic type boxes + knobs on the backdrop's centres
+    // CAB view (v0.17.4 Variant A): mic type boxes + big cream/gold
+    // knobs in the side columns, ROOM SEND bottom-left - all on the
+    // backdrop's AmpLayout centres.
     micATypeBox.setBounds (sc (AmpLayout::micTypeBox (false)));
     micBTypeBox.setBounds (sc (AmpLayout::micTypeBox (true)));
     {
@@ -1083,11 +1097,11 @@ void TLMAmpAudioProcessorEditor::resized()
         juce::Slider* mkB[3] = { &micBPos, &micBDist, &micBLevel };
         for (int i = 0; i < 3; ++i)
         {
-            mk[i]->setBounds (sc (juce::Rectangle<int> (56, 56).withCentre (AmpLayout::micKnobCentre (false, i))));
-            mkB[i]->setBounds (sc (juce::Rectangle<int> (56, 56).withCentre (AmpLayout::micKnobCentre (true, i))));
+            mk[i]->setBounds (sc (juce::Rectangle<int> (68, 68).withCentre (AmpLayout::micKnobCentre (false, i))));
+            mkB[i]->setBounds (sc (juce::Rectangle<int> (68, 68).withCentre (AmpLayout::micKnobCentre (true, i))));
         }
     }
-    roomSendKnob.setBounds (sc (juce::Rectangle<int> (56, 56).withCentre (AmpLayout::roomKnobCentre())));
+    roomSendKnob.setBounds (sc (juce::Rectangle<int> (60, 60).withCentre (AmpLayout::roomKnobCentre())));
 
     // SETTINGS view: the Audio/MIDI button inside the About panel
     audioSettingsButton.setBounds (sc ({ 490, 478, 300, 36 }));
@@ -1258,6 +1272,12 @@ void TLMAmpAudioProcessorEditor::timerCallback()
 
     meters.setLevels (juce::Decibels::gainToDecibels (processor.inLevel.load(), -60.0f),
                       juce::Decibels::gainToDecibels (processor.outLevel.load(), -60.0f));
+
+    // v0.17.4 CAB view: the drawn mics slide with POSITION (cheap -
+    // the backdrop repaints only when a value actually moved).
+    if (view == View::cab)
+        backdrop.setCabMicPositions (processor.apvts.getRawParameterValue (TLMParams::micAPos)->load() / 10.0f,
+                                     processor.apvts.getRawParameterValue (TLMParams::micBPos)->load() / 10.0f);
     if (diRecordButton.getToggleState() != processor.isDiRecording())
         diRecordButton.setToggleState (processor.isDiRecording(), juce::dontSendNotification);
 

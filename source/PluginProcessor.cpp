@@ -1341,6 +1341,15 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // 7) Output
     outputGain.process (fctx);
 
+    // v0.17.4 (Sam): +2.00 dB clean overall trim at the very end of
+    // the chain - a plain constant gain (10^(2/20) = 1.258925...),
+    // no saturation or waveshaping, so the waveform shape is
+    // unchanged, just 2 dB louder. Applied before the mono copy and
+    // the outLevel store below, so the OUT meter shows the true
+    // output. (Power-off passthrough and the tuner mute return
+    // earlier and are deliberately not trimmed.)
+    buffer.applyGain (0, numSamples, 1.2589254f);   // all channels
+
     if (! stereoOut)
         for (int ch = 1; ch < numCh; ++ch)
             buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);
@@ -1516,7 +1525,7 @@ void TLMAmpAudioProcessor::setPedalOrder (const std::array<int, 5>& order)
 
 void TLMAmpAudioProcessor::setWindowScale (double scale)
 {
-    double best = windowScales[1];   // 50% fallback
+    double best = windowScales[2];   // 70% fallback (v0.17.4 default)
     for (double s : windowScales)
         if (std::abs (s - scale) < std::abs (best - scale))
             best = s;
@@ -1552,9 +1561,10 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
             headLock = (bool) apvts.state.getProperty ("headLock", false);
             // v0.17.3: saved editor size; absent (old state) keeps the
-            // 50% default. Snapped to a step, so junk values are safe.
+            // 70% default (v0.17.4). Snapped to a step, so junk values
+            // are safe; a saved choice is always respected.
             if (apvts.state.hasProperty ("windowScale"))
-                setWindowScale ((double) apvts.state.getProperty ("windowScale", 0.5));
+                setWindowScale ((double) apvts.state.getProperty ("windowScale", 0.7));
             if (apvts.state.hasProperty ("pedalOrder"))                                        // v0.8: visual pedal order
                 pedalOrderFromString (apvts.state.getProperty ("pedalOrder").toString(), pedalOrder);
             migrateLegacyVoice();

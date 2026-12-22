@@ -292,10 +292,10 @@ public:
     std::array<int, 5> getPedalOrder() const { return pedalOrder; }
     void setPedalOrder (const std::array<int, 5>& order);
 
-    // WINDOW SIZE (v0.17.3, Sam): the editor opens at one of four
-    // fixed scales of the 1280x880 design size - 30% / 50% / 70% /
-    // 100%, chosen in SETTINGS. Default 50% ("not too big, not too
-    // small, just right") for fresh installs and old states with no
+    // WINDOW SIZE (v0.17.3, Sam; default raised to 70% in v0.17.4):
+    // the editor opens at one of four fixed scales of the 1280x880
+    // design size - 30% / 50% / 70% / 100%, chosen in SETTINGS.
+    // Default 70% for fresh installs and old states with no
     // saved size. Stored on the processor (like headLock) and written
     // to the plugin state as "windowScale", so it survives DAW
     // save/reopen; presets do NOT carry it (PresetManager strips it,
@@ -371,7 +371,7 @@ private:
     // Tuner tap
     std::atomic<bool> headLock { false };
     std::array<int, 5> pedalOrder { 0, 1, 2, 3, 4 };   // v0.17.1 visual pedal order (drive..reverb)
-    double windowScale = 0.5;   // v0.17.3 editor size step (Sam's default: 50%)
+    double windowScale = 0.7;   // v0.17.4 editor size step (Sam's default: 70%)
     std::atomic<bool> tunerOn { false };
     std::array<std::atomic<float>, tunerBufSize> tunerBuf {};
     std::atomic<int> tunerWrite { 0 };

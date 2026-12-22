@@ -68,35 +68,38 @@ struct AmpLayout
         return { (float) plate.getX() + 16.0f + jackW * 0.5f, (float) plate.getY() + knobY };
     }
 
-    // amp-head chooser (v0.13): the three head names are plain transparent
-    // text centred under the amp (no black strip any more - Sam).
-    // v0.16.2: the names row moved up to sit directly under the new stack
-    // (the view icon buttons sit under the names).
+    // amp-head chooser (v0.13): the three head names centred under
+    // the amp (the view icon buttons sit under the names).
     // v0.17.3 (Sam): LOCK HEAD moved from here into the bottom bar,
     // next to SETTINGS (editor lays it out with that cluster).
-    static juce::Rectangle<int> headButton (int i) { return { 385 + i * 180, 724, 170, 26 }; }
+    // v0.17.4 (Sam): pill buttons in the top-bar SAVE-pill family,
+    // narrower and closer together (3 x 150 + 2 x 12 gaps = 474,
+    // centred under the stack), selected head gold.
+    static juce::Rectangle<int> headButton (int i) { return { 403 + i * 162, 722, 150, 30 }; }
 
-    // CAB view (v0.16.2): the same stack artwork (head on cab in one
-    // image), drawn smaller and higher, with the mic controls in the left
-    // (A) and right (B) columns as before.
-    static juce::Rectangle<int> cabStackRect() { return { 180, 130, 920, 421 }; }
-    // Map an AMP-view design point onto the stacked head in the CAB view:
-    // an affine map between the two stack placements (ampScene below and
-    // cabStackRect above). The editor uses this to keep the head's real
-    // knobs / power / lamp / bright on the stacked head.
-    static juce::Point<int> cabStackPoint (juce::Point<int> design)
-    {
-        const double sx = 920.0 / 1364.0, sy = 421.0 / 624.0;
-        return { juce::roundToInt (180.0 + (design.x + 42) * sx),
-                 juce::roundToInt (130.0 + (design.y - 62) * sy) };
-    }
-    static juce::Point<int> cabGrilleCentre() { return { 640, 325 }; }
+    // CAB view v0.17.4 (Sam-approved Variant A): code-drawn hero cab
+    // in the centre, a small head strip on top of it carrying the
+    // head's REAL knobs/power/lamp/bright (editor children, same
+    // parameters as the AMP view), MIC A controls in the left column,
+    // MIC B in the right, ROOM SEND bottom-left. All geometry here
+    // is the single source the backdrop painter and the editor share.
+    static juce::Rectangle<int> cabRect()      { return { 300, 214, 680, 528 }; }
+    static juce::Rectangle<int> cabHeadStrip() { return { 400, 92, 480, 104 }; }
+    // head-strip control centres (knob i = panelKnobCentre order:
+    // input, gain, bass, mid, treble, presence, output, voice)
+    static juce::Point<int> cabHeadKnobCentre (int i) { return { 530 + juce::jlimit (0, 7, i) * 42, 134 }; }
+    static juce::Point<int> cabLampCentre()   { return { 438, 130 }; }
+    static juce::Point<int> cabPowerCentre()  { return { 466, 130 }; }
+    static juce::Point<int> cabBrightCentre() { return { 494, 130 }; }
+    // speaker centres inside the cab grille (grille = cabRect inset 30)
+    static juce::Point<int> cabSpeakerCentre (bool micB) { return { micB ? 783 : 497, 478 }; }
+    static constexpr int cabSpeakerR = 128;
     static juce::Point<int> micKnobCentre (bool micB, int i)   // i: 0 position, 1 distance, 2 level
     {
-        return { micB ? 1130 : 150, 372 + i * 110 };
+        return { micB ? 1152 : 128, 238 + i * 114 };
     }
-    static juce::Point<int> roomKnobCentre() { return { 150, 716 }; }
-    static juce::Rectangle<int> micTypeBox (bool micB) { return { micB ? 1016 : 36, 276, 228, 28 }; }
+    static juce::Point<int> roomKnobCentre() { return { 128, 612 }; }
+    static juce::Rectangle<int> micTypeBox (bool micB) { return { micB ? 1060 : 36, 136, 184, 34 }; }
 
     // EQ view (v0.13): one rack panel, two switchable units.
     juce::Rectangle<int> eqUnitPanel { 150, 196, 980, 486 };
@@ -300,6 +303,20 @@ public:
         }
     }
 
+    // v0.17.4 CAB view: mic drawing positions (0..1 from the
+    // POSITION parameters), pushed by the editor timer. Repaints
+    // only when a mic actually moved and the CAB view is showing.
+    void setCabMicPositions (float posA01, float posB01)
+    {
+        if (std::abs (posA01 - cabMicPosA) > 0.002f || std::abs (posB01 - cabMicPosB) > 0.002f)
+        {
+            cabMicPosA = posA01;
+            cabMicPosB = posB01;
+            if (viewMode == 4)
+                repaint();
+        }
+    }
+
     // v0.16.2: the amp itself is the rendered stack artwork for the
     // current voice - head, cab, jack and cable are all in the image;
     // only the knobs / power / lamp / bright are real controls, overlaid
@@ -346,71 +363,304 @@ public:
         }
     }
 
-    // v0.13 CAB view: the head stacked physically on its cab (feet on the
-    // cab's top edge), dual mics baked into the artwork, control captions
-    // for the editor's mic knobs / type boxes in the side columns.
+    // v0.17.4 CAB view (Sam-approved Variant A): fully code-drawn -
+    // hero cab in the centre (tolex shell in the voice's colourway,
+    // gold piping, woven grille, two speaker cones with gold rings
+    // and screws, small TLM Signature plate), a small head strip on
+    // top carrying the head's real knobs (editor children on the
+    // AmpLayout::cabHead* centres), MIC A / MIC B control columns at
+    // the sides and ROOM SEND bottom-left. Each mic stands on a short
+    // tripod stand in front of its speaker; its sideways offset
+    // follows the POSITION parameter (setCabMicPositions). No image
+    // is drawn here at all, so the CoreGraphics drawImage-alpha trap
+    // cannot bite; the backdrop is never buffered to an image.
     void paintCabView (juce::Graphics& g)
     {
+        using C = juce::Colour;
         const int v = juce::jlimit (0, 2, skinIndex);
-        // v0.16.2: the same stack artwork as the AMP view, drawn smaller;
-        // its feet land at design y ~ 130 + 0.655 x 421 = 406 and the cab
-        // runs to the rect's bottom (551), clear of the mic columns.
-        // v0.16.3: the artwork is drawn FIRST, before any shadow fill.
-        // On macOS (CoreGraphics) a drawImage inherits the alpha of the
-        // most recent fill colour, so the old order - paintUnitShadow's
-        // ~5%-alpha ellipses first - washed the stack out to a ghost
-        // (the same trap as the v0.15 CAB ghost, via fills instead of
-        // buffering; the AMP view was immune because it draws its image
-        // before its shadows, and v0.13's CAB view did the same).
-        const auto& im = stackImages[v];
-        if (im.isValid())
-        {
-            g.setColour (juce::Colours::white);
-            g.drawImage (im, AmpLayout::cabStackRect().toFloat(), juce::RectanglePlacement::stretchToFit, false);
-        }
-        paintUnitShadow (g, 640.0f, 560.0f, 900.0f, 24.0f, 0.22f);   // soft floor shadow under the stack
-        paintUnitShadow (g, 640.0f, 408.0f, 620.0f, 14.0f, 0.16f);   // contact shadow where the head meets the cab
-        paintPlateOnGrille (g, AmpLayout::cabGrilleCentre(), 202, 43, 80);
+        // voice colourways: Clean cream, Warm tweed-brown, Crimson
+        // black-gunmetal (gold piping + plate in all three)
+        struct Pal { C tolex, tolexEdge, panel, panelInk, grille, weaveH, weaveV, ink; };
+        static const Pal pals[3] = {
+            { C (0xffeee2c4), C (0xffb49b6e), C (0xfff7efdb), C (0xff43301d),
+              C (0xffc4b28c), C (0xffd8c69e), C (0xffa8905f), C (0xff43301d) },   // Clean Glass: cream
+            { C (0xff8a5a33), C (0xff5e3b1e), C (0xfff3e3bc), C (0xff43301d),
+              C (0xffb08d5a), C (0xffc8a56e), C (0xff7d5c30), C (0xfff5eeda) },   // Warm Blend: tweed brown
+            { C (0xff26262b), C (0xff101013), C (0xff3a3a42), C (0xfff5eeda),
+              C (0xff35302f), C (0xff4a423f), C (0xff1c1919), C (0xfff5eeda) }    // Crimson Gain: black-gunmetal
+        };
+        const auto& pal = pals[v];
+        const auto gold = C (0xffc8a050), goldDark = C (0xff967434);
 
-        const auto ink = juce::Colour (0xff43301d);
-        g.setColour (ink);
+        const auto cab = AmpLayout::cabRect().toFloat();
+        const auto strip = AmpLayout::cabHeadStrip().toFloat();
+
+        // soft floor shadow under the cab
+        paintUnitShadow (g, 640.0f, 748.0f, 720.0f, 26.0f, 0.22f);
+
+        // ---- small head strip on top of the cab -------------------
+        juce::DropShadow (C (0x55000000), 10, { 0, 5 }).drawForRectangle (g, strip.toNearestInt());
+        g.setGradientFill (juce::ColourGradient (pal.tolex.brighter (0.06f), strip.getX(), strip.getY(),
+                                                 pal.tolex.darker (0.10f), strip.getX(), strip.getBottom(), false));
+        g.fillRoundedRectangle (strip, 12.0f);
+        speckle (g, strip.toNearestInt(), 260, 41 + v, 0.05f);
+        g.setColour (pal.tolexEdge);
+        g.drawRoundedRectangle (strip.reduced (0.5f), 12.0f, 2.0f);
+        g.setColour (gold.withAlpha (0.85f));
+        g.drawRoundedRectangle (strip.reduced (7.0f), 8.0f, 1.6f);
+
+        // inner control panel (the live knobs sit on it)
+        const auto panel = juce::Rectangle<float> (416.0f, 104.0f, 448.0f, 52.0f);
+        g.setGradientFill (juce::ColourGradient (pal.panel, panel.getX(), panel.getY(),
+                                                 pal.panel.darker (0.08f), panel.getX(), panel.getBottom(), false));
+        g.fillRoundedRectangle (panel, 6.0f);
+        g.setColour (goldDark);
+        g.drawRoundedRectangle (panel.reduced (0.5f), 6.0f, 1.2f);
+
+        static const char* knobCaps[8] = { "INPUT", "GAIN", "BASS", "MID",
+                                           "TREBLE", "PRES", "OUTPUT", "HEAD" };
+        g.setColour (pal.panelInk.withAlpha (0.85f));
+        g.setFont (F::makeFont (7.5f, true, 0.06f));
+        for (int i = 0; i < 8; ++i)
+        {
+            const auto c = AmpLayout::cabHeadKnobCentre (i);
+            g.drawText (knobCaps[i], juce::Rectangle<int> (c.x - 21, 106, 42, 10),
+                        juce::Justification::centred, false);
+        }
+
+        static const char* headNames[3] = { "CLEAN GLASS", "WARM BLEND", "CRIMSON GAIN" };
+        g.setColour (pal.ink);
         g.setFont (F::makeFont (13.0f, true, 0.22f));
-        g.drawText ("MIC A", juce::Rectangle<int> (36, 246, 228, 20), juce::Justification::centred, false);
-        g.drawText ("MIC B", juce::Rectangle<int> (1016, 246, 228, 20), juce::Justification::centred, false);
+        g.drawText (headNames[v], juce::Rectangle<int> (400, 164, 480, 20),
+                    juce::Justification::centred, false);
+
+        // ---- hero cab ---------------------------------------------
+        juce::DropShadow (C (0x55000000), 14, { 0, 7 }).drawForRectangle (g, cab.toNearestInt());
+        g.setGradientFill (juce::ColourGradient (pal.tolex.brighter (0.05f), cab.getX(), cab.getY(),
+                                                 pal.tolex.darker (0.12f), cab.getX(), cab.getBottom(), false));
+        g.fillRoundedRectangle (cab, 18.0f);
+        speckle (g, cab.toNearestInt(), 1400, 97 + v, 0.05f);
+        g.setColour (pal.tolexEdge);
+        g.drawRoundedRectangle (cab.reduced (1.0f), 18.0f, 2.5f);
+        g.setColour (gold);
+        g.drawRoundedRectangle (cab.reduced (14.0f), 12.0f, 2.6f);
+
+        // grille cloth + weave
+        const auto grille = cab.reduced (30.0f);
+        g.setColour (pal.grille);
+        g.fillRoundedRectangle (grille, 10.0f);
+        {
+            juce::Graphics::ScopedSaveState save (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (grille, 10.0f);
+            g.reduceClipRegion (clip);
+            g.setColour (pal.weaveV.withAlpha (0.55f));
+            for (float x = grille.getX() + 4.0f; x < grille.getRight() - 2.0f; x += 7.0f)
+                g.drawLine (x, grille.getY() + 3.0f, x, grille.getBottom() - 3.0f, 2.0f);
+            g.setColour (pal.weaveH.withAlpha (0.55f));
+            for (float y = grille.getY() + 4.0f; y < grille.getBottom() - 2.0f; y += 7.0f)
+                g.drawLine (grille.getX() + 3.0f, y, grille.getRight() - 3.0f, y, 2.0f);
+            // gentle vignette so the speakers sit in the cloth
+            g.setGradientFill (juce::ColourGradient (C (0x00000000), 640.0f, 478.0f,
+                                                     C (0x33000000), 640.0f, 478.0f + 360.0f, true));
+            g.fillRect (grille);
+        }
+        g.setColour (goldDark.withAlpha (0.8f));
+        g.drawRoundedRectangle (grille.reduced (0.5f), 10.0f, 1.4f);
+
+        // ---- speakers ----------------------------------------------
+        auto drawSpeaker = [&g, gold, goldDark] (juce::Point<float> c, float r)
+        {
+            auto disc = [&g, c] (float rad, C col)
+            {
+                g.setColour (col);
+                g.fillEllipse (c.x - rad, c.y - rad, rad * 2.0f, rad * 2.0f);
+            };
+            disc (r, gold);                                            // gold mounting ring
+            g.setColour (goldDark);
+            g.drawEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f, 2.5f);
+            for (int i = 0; i < 8; ++i)                                // ring screws
+            {
+                const float a = (float) i * juce::MathConstants<float>::pi * 0.25f + 0.39f;
+                const juce::Point<float> s (c.x + std::cos (a) * r * 0.93f,
+                                            c.y + std::sin (a) * r * 0.93f);
+                g.setColour (C (0xff5a4628));
+                g.fillEllipse (s.x - 4.0f, s.y - 4.0f, 8.0f, 8.0f);
+                g.setColour (C (0xffd8bc7c));
+                g.drawLine (s.x - 2.6f, s.y, s.x + 2.6f, s.y, 1.2f);
+            }
+            disc (r * 0.88f, C (0xff3a3632));                          // surround
+            disc (r * 0.80f, C (0xff4a443e));
+            disc (r * 0.62f, C (0xff5c5348));                          // cone steps
+            disc (r * 0.44f, C (0xff6e6254));
+            g.setColour (C (0x24fff6dc));                              // cone light, upper-left
+            g.fillEllipse (c.x - r * 0.78f, c.y - r * 0.82f, r * 0.93f, r * 0.77f);
+            disc (r * 0.26f, C (0xff2e2a28));                          // dust cap
+            g.setColour (C (0xff786e60));
+            g.drawEllipse (c.x - r * 0.26f, c.y - r * 0.26f, r * 0.52f, r * 0.52f, 1.6f);
+            g.setColour (C (0x46ffffff));
+            g.fillEllipse (c.x - r * 0.16f, c.y - r * 0.20f, r * 0.18f, r * 0.16f);
+        };
+        drawSpeaker (AmpLayout::cabSpeakerCentre (false).toFloat(), (float) AmpLayout::cabSpeakerR);
+        drawSpeaker (AmpLayout::cabSpeakerCentre (true).toFloat(),  (float) AmpLayout::cabSpeakerR);
+
+        // small TLM Signature plate on the top rail
+        {
+            const auto plate = juce::Rectangle<float> (565.0f, 228.0f, 150.0f, 32.0f);
+            juce::DropShadow (C (0x44000000), 5, { 0, 2 }).drawForRectangle (g, plate.toNearestInt());
+            g.setGradientFill (juce::ColourGradient (C (0xfff3d9a0), plate.getX(), plate.getY(),
+                                                     C (0xffc39a4a), plate.getX(), plate.getBottom(), false));
+            g.fillRoundedRectangle (plate, 6.0f);
+            g.setColour (C (0xff7d5a22));
+            g.drawRoundedRectangle (plate.reduced (0.5f), 6.0f, 1.2f);
+            rivet (g, plate.getTopLeft().translated (8.0f, 8.0f), 2.4f);
+            rivet (g, plate.getTopRight().translated (-8.0f, 8.0f), 2.4f);
+            rivet (g, plate.getBottomLeft().translated (8.0f, -8.0f), 2.4f);
+            rivet (g, plate.getBottomRight().translated (-8.0f, -8.0f), 2.4f);
+            g.setColour (C (0xff5a3a20));
+            g.setFont (F::makeScript (21.0f));
+            g.drawText ("TLM Signature", plate.toNearestInt(), juce::Justification::centred, false);
+        }
+
+        // ---- mics on short tripod stands ---------------------------
+        auto drawMic = [&g, gold] (juce::Point<float> speaker, float pos01, float flip)
+        {
+            // head sits low on the cone, sliding sideways with POSITION
+            const juce::Point<float> head (speaker.x + (pos01 - 0.5f) * 96.0f, speaker.y + 58.0f);
+            const juce::Point<float> dir (flip * 0.52f, 0.855f);       // body axis, down-and-out
+            const juce::Point<float> perp (dir.y, -dir.x);
+            auto along = [head, dir] (float d) { return head + dir * d; };
+
+            // stand first (behind the mic): pole, hub, tripod legs
+            const auto clipPt = along (88.0f);
+            const juce::Point<float> hub (head.x + flip * 78.0f, 688.0f);
+            g.setColour (C (0xff2a282c));
+            g.drawLine (clipPt.x + flip * 6.0f, clipPt.y + 4.0f, hub.x, hub.y, 6.0f);
+            g.setColour (C (0xff8a8a92));
+            g.drawLine (clipPt.x + flip * 6.0f - 1.2f, clipPt.y + 4.0f, hub.x - 1.2f, hub.y, 1.6f);
+            g.setColour (C (0xff2a282c));
+            for (auto foot : { juce::Point<float> (hub.x - 36.0f, 714.0f),
+                               juce::Point<float> (hub.x + 36.0f, 714.0f),
+                               juce::Point<float> (hub.x + flip * 10.0f, 719.0f) })
+            {
+                g.setColour (C (0xff2a282c));
+                g.drawLine (hub.x, hub.y, foot.x, foot.y, 5.0f);
+                g.setColour (C (0xff9a9aa2).withAlpha (0.55f));   // edge light, reads on the dark Crimson grille
+                g.drawLine (hub.x - 1.4f, hub.y, foot.x - 1.4f, foot.y, 1.4f);
+                g.setColour (C (0xff2a282c));
+                g.fillEllipse (foot.x - 5.0f, foot.y - 3.0f, 10.0f, 6.0f);   // rubber foot
+            }
+            g.fillEllipse (hub.x - 7.0f, hub.y - 7.0f, 14.0f, 14.0f);        // hub collar
+
+            // cable from the body end, curving down out of the cab
+            const auto bodyEnd = along (126.0f);
+            juce::Path cable;
+            cable.startNewSubPath (bodyEnd);
+            cable.cubicTo (bodyEnd.x + flip * 26.0f, bodyEnd.y + 46.0f,
+                           head.x + flip * 30.0f, 690.0f,
+                           head.x + flip * 58.0f, 744.0f);
+            g.setColour (C (0xff1e1c20));
+            g.strokePath (cable, juce::PathStrokeType (3.6f, juce::PathStrokeType::curved,
+                                                      juce::PathStrokeType::rounded));
+
+            // mic body: tapered, dark with a lit edge
+            juce::Path body;
+            const auto b0 = along (16.0f), b1 = along (126.0f);
+            body.startNewSubPath (b0 + perp * 15.0f);
+            body.lineTo (b0 - perp * 15.0f);
+            body.lineTo (b1 - perp * 10.5f);
+            body.lineTo (b1 + perp * 10.5f);
+            body.closeSubPath();
+            g.setGradientFill (juce::ColourGradient (C (0xff4c4c54), b0.x - 16.0f, b0.y,
+                                                     C (0xff17171a), b0.x + 16.0f, b0.y, false));
+            g.fillPath (body);
+            g.setColour (C (0xff0c0c0e));
+            g.strokePath (body, juce::PathStrokeType (1.2f));
+            // gold band under the grille head
+            const auto band = along (30.0f);
+            g.setColour (gold);
+            g.drawLine (juce::Line<float> (band + perp * 14.6f, band - perp * 14.6f), 5.0f);
+            // stand clip gripping the body
+            juce::Path clip;
+            const auto c0 = along (78.0f), c1 = along (98.0f);
+            clip.startNewSubPath (c0 + perp * 16.5f);
+            clip.lineTo (c0 - perp * 16.5f);
+            clip.lineTo (c1 - perp * 15.0f);
+            clip.lineTo (c1 + perp * 15.0f);
+            clip.closeSubPath();
+            g.setColour (C (0xff333138));
+            g.fillPath (clip);
+            g.setColour (C (0xff8a8a92).withAlpha (0.7f));
+            g.strokePath (clip, juce::PathStrokeType (1.0f));
+
+            // grille head: mesh ball with a highlight
+            const float hr = 25.0f;
+            g.setGradientFill (juce::ColourGradient (C (0xff6a6a72), head.x - hr * 0.5f, head.y - hr * 0.6f,
+                                                     C (0xff26262a), head.x + hr * 0.6f, head.y + hr * 0.7f, true));
+            g.fillEllipse (head.x - hr, head.y - hr, hr * 2.0f, hr * 2.0f);
+            {
+                juce::Graphics::ScopedSaveState save (g);
+                juce::Path ball;
+                ball.addEllipse (head.x - hr, head.y - hr, hr * 2.0f, hr * 2.0f);
+                g.reduceClipRegion (ball);
+                g.setColour (C (0xff141416).withAlpha (0.55f));
+                for (float d = -hr; d <= hr; d += 5.0f)
+                {
+                    g.drawLine (head.x - hr, head.y + d, head.x + hr, head.y + d, 1.1f);
+                    g.drawLine (head.x + d, head.y - hr, head.x + d, head.y + hr, 1.1f);
+                }
+                g.setColour (C (0x55ffffff));
+                g.fillEllipse (head.x - hr * 0.62f, head.y - hr * 0.78f, hr * 0.72f, hr * 0.5f);
+            }
+            g.setColour (C (0xff9a9aa2));
+            g.drawEllipse (head.x - hr, head.y - hr, hr * 2.0f, hr * 2.0f, 1.6f);
+        };
+        drawMic (AmpLayout::cabSpeakerCentre (false).toFloat(), cabMicPosA, -1.0f);
+        drawMic (AmpLayout::cabSpeakerCentre (true).toFloat(),  cabMicPosB,  1.0f);
+
+        // ---- side-column captions + tick rings ---------------------
+        const auto ink = C (0xff43301d);
+        g.setColour (ink);
+        g.setFont (F::makeFont (15.0f, true, 0.22f));
+        g.drawText ("MIC A", juce::Rectangle<int> (36, 106, 184, 22), juce::Justification::centred, false);
+        g.drawText ("MIC B", juce::Rectangle<int> (1060, 106, 184, 22), juce::Justification::centred, false);
 
         static const char* caps[3] = { "POSITION", "DISTANCE", "MIC LEVEL" };
-        g.setFont (F::makeFont (10.5f, true, 0.16f));
+        g.setFont (F::makeFont (11.0f, true, 0.16f));
         for (int i = 0; i < 3; ++i)
-        {
             for (bool b : { false, true })
             {
                 const auto c = AmpLayout::micKnobCentre (b, i);
-                g.drawText (caps[i], juce::Rectangle<int> (c.x - 70, c.y + 34, 140, 16), juce::Justification::centred, false);
+                g.drawText (caps[i], juce::Rectangle<int> (c.x - 70, c.y + 40, 140, 16),
+                            juce::Justification::centred, false);
             }
-        }
-        const auto rc = AmpLayout::roomKnobCentre();
-        g.setFont (F::makeFont (13.0f, true, 0.22f));
-        g.drawText ("ROOM SEND", juce::Rectangle<int> (rc.x - 90, rc.y - 62, 180, 20), juce::Justification::centred, false);
-        g.setFont (F::makeFont (10.5f, true, 0.16f));
-        g.drawText ("LEVEL", juce::Rectangle<int> (rc.x - 70, rc.y + 34, 140, 16), juce::Justification::centred, false);
 
-        // v0.15: tick rings around the mic + room knobs (the knobs
-        // themselves are the editor's "mic" sliders; the ring's gap
-        // sits at the bottom, under the caption)
-        g.setColour (juce::Colour (0xff463c30));
+        const auto rc = AmpLayout::roomKnobCentre();
+        g.setColour (goldDark);
+        g.setFont (F::makeFont (11.5f, true, 0.18f));
+        g.drawText ("+ ROOM SEND", juce::Rectangle<int> (rc.x - 90, rc.y - 76, 180, 18),
+                    juce::Justification::centred, false);
+        g.setColour (ink);
+        g.setFont (F::makeFont (11.0f, true, 0.16f));
+        g.drawText ("LEVEL", juce::Rectangle<int> (rc.x - 70, rc.y + 40, 140, 16),
+                    juce::Justification::centred, false);
+
+        // tick rings around the mic + room knobs (cream/gold amp
+        // knobs since v0.17.4; the ring's gap sits at the bottom,
+        // under the caption)
+        g.setColour (C (0xff6a5a40));
         auto drawTicks = [&g] (juce::Point<int> c)
         {
             for (int i = 0; i < 11; ++i)
             {
                 const float a = juce::degreesToRadians (-135.0f + (float) i * 27.0f);
                 const float sn = std::sin (a), cs = -std::cos (a);
-                g.drawLine ((float) c.x + sn * 37.0f, (float) c.y + cs * 37.0f,
-                            (float) c.x + sn * 43.0f, (float) c.y + cs * 43.0f, 2.0f);
+                g.drawLine ((float) c.x + sn * 39.0f, (float) c.y + cs * 39.0f,
+                            (float) c.x + sn * 45.0f, (float) c.y + cs * 45.0f, 2.0f);
             }
         };
         for (int i = 0; i < 3; ++i) { drawTicks (AmpLayout::micKnobCentre (false, i)); drawTicks (AmpLayout::micKnobCentre (true, i)); }
         drawTicks (AmpLayout::roomKnobCentre());
-
     }
 
     // v0.16.2: Fender-panel printing on the silver strip - each knob's
@@ -775,7 +1025,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.17.3", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.4", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -1393,4 +1643,5 @@ private:
     int viewMode = 0;           // 0 amp, 1 pedals, 2 settings, 3 EQ, 4 cab, 5 FXS
     int eqUnit = 0;             // v0.13 EQ view: 0 = parametric, 1 = Pultec
     bool eqParaOn = false, eqPultOn = false;
+    float cabMicPosA = 0.2f, cabMicPosB = 0.5f;   // v0.17.4: POSITION params (defaults 2/10, 5/10)
 };

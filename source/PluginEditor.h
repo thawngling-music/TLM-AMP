@@ -46,43 +46,98 @@ public:
     }
 };
 
-// v0.17: slim stereo level meter (input + output) for the top bar.
+// v0.17: IN/OUT level meters for the top bar. v0.17.4 (Sam: the
+// meters looked dark/empty): segmented bars, bright green -> amber
+// -> red, peak-hold segment, labels BESIDE the bars (the old paint
+// drew an 8px dark label over the whole 64x17px bar, on a muted
+// green fill over a 45%-black track - at the 50% window size that
+// read as an empty dark slot even while playing; nothing was
+// covering the component). Ballistics: instant attack, ~19 dB/s
+// decay, peak hold ~0.75 s - setLevels is called at the editor's
+// 24 Hz timer rate.
 class LevelMeters : public juce::Component
 {
 public:
+    static constexpr int numSegments = 12;
+    // Segment i lights when the level passes -48 + i*4 dB, so the
+    // top (red) segment means hotter than -4 dBFS, amber starts
+    // above -12 dB, and a -18 dB guitar peak lights 8 of 12.
+    static int segmentsLit (float db)
+    {
+        int n = 0;
+        for (int i = 0; i < numSegments; ++i)
+            if (db > -48.0f + (float) i * 4.0f)
+                ++n;
+        return n;
+    }
+    static float fracForDb (float db)
+    {
+        return juce::jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f);
+    }
+
     void setLevels (float inDb, float outDb)
     {
-        if (std::abs (inDb - in) > 0.5f || std::abs (outDb - out) > 0.5f)
-        {
-            in = inDb; out = outDb;
+        const float prevIn = in, prevOut = out, prevPeakIn = peakIn, prevPeakOut = peakOut;
+        in  = ballistics (in,  inDb,  peakIn,  peakHoldIn);
+        out = ballistics (out, outDb, peakOut, peakHoldOut);
+        if (std::abs (in - prevIn) > 0.1f || std::abs (out - prevOut) > 0.1f
+            || std::abs (peakIn - prevPeakIn) > 0.1f || std::abs (peakOut - prevPeakOut) > 0.1f)
             repaint();
-        }
     }
 
     void paint (juce::Graphics& g) override
     {
         auto area = getLocalBounds().toFloat();
-        auto drawBar = [&g] (juce::Rectangle<float> r, float db, const char* label)
+        auto drawBar = [&g] (juce::Rectangle<float> r, float db, float peakDb, const char* label)
         {
-            g.setColour (juce::Colours::black.withAlpha (0.45f));
-            g.fillRoundedRectangle (r, 2.0f);
-            const float frac = juce::jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f);
-            auto fill = r.withWidth (r.getWidth() * frac);
-            g.setColour (db > -3.0f ? juce::Colour (0xffff5a46)
-                                     : juce::Colour (0xff7fb069));
-            if (fill.getWidth() > 1.0f)
-                g.fillRoundedRectangle (fill, 2.0f);
+            // label in its own slot left of the segments, never over them
+            auto labelArea = r.removeFromLeft (24.0f);
             g.setColour (juce::Colour (0xff43301d));
-            g.setFont (TLMLookAndFeel::makeFont (8.0f, true, 0.1f));
-            g.drawText (label, r.translated (0.0f, -1.0f).toNearestInt(),
-                        juce::Justification::centred, false);
+            g.setFont (TLMLookAndFeel::makeFont (9.5f, true, 0.08f));
+            g.drawText (label, labelArea.toNearestInt(), juce::Justification::centredRight, false);
+            r.removeFromLeft (4.0f);
+
+            // dark housing so lit segments pop on the pale room
+            g.setColour (juce::Colour (0xff1c1a17));
+            g.fillRoundedRectangle (r.expanded (2.0f, 1.5f), 3.0f);
+
+            const int lit = segmentsLit (db);
+            const int peakSeg = segmentsLit (peakDb) - 1;
+            const float gap = 1.5f;
+            const float segW = (r.getWidth() - gap * (float) (numSegments - 1)) / (float) numSegments;
+            for (int i = 0; i < numSegments; ++i)
+            {
+                const auto seg = juce::Rectangle<float> (r.getX() + (float) i * (segW + gap),
+                                                         r.getY(), segW, r.getHeight());
+                const auto on = i >= 11 ? juce::Colour (0xffff4030)      // red: hotter than -4 dB
+                              : i >= 9  ? juce::Colour (0xffffb02e)      // amber: -12..-4 dB
+                                        : juce::Colour (0xff35d653);     // bright green
+                if (i < lit)
+                    g.setColour (on);
+                else if (i == peakSeg)
+                    g.setColour (on.withAlpha (0.85f));   // peak-hold tick
+                else
+                    g.setColour (on.withAlpha (0.16f));   // unlit segment, still readable
+                g.fillRoundedRectangle (seg, 1.5f);
+            }
         };
-        drawBar (area.removeFromTop (area.getHeight() * 0.5f).reduced (1.0f, 1.5f), in, "IN");
-        drawBar (area.reduced (1.0f, 1.5f), out, "OUT");
+        drawBar (area.removeFromTop (area.getHeight() * 0.5f).reduced (1.0f, 2.5f), in, peakIn, "IN");
+        drawBar (area.reduced (1.0f, 2.5f), out, peakOut, "OUT");
     }
 
 private:
+    static float ballistics (float shown, float db, float& peak, int& holdTicks)
+    {
+        db = juce::jlimit (-60.0f, 6.0f, db);
+        if (db >= peak) { peak = db; holdTicks = 18; }          // ~0.75 s at 24 Hz
+        else if (holdTicks > 0) --holdTicks;
+        else peak = juce::jmax (db, peak - 0.8f);
+        return juce::jmax (db, shown - 0.8f);                   // fast attack, smooth fall
+    }
+
     float in = -60.0f, out = -60.0f;
+    float peakIn = -60.0f, peakOut = -60.0f;
+    int peakHoldIn = 0, peakHoldOut = 0;
 };
 
 // v0.17: translucent panel behind the SETTINGS side sections.
@@ -559,7 +614,7 @@ private:
 
     // v0.17.3 (Sam): WINDOW SIZE selector in SETTINGS - segmented
     // 30% / 50% / 70% / 100% of the 1280x880 design size (default
-    // 50%). The choice lives on the processor and in the plugin
+    // 70% since v0.17.4). The choice lives on the processor and in the plugin
     // state; see TLMAmpAudioProcessor::windowScales.
     juce::Label sizeLabel;
     std::array<juce::TextButton, 4> sizeButtons;
