@@ -100,6 +100,9 @@ struct AmpLayout
     }
     static juce::Point<int> roomKnobCentre() { return { 128, 612 }; }
     static juce::Rectangle<int> micTypeBox (bool micB) { return { micB ? 1060 : 36, 136, 184, 34 }; }
+    // v0.17.6 cabinet-size pills, centred on the cab's bottom rail
+    // (clear of the mic tripods, which end around x 474 / 806).
+    static juce::Rectangle<int> cabSizeButton (int i) { return { 503 + i * 94, 713, 86, 24 }; }
 
     // EQ view (v0.13): one rack panel, two switchable units.
     juce::Rectangle<int> eqUnitPanel { 150, 196, 980, 486 };
@@ -306,6 +309,19 @@ public:
     // v0.17.4 CAB view: mic drawing positions (0..1 from the
     // POSITION parameters), pushed by the editor timer. Repaints
     // only when a mic actually moved and the CAB view is showing.
+    // v0.17.6: cabinet size (0 = 1x12, 1 = 2x12, 2 = 4x12) - the
+    // speaker layout redraws per size; editor pushes the parameter.
+    void setCabSize (int size)
+    {
+        size = juce::jlimit (0, 2, size);
+        if (size != cabSizeIndex)
+        {
+            cabSizeIndex = size;
+            if (viewMode == 4)
+                repaint();
+        }
+    }
+
     void setCabMicPositions (float posA01, float posB01)
     {
         if (std::abs (posA01 - cabMicPosA) > 0.002f || std::abs (posB01 - cabMicPosB) > 0.002f)
@@ -363,23 +379,21 @@ public:
         }
     }
 
-    // v0.17.4 CAB view (Sam-approved Variant A): fully code-drawn -
-    // hero cab in the centre (tolex shell in the voice's colourway,
-    // gold piping, woven grille, two speaker cones with gold rings
-    // and screws, small TLM Signature plate), a small head strip on
-    // top carrying the head's real knobs (editor children on the
-    // AmpLayout::cabHead* centres), MIC A / MIC B control columns at
-    // the sides and ROOM SEND bottom-left. Each mic stands on a short
-    // tripod stand in front of its speaker; its sideways offset
-    // follows the POSITION parameter (setCabMicPositions). No image
-    // is drawn here at all, so the CoreGraphics drawImage-alpha trap
-    // cannot bite; the backdrop is never buffered to an image.
+    // v0.17.5 CAB view (Sam: "more realistic texture detail"): same
+    // Variant A layout/controls as v0.17.4, richer code-drawn
+    // materials - pebbled tolex grain on the shell + head strip,
+    // basket-weave grille cloth with over/under depth, shaded
+    // speaker cones (ribbed cone, rolled surround, domed dust cap),
+    // detailed mics (crosshatch mesh head, specular body, XLR end,
+    // highlighted cable) on stands with clutch + rubber feet, and
+    // soft cast shadows throughout. Voice colourways unchanged:
+    // Clean cream / Warm tweed / Crimson black. No new images, so
+    // the CoreGraphics drawImage-alpha trap cannot bite; the
+    // backdrop is never buffered to an image.
     void paintCabView (juce::Graphics& g)
     {
         using C = juce::Colour;
         const int v = juce::jlimit (0, 2, skinIndex);
-        // voice colourways: Clean cream, Warm tweed-brown, Crimson
-        // black-gunmetal (gold piping + plate in all three)
         struct Pal { C tolex, tolexEdge, panel, panelInk, grille, weaveH, weaveV, ink; };
         static const Pal pals[3] = {
             { C (0xffeee2c4), C (0xffb49b6e), C (0xfff7efdb), C (0xff43301d),
@@ -394,16 +408,66 @@ public:
 
         const auto cab = AmpLayout::cabRect().toFloat();
         const auto strip = AmpLayout::cabHeadStrip().toFloat();
+        const auto grille = cab.reduced (30.0f);
+
+        // Pebbled tolex grain: jittered bumps, each a shaded pit with
+        // a lit crown, plus fine speckle. `hole` (the grille area)
+        // is skipped so the shell frame costs little.
+        auto tolexGrain = [&g, v] (juce::Rectangle<float> r, juce::Rectangle<float> hole, int seed)
+        {
+            juce::Graphics::ScopedSaveState save (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (r, 14.0f);
+            g.reduceClipRegion (clip);
+            juce::Random rng (seed + v * 131);
+            for (float y = r.getY() + 3.0f; y < r.getBottom() - 2.0f; y += 5.0f)
+                for (float x = r.getX() + 3.0f; x < r.getRight() - 2.0f; x += 5.0f)
+                {
+                    if (! hole.isEmpty() && hole.expanded (2.0f).contains (x, y))
+                        continue;
+                    const float px = x + rng.nextFloat() * 3.4f - 1.7f;
+                    const float py = y + rng.nextFloat() * 3.4f - 1.7f;
+                    const float s = 2.6f + rng.nextFloat() * 2.0f;
+                    g.setColour (C (0xff000000).withAlpha (0.16f + rng.nextFloat() * 0.14f));
+                    g.fillEllipse (px - s * 0.5f + 0.7f, py - s * 0.5f + 0.8f, s, s * 0.88f);
+                    g.setColour (C (0xffffffff).withAlpha (0.05f + rng.nextFloat() * 0.09f));
+                    g.fillEllipse (px - s * 0.36f - 0.5f, py - s * 0.40f - 0.5f, s * 0.72f, s * 0.60f);
+                }
+            for (int i = 0; i < 500; ++i)   // fine vinyl speckle
+            {
+                const float x = r.getX() + rng.nextFloat() * r.getWidth();
+                const float y = r.getY() + rng.nextFloat() * r.getHeight();
+                if (! hole.isEmpty() && hole.contains (x, y))
+                    continue;
+                g.setColour ((rng.nextBool() ? C (0xffffffff) : C (0xff000000))
+                                 .withAlpha (0.04f + rng.nextFloat() * 0.05f));
+                g.fillRect (x, y, 1.2f, 1.2f);
+            }
+        };
+
+        // soft cast shadow: nested translucent ellipses
+        auto softShadow = [&g] (juce::Rectangle<float> r, float alpha)
+        {
+            for (int i = 4; i >= 1; --i)
+            {
+                const float t = (float) i / 4.0f;
+                g.setColour (C (0xff140e06).withAlpha (alpha * 0.30f));
+                g.fillEllipse (r.withSizeKeepingCentre (r.getWidth() * t, r.getHeight() * t));
+            }
+        };
 
         // soft floor shadow under the cab
         paintUnitShadow (g, 640.0f, 748.0f, 720.0f, 26.0f, 0.22f);
 
         // ---- small head strip on top of the cab -------------------
         juce::DropShadow (C (0x55000000), 10, { 0, 5 }).drawForRectangle (g, strip.toNearestInt());
-        g.setGradientFill (juce::ColourGradient (pal.tolex.brighter (0.06f), strip.getX(), strip.getY(),
-                                                 pal.tolex.darker (0.10f), strip.getX(), strip.getBottom(), false));
+        g.setGradientFill (juce::ColourGradient (pal.tolex.brighter (0.08f), strip.getX(), strip.getY(),
+                                                 pal.tolex.darker (0.14f), strip.getX(), strip.getBottom(), false));
         g.fillRoundedRectangle (strip, 12.0f);
-        speckle (g, strip.toNearestInt(), 260, 41 + v, 0.05f);
+        tolexGrain (strip, {}, 41);
+        g.setGradientFill (juce::ColourGradient (C (0x30ffffff), strip.getX(), strip.getY(),
+                                                 C (0x00ffffff), strip.getX(), strip.getY() + 26.0f, false));
+        g.fillRoundedRectangle (strip, 12.0f);   // top sheen
         g.setColour (pal.tolexEdge);
         g.drawRoundedRectangle (strip.reduced (0.5f), 12.0f, 2.0f);
         g.setColour (gold.withAlpha (0.85f));
@@ -411,9 +475,23 @@ public:
 
         // inner control panel (the live knobs sit on it)
         const auto panel = juce::Rectangle<float> (416.0f, 104.0f, 448.0f, 52.0f);
-        g.setGradientFill (juce::ColourGradient (pal.panel, panel.getX(), panel.getY(),
-                                                 pal.panel.darker (0.08f), panel.getX(), panel.getBottom(), false));
+        juce::DropShadow (C (0x33000000), 4, { 0, 2 }).drawForRectangle (g, panel.toNearestInt());
+        g.setGradientFill (juce::ColourGradient (pal.panel.brighter (0.04f), panel.getX(), panel.getY(),
+                                                 pal.panel.darker (0.10f), panel.getX(), panel.getBottom(), false));
         g.fillRoundedRectangle (panel, 6.0f);
+        {   // brushed-metal lines on the panel
+            juce::Graphics::ScopedSaveState save (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (panel, 6.0f);
+            g.reduceClipRegion (clip);
+            juce::Random rng (7 + v);
+            for (float y = panel.getY() + 1.0f; y < panel.getBottom(); y += 1.0f)
+            {
+                g.setColour ((rng.nextBool() ? C (0xffffffff) : C (0xff000000))
+                                 .withAlpha (rng.nextFloat() * 0.05f));
+                g.drawHorizontalLine ((int) y, panel.getX(), panel.getRight());
+            }
+        }
         g.setColour (goldDark);
         g.drawRoundedRectangle (panel.reduced (0.5f), 6.0f, 1.2f);
 
@@ -434,75 +512,240 @@ public:
         g.drawText (headNames[v], juce::Rectangle<int> (400, 164, 480, 20),
                     juce::Justification::centred, false);
 
-        // ---- hero cab ---------------------------------------------
+        // ---- hero cab shell ----------------------------------------
         juce::DropShadow (C (0x55000000), 14, { 0, 7 }).drawForRectangle (g, cab.toNearestInt());
-        g.setGradientFill (juce::ColourGradient (pal.tolex.brighter (0.05f), cab.getX(), cab.getY(),
-                                                 pal.tolex.darker (0.12f), cab.getX(), cab.getBottom(), false));
+        g.setGradientFill (juce::ColourGradient (pal.tolex.brighter (0.07f), cab.getX(), cab.getY(),
+                                                 pal.tolex.darker (0.16f), cab.getX(), cab.getBottom(), false));
         g.fillRoundedRectangle (cab, 18.0f);
-        speckle (g, cab.toNearestInt(), 1400, 97 + v, 0.05f);
+        tolexGrain (cab, grille, 97);
+        {   // side falloff + top sheen so the shell reads as a box
+            juce::Graphics::ScopedSaveState save (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (cab, 18.0f);
+            g.reduceClipRegion (clip);
+            g.setGradientFill (juce::ColourGradient (C (0x26ffffff), cab.getX(), cab.getCentreY(),
+                                                     C (0x00000000), cab.getX() + 90.0f, cab.getCentreY(), false));
+            g.fillRect (cab);
+            g.setGradientFill (juce::ColourGradient (C (0x00000000), cab.getRight() - 90.0f, cab.getCentreY(),
+                                                     C (0x33000000), cab.getRight(), cab.getCentreY(), false));
+            g.fillRect (cab);
+            g.setGradientFill (juce::ColourGradient (C (0x2effffff), cab.getCentreX(), cab.getY(),
+                                                     C (0x00ffffff), cab.getCentreX(), cab.getY() + 34.0f, false));
+            g.fillRect (cab);
+            g.setGradientFill (juce::ColourGradient (C (0x00000000), cab.getCentreX(), cab.getBottom() - 40.0f,
+                                                     C (0x38000000), cab.getCentreX(), cab.getBottom(), false));
+            g.fillRect (cab);
+        }
         g.setColour (pal.tolexEdge);
         g.drawRoundedRectangle (cab.reduced (1.0f), 18.0f, 2.5f);
+        // gold piping: double line with stitched dashes between
         g.setColour (gold);
         g.drawRoundedRectangle (cab.reduced (14.0f), 12.0f, 2.6f);
+        g.setColour (goldDark.withAlpha (0.75f));
+        g.drawRoundedRectangle (cab.reduced (19.5f), 10.0f, 1.1f);
+        {
+            juce::Path pipe;
+            pipe.addRoundedRectangle (cab.reduced (16.8f), 11.0f);
+            juce::Path dashed;
+            const float dash[2] = { 5.0f, 4.0f };
+            juce::PathStrokeType (1.3f).createDashedStroke (dashed, pipe, dash, 2);
+            g.setColour (C (0xfff3e3bc).withAlpha (0.55f));
+            g.fillPath (dashed);
+        }
+        // metal corner protectors with screws
+        for (int cxI = 0; cxI < 2; ++cxI)
+            for (int cyI = 0; cyI < 2; ++cyI)
+            {
+                const float sx = cxI == 0 ? 1.0f : -1.0f, sy = cyI == 0 ? 1.0f : -1.0f;
+                const juce::Point<float> corner (cxI == 0 ? cab.getX() : cab.getRight(),
+                                                 cyI == 0 ? cab.getY() : cab.getBottom());
+                juce::Path cap;
+                cap.startNewSubPath (corner.x + sx * 2.0f, corner.y + sy * 46.0f);
+                cap.lineTo (corner.x + sx * 2.0f, corner.y + sy * 16.0f);
+                cap.quadraticTo (corner.x + sx * 2.0f, corner.y + sy * 2.0f,
+                                 corner.x + sx * 16.0f, corner.y + sy * 2.0f);
+                cap.lineTo (corner.x + sx * 46.0f, corner.y + sy * 2.0f);
+                cap.lineTo (corner.x + sx * 30.0f, corner.y + sy * 18.0f);
+                cap.lineTo (corner.x + sx * 18.0f, corner.y + sy * 30.0f);
+                cap.closeSubPath();
+                g.setGradientFill (juce::ColourGradient (C (0xffd8d8dc), corner.x, corner.y,
+                                                         C (0xff6a6a72), corner.x + sx * 40.0f, corner.y + sy * 40.0f, false));
+                g.fillPath (cap);
+                g.setColour (C (0xff2c2c30).withAlpha (0.8f));
+                g.strokePath (cap, juce::PathStrokeType (1.0f));
+                rivet (g, { corner.x + sx * 13.0f, corner.y + sy * 13.0f }, 3.0f);
+            }
 
-        // grille cloth + weave
-        const auto grille = cab.reduced (30.0f);
-        g.setColour (pal.grille);
+        // ---- grille cloth: basket weave with depth ------------------
+        g.setColour (pal.grille.darker (0.18f));
         g.fillRoundedRectangle (grille, 10.0f);
         {
             juce::Graphics::ScopedSaveState save (g);
             juce::Path clip;
             clip.addRoundedRectangle (grille, 10.0f);
             g.reduceClipRegion (clip);
-            g.setColour (pal.weaveV.withAlpha (0.55f));
-            for (float x = grille.getX() + 4.0f; x < grille.getRight() - 2.0f; x += 7.0f)
-                g.drawLine (x, grille.getY() + 3.0f, x, grille.getBottom() - 3.0f, 2.0f);
-            g.setColour (pal.weaveH.withAlpha (0.55f));
-            for (float y = grille.getY() + 4.0f; y < grille.getBottom() - 2.0f; y += 7.0f)
-                g.drawLine (grille.getX() + 3.0f, y, grille.getRight() - 3.0f, y, 2.0f);
-            // gentle vignette so the speakers sit in the cloth
+            const float cell = 7.0f;
+            juce::Random rng (1234 + v * 77);
+            int row = 0;
+            for (float y = grille.getY(); y < grille.getBottom(); y += cell, ++row)
+            {
+                int colI = 0;
+                for (float x = grille.getX(); x < grille.getRight(); x += cell, ++colI)
+                {
+                    const bool horiz = ((row + colI) & 1) == 0;   // over/under
+                    const float tint = 0.82f + rng.nextFloat() * 0.34f;
+                    const auto light = (horiz ? pal.weaveH : pal.weaveV.interpolatedWith (pal.weaveH, 0.35f))
+                                           .withMultipliedBrightness (tint);
+                    const auto dark = pal.weaveV.withMultipliedBrightness (0.72f * tint);
+                    // thread as a little cylinder: dark-light-dark
+                    juce::ColourGradient cg (dark, horiz ? x : x, horiz ? y : y,
+                                             dark, horiz ? x : x + cell, horiz ? y + cell : y, false);
+                    cg.addColour (0.45, light);
+                    g.setGradientFill (cg);
+                    g.fillRect (x, y, cell, cell);
+                }
+            }
+            // fabric slubs (uneven threads catching the light)
+            for (int i = 0; i < 320; ++i)
+            {
+                const float x = grille.getX() + rng.nextFloat() * grille.getWidth();
+                const float y = grille.getY() + rng.nextFloat() * grille.getHeight();
+                g.setColour ((rng.nextBool() ? C (0xffffffff) : C (0xff000000)).withAlpha (0.08f));
+                g.drawLine (x, y, x + 6.0f + rng.nextFloat() * 16.0f, y, 1.0f);
+            }
+            // inner shadow at the frame edges + diagonal sheen + vignette
+            g.setGradientFill (juce::ColourGradient (C (0x59000000), grille.getCentreX(), grille.getY(),
+                                                     C (0x00000000), grille.getCentreX(), grille.getY() + 30.0f, false));
+            g.fillRect (grille);
+            g.setGradientFill (juce::ColourGradient (C (0x40000000), grille.getX(), grille.getCentreY(),
+                                                     C (0x00000000), grille.getX() + 26.0f, grille.getCentreY(), false));
+            g.fillRect (grille);
+            g.setGradientFill (juce::ColourGradient (C (0x00000000), grille.getRight() - 26.0f, grille.getCentreY(),
+                                                     C (0x40000000), grille.getRight(), grille.getCentreY(), false));
+            g.fillRect (grille);
+            g.setGradientFill (juce::ColourGradient (C (0x1affffff), grille.getX(), grille.getY(),
+                                                     C (0x00ffffff), grille.getCentreX(), grille.getCentreY(), false));
+            g.fillRect (grille);
             g.setGradientFill (juce::ColourGradient (C (0x00000000), 640.0f, 478.0f,
-                                                     C (0x33000000), 640.0f, 478.0f + 360.0f, true));
+                                                     C (0x2e000000), 640.0f, 478.0f + 360.0f, true));
             g.fillRect (grille);
         }
-        g.setColour (goldDark.withAlpha (0.8f));
+        g.setColour (goldDark.withAlpha (0.85f));
         g.drawRoundedRectangle (grille.reduced (0.5f), 10.0f, 1.4f);
+        g.setColour (C (0xffffffff).withAlpha (0.16f));
+        g.drawRoundedRectangle (grille.expanded (1.5f), 11.0f, 1.0f);
 
-        // ---- speakers ----------------------------------------------
-        auto drawSpeaker = [&g, gold, goldDark] (juce::Point<float> c, float r)
+        // ---- speakers ------------------------------------------------
+        auto drawSpeaker = [&g, gold, goldDark, softShadow] (juce::Point<float> c, float r)
         {
             auto disc = [&g, c] (float rad, C col)
             {
                 g.setColour (col);
                 g.fillEllipse (c.x - rad, c.y - rad, rad * 2.0f, rad * 2.0f);
             };
-            disc (r, gold);                                            // gold mounting ring
+            // cast shadow on the cloth, offset down-right
+            softShadow ({ c.x - r, c.y - r + 9.0f, r * 2.0f, r * 2.0f }, 0.42f);
+
+            // gold mounting ring with radial shading
+            g.setGradientFill (juce::ColourGradient (C (0xfff0d68e), c.x - r * 0.7f, c.y - r * 0.7f,
+                                                     C (0xff8a6428), c.x + r * 0.8f, c.y + r * 0.8f, true));
+            g.fillEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f);
             g.setColour (goldDark);
             g.drawEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f, 2.5f);
-            for (int i = 0; i < 8; ++i)                                // ring screws
+            g.setColour (C (0x66fff6dc));
+            g.drawEllipse (c.x - r * 0.985f, c.y - r * 0.985f, r * 1.97f, r * 1.97f, 1.2f);
+            for (int i = 0; i < 8; ++i)                                // ring screws, slots at varied angles
             {
                 const float a = (float) i * juce::MathConstants<float>::pi * 0.25f + 0.39f;
-                const juce::Point<float> s (c.x + std::cos (a) * r * 0.93f,
-                                            c.y + std::sin (a) * r * 0.93f);
-                g.setColour (C (0xff5a4628));
-                g.fillEllipse (s.x - 4.0f, s.y - 4.0f, 8.0f, 8.0f);
-                g.setColour (C (0xffd8bc7c));
-                g.drawLine (s.x - 2.6f, s.y, s.x + 2.6f, s.y, 1.2f);
+                const juce::Point<float> s (c.x + std::cos (a) * r * 0.935f,
+                                            c.y + std::sin (a) * r * 0.935f);
+                g.setGradientFill (juce::ColourGradient (C (0xffe8e8ee), s.x - 3.0f, s.y - 3.0f,
+                                                         C (0xff5a5a62), s.x + 3.5f, s.y + 3.5f, false));
+                g.fillEllipse (s.x - 4.2f, s.y - 4.2f, 8.4f, 8.4f);
+                g.setColour (C (0xff2b2b30));
+                g.drawEllipse (s.x - 4.2f, s.y - 4.2f, 8.4f, 8.4f, 0.8f);
+                const float sa = a * 2.7f;
+                g.drawLine (s.x - std::cos (sa) * 2.8f, s.y - std::sin (sa) * 2.8f,
+                            s.x + std::cos (sa) * 2.8f, s.y + std::sin (sa) * 2.8f, 1.3f);
             }
-            disc (r * 0.88f, C (0xff3a3632));                          // surround
-            disc (r * 0.80f, C (0xff4a443e));
-            disc (r * 0.62f, C (0xff5c5348));                          // cone steps
-            disc (r * 0.44f, C (0xff6e6254));
-            g.setColour (C (0x24fff6dc));                              // cone light, upper-left
-            g.fillEllipse (c.x - r * 0.78f, c.y - r * 0.82f, r * 0.93f, r * 0.77f);
-            disc (r * 0.26f, C (0xff2e2a28));                          // dust cap
-            g.setColour (C (0xff786e60));
-            g.drawEllipse (c.x - r * 0.26f, c.y - r * 0.26f, r * 0.52f, r * 0.52f, 1.6f);
-            g.setColour (C (0x46ffffff));
-            g.fillEllipse (c.x - r * 0.16f, c.y - r * 0.20f, r * 0.18f, r * 0.16f);
+
+            // rolled rubber surround: dark torus, lit top-left
+            disc (r * 0.885f, C (0xff26221f));
+            g.setGradientFill (juce::ColourGradient (C (0xff5c554c), c.x - r * 0.62f, c.y - r * 0.68f,
+                                                     C (0xff171412), c.x + r * 0.55f, c.y + r * 0.62f, true));
+            g.fillEllipse (c.x - r * 0.855f, c.y - r * 0.855f, r * 1.71f, r * 1.71f);
+            {   // surround highlight arc
+                juce::Path arc;
+                arc.addCentredArc (c.x, c.y, r * 0.82f, r * 0.82f, 0.0f,
+                                   juce::degreesToRadians (-165.0f), juce::degreesToRadians (-55.0f), true);
+                g.setColour (C (0x59fff2d8));
+                g.strokePath (arc, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved,
+                                                        juce::PathStrokeType::rounded));
+            }
+
+            // paper cone: radial gradient (light upper-left, deep at
+            // the throat) + concentric stiffening ribs + fibre flecks
+            g.setGradientFill (juce::ColourGradient (C (0xff7d7060), c.x - r * 0.42f, c.y - r * 0.46f,
+                                                     C (0xff332d27), c.x + r * 0.30f, c.y + r * 0.34f, true));
+            g.fillEllipse (c.x - r * 0.79f, c.y - r * 0.79f, r * 1.58f, r * 1.58f);
+            for (int i = 0; i < 7; ++i)
+            {
+                const float rr = r * (0.76f - (float) i * 0.068f);
+                g.setColour (C (0xff000000).withAlpha (0.16f));
+                g.drawEllipse (c.x - rr, c.y - rr, rr * 2.0f, rr * 2.0f, 1.6f);
+                g.setColour (C (0x24fff6dc));
+                g.drawEllipse (c.x - rr + 1.4f, c.y - rr + 1.4f, rr * 2.0f, rr * 2.0f, 1.1f);
+            }
+            {
+                juce::Graphics::ScopedSaveState save (g);
+                juce::Path coneClip;
+                coneClip.addEllipse (c.x - r * 0.79f, c.y - r * 0.79f, r * 1.58f, r * 1.58f);
+                g.reduceClipRegion (coneClip);
+                juce::Random rng (555);
+                for (int i = 0; i < 420; ++i)
+                {
+                    const float a = rng.nextFloat() * juce::MathConstants<float>::twoPi;
+                    const float d = std::sqrt (rng.nextFloat()) * r * 0.78f;
+                    g.setColour ((rng.nextBool() ? C (0xffffffff) : C (0xff000000)).withAlpha (0.05f));
+                    g.fillRect (c.x + std::cos (a) * d, c.y + std::sin (a) * d, 1.4f, 1.4f);
+                }
+                // broad sheen sweeping the cone's upper-left
+                g.setGradientFill (juce::ColourGradient (C (0x2efff6dc), c.x - r * 0.8f, c.y - r * 0.8f,
+                                                         C (0x00fff6dc), c.x + r * 0.1f, c.y + r * 0.1f, false));
+                g.fillEllipse (c.x - r * 0.79f, c.y - r * 0.79f, r * 1.58f, r * 1.58f);
+            }
+
+            // domed dust cap with glue ring + specular spot
+            disc (r * 0.285f, C (0xff1d1a18));                          // glue shadow ring
+            g.setGradientFill (juce::ColourGradient (C (0xff6e6254), c.x - r * 0.13f, c.y - r * 0.15f,
+                                                     C (0xff211d1a), c.x + r * 0.20f, c.y + r * 0.22f, true));
+            g.fillEllipse (c.x - r * 0.26f, c.y - r * 0.26f, r * 0.52f, r * 0.52f);
+            g.setColour (C (0x40d8bc7c));
+            g.drawEllipse (c.x - r * 0.26f, c.y - r * 0.26f, r * 0.52f, r * 0.52f, 1.2f);
+            g.setColour (C (0x59ffffff));
+            g.fillEllipse (c.x - r * 0.17f, c.y - r * 0.21f, r * 0.17f, r * 0.13f);
+            g.setColour (C (0x1affffff));
+            g.fillEllipse (c.x - r * 0.20f, c.y - r * 0.24f, r * 0.30f, r * 0.22f);
+            juce::ignoreUnused (gold);
         };
-        drawSpeaker (AmpLayout::cabSpeakerCentre (false).toFloat(), (float) AmpLayout::cabSpeakerR);
-        drawSpeaker (AmpLayout::cabSpeakerCentre (true).toFloat(),  (float) AmpLayout::cabSpeakerR);
+        // v0.17.6: speaker layout per cabinet size. 2x12 is the
+        // v0.17.4/5 drawing unchanged; 1x12 centres one bigger
+        // speaker; 4x12 is a 2x2 quad of smaller speakers.
+        if (cabSizeIndex == 0)
+        {
+            drawSpeaker ({ 640.0f, 478.0f }, 152.0f);
+        }
+        else if (cabSizeIndex == 2)
+        {
+            for (float sy : { 366.0f, 590.0f })
+                for (float sx : { 497.0f, 783.0f })
+                    drawSpeaker ({ sx, sy }, 104.0f);
+        }
+        else
+        {
+            drawSpeaker (AmpLayout::cabSpeakerCentre (false).toFloat(), (float) AmpLayout::cabSpeakerR);
+            drawSpeaker (AmpLayout::cabSpeakerCentre (true).toFloat(),  (float) AmpLayout::cabSpeakerR);
+        }
 
         // small TLM Signature plate on the top rail
         {
@@ -523,7 +766,7 @@ public:
         }
 
         // ---- mics on short tripod stands ---------------------------
-        auto drawMic = [&g, gold] (juce::Point<float> speaker, float pos01, float flip)
+        auto drawMic = [&g, gold, softShadow] (juce::Point<float> speaker, float pos01, float flip)
         {
             // head sits low on the cone, sliding sideways with POSITION
             const juce::Point<float> head (speaker.x + (pos01 - 0.5f) * 96.0f, speaker.y + 58.0f);
@@ -531,39 +774,65 @@ public:
             const juce::Point<float> perp (dir.y, -dir.x);
             auto along = [head, dir] (float d) { return head + dir * d; };
 
+            // cast shadow of mic + stand on the cloth
+            softShadow ({ head.x - 34.0f, head.y - 20.0f, 92.0f, 150.0f }, 0.30f);
+
             // stand first (behind the mic): pole, hub, tripod legs
             const auto clipPt = along (88.0f);
             const juce::Point<float> hub (head.x + flip * 78.0f, 688.0f);
             g.setColour (C (0xff2a282c));
             g.drawLine (clipPt.x + flip * 6.0f, clipPt.y + 4.0f, hub.x, hub.y, 6.0f);
-            g.setColour (C (0xff8a8a92));
-            g.drawLine (clipPt.x + flip * 6.0f - 1.2f, clipPt.y + 4.0f, hub.x - 1.2f, hub.y, 1.6f);
+            g.setColour (C (0xffb8b8c0).withAlpha (0.75f));
+            g.drawLine (clipPt.x + flip * 6.0f - 1.4f, clipPt.y + 4.0f, hub.x - 1.4f, hub.y, 1.6f);
+            // height clutch: collar + wing knob on the pole
+            const juce::Point<float> clutch ((clipPt.x + hub.x) * 0.5f + flip * 3.0f,
+                                             (clipPt.y + hub.y) * 0.5f);
+            g.setGradientFill (juce::ColourGradient (C (0xff55555e), clutch.x - 7.0f, clutch.y,
+                                                     C (0xff1c1c20), clutch.x + 7.0f, clutch.y, false));
+            g.fillRoundedRectangle (clutch.x - 7.0f, clutch.y - 9.0f, 14.0f, 18.0f, 3.0f);
             g.setColour (C (0xff2a282c));
+            g.fillEllipse (clutch.x + flip * 12.0f - 5.0f, clutch.y - 5.0f, 10.0f, 10.0f);
+            g.setColour (C (0xff9a9aa2).withAlpha (0.7f));
+            g.drawEllipse (clutch.x + flip * 12.0f - 5.0f, clutch.y - 5.0f, 10.0f, 10.0f, 1.0f);
             for (auto foot : { juce::Point<float> (hub.x - 36.0f, 714.0f),
                                juce::Point<float> (hub.x + 36.0f, 714.0f),
                                juce::Point<float> (hub.x + flip * 10.0f, 719.0f) })
             {
+                softShadow ({ foot.x - 16.0f, foot.y - 4.0f, 32.0f, 10.0f }, 0.35f);
                 g.setColour (C (0xff2a282c));
                 g.drawLine (hub.x, hub.y, foot.x, foot.y, 5.0f);
-                g.setColour (C (0xff9a9aa2).withAlpha (0.55f));   // edge light, reads on the dark Crimson grille
+                g.setColour (C (0xffb8b8c0).withAlpha (0.65f));   // edge light, reads on the dark Crimson grille
                 g.drawLine (hub.x - 1.4f, hub.y, foot.x - 1.4f, foot.y, 1.4f);
-                g.setColour (C (0xff2a282c));
-                g.fillEllipse (foot.x - 5.0f, foot.y - 3.0f, 10.0f, 6.0f);   // rubber foot
+                g.setGradientFill (juce::ColourGradient (C (0xff4a4a52), foot.x - 6.0f, foot.y - 4.0f,
+                                                         C (0xff141416), foot.x + 6.0f, foot.y + 4.0f, false));
+                g.fillEllipse (foot.x - 6.0f, foot.y - 3.5f, 12.0f, 7.0f);   // rubber foot
             }
-            g.fillEllipse (hub.x - 7.0f, hub.y - 7.0f, 14.0f, 14.0f);        // hub collar
+            g.setGradientFill (juce::ColourGradient (C (0xff55555e), hub.x - 7.0f, hub.y - 7.0f,
+                                                     C (0xff1c1c20), hub.x + 7.0f, hub.y + 7.0f, false));
+            g.fillEllipse (hub.x - 7.5f, hub.y - 7.5f, 15.0f, 15.0f);        // hub collar
+            rivet (g, hub, 3.0f);
 
-            // cable from the body end, curving down out of the cab
+            // cable from the body end, curving down out of the cab:
+            // shadow pass, body, then a sheen line along the top
             const auto bodyEnd = along (126.0f);
             juce::Path cable;
             cable.startNewSubPath (bodyEnd);
             cable.cubicTo (bodyEnd.x + flip * 26.0f, bodyEnd.y + 46.0f,
                            head.x + flip * 30.0f, 690.0f,
                            head.x + flip * 58.0f, 744.0f);
+            g.setColour (C (0xff000000).withAlpha (0.35f));
+            g.strokePath (cable, juce::PathStrokeType (4.2f, juce::PathStrokeType::curved,
+                                                      juce::PathStrokeType::rounded),
+                          juce::AffineTransform::translation (2.5f, 3.5f));
             g.setColour (C (0xff1e1c20));
-            g.strokePath (cable, juce::PathStrokeType (3.6f, juce::PathStrokeType::curved,
+            g.strokePath (cable, juce::PathStrokeType (3.8f, juce::PathStrokeType::curved,
                                                       juce::PathStrokeType::rounded));
+            g.setColour (C (0x40ffffff));
+            g.strokePath (cable, juce::PathStrokeType (1.3f, juce::PathStrokeType::curved,
+                                                      juce::PathStrokeType::rounded),
+                          juce::AffineTransform::translation (-1.1f, -1.3f));
 
-            // mic body: tapered, dark with a lit edge
+            // mic body: tapered, dark with a specular stripe
             juce::Path body;
             const auto b0 = along (16.0f), b1 = along (126.0f);
             body.startNewSubPath (b0 + perp * 15.0f);
@@ -571,16 +840,33 @@ public:
             body.lineTo (b1 - perp * 10.5f);
             body.lineTo (b1 + perp * 10.5f);
             body.closeSubPath();
-            g.setGradientFill (juce::ColourGradient (C (0xff4c4c54), b0.x - 16.0f, b0.y,
-                                                     C (0xff17171a), b0.x + 16.0f, b0.y, false));
+            juce::ColourGradient bodyGrad (C (0xff17171a), b0.x - 16.0f, b0.y,
+                                           C (0xff0c0c0e), b0.x + 16.0f, b0.y, false);
+            bodyGrad.addColour (0.32, C (0xff6a6a74));
+            bodyGrad.addColour (0.52, C (0xff33333a));
+            g.setGradientFill (bodyGrad);
             g.fillPath (body);
             g.setColour (C (0xff0c0c0e));
             g.strokePath (body, juce::PathStrokeType (1.2f));
+            // engraved ring lines down the body
+            for (float d : { 52.0f, 60.0f, 108.0f })
+            {
+                const auto rp = along (d);
+                const float w = 15.0f - (d - 16.0f) / 110.0f * 4.5f;
+                g.setColour (C (0xff000000).withAlpha (0.55f));
+                g.drawLine (juce::Line<float> (rp + perp * w, rp - perp * w), 1.4f);
+                g.setColour (C (0x33ffffff));
+                const auto rp2 = along (d + 1.8f);
+                g.drawLine (juce::Line<float> (rp2 + perp * w, rp2 - perp * w), 1.0f);
+            }
             // gold band under the grille head
             const auto band = along (30.0f);
             g.setColour (gold);
             g.drawLine (juce::Line<float> (band + perp * 14.6f, band - perp * 14.6f), 5.0f);
-            // stand clip gripping the body
+            g.setColour (C (0x66fff6dc));
+            const auto bandHi = along (28.2f);
+            g.drawLine (juce::Line<float> (bandHi + perp * 14.6f, bandHi - perp * 14.6f), 1.4f);
+            // stand clip gripping the body, with a hinge screw
             juce::Path clip;
             const auto c0 = along (78.0f), c1 = along (98.0f);
             clip.startNewSubPath (c0 + perp * 16.5f);
@@ -588,35 +874,80 @@ public:
             clip.lineTo (c1 - perp * 15.0f);
             clip.lineTo (c1 + perp * 15.0f);
             clip.closeSubPath();
-            g.setColour (C (0xff333138));
+            g.setGradientFill (juce::ColourGradient (C (0xff4c4c54), c0.x - 16.0f, c0.y,
+                                                     C (0xff1e1c22), c0.x + 16.0f, c0.y, false));
             g.fillPath (clip);
-            g.setColour (C (0xff8a8a92).withAlpha (0.7f));
+            g.setColour (C (0xff9a9aa2).withAlpha (0.7f));
             g.strokePath (clip, juce::PathStrokeType (1.0f));
+            rivet (g, along (88.0f) + perp * 15.5f, 3.2f);
+            // XLR connector at the body end: metal shell + dark insert
+            juce::Path xlr;
+            const auto x0 = along (126.0f), x1 = along (140.0f);
+            xlr.startNewSubPath (x0 + perp * 9.0f);
+            xlr.lineTo (x0 - perp * 9.0f);
+            xlr.lineTo (x1 - perp * 8.0f);
+            xlr.lineTo (x1 + perp * 8.0f);
+            xlr.closeSubPath();
+            g.setGradientFill (juce::ColourGradient (C (0xffc8c8d0), x0.x - 9.0f, x0.y,
+                                                     C (0xff55555e), x0.x + 9.0f, x0.y, false));
+            g.fillPath (xlr);
+            g.setColour (C (0xff2b2b30));
+            g.strokePath (xlr, juce::PathStrokeType (1.0f));
 
-            // grille head: mesh ball with a highlight
+            // grille head: steel mesh ball - crosshatch both ways
+            // plus diagonal weave, foam-dark inside, rim light
             const float hr = 25.0f;
-            g.setGradientFill (juce::ColourGradient (C (0xff6a6a72), head.x - hr * 0.5f, head.y - hr * 0.6f,
-                                                     C (0xff26262a), head.x + hr * 0.6f, head.y + hr * 0.7f, true));
+            softShadow ({ head.x - hr, head.y - hr + 6.0f, hr * 2.0f, hr * 2.0f }, 0.38f);
+            g.setGradientFill (juce::ColourGradient (C (0xff7a7a84), head.x - hr * 0.5f, head.y - hr * 0.6f,
+                                                     C (0xff1e1e22), head.x + hr * 0.6f, head.y + hr * 0.7f, true));
             g.fillEllipse (head.x - hr, head.y - hr, hr * 2.0f, hr * 2.0f);
             {
                 juce::Graphics::ScopedSaveState save (g);
                 juce::Path ball;
                 ball.addEllipse (head.x - hr, head.y - hr, hr * 2.0f, hr * 2.0f);
                 g.reduceClipRegion (ball);
-                g.setColour (C (0xff141416).withAlpha (0.55f));
-                for (float d = -hr; d <= hr; d += 5.0f)
+                g.setColour (C (0xff101012).withAlpha (0.60f));
+                for (float d = -hr; d <= hr; d += 4.0f)
                 {
                     g.drawLine (head.x - hr, head.y + d, head.x + hr, head.y + d, 1.1f);
                     g.drawLine (head.x + d, head.y - hr, head.x + d, head.y + hr, 1.1f);
                 }
+                g.setColour (C (0xffd8d8e0).withAlpha (0.28f));
+                for (float d = -hr * 1.6f; d <= hr * 1.6f; d += 5.5f)
+                {
+                    g.drawLine (head.x + d - hr, head.y - hr, head.x + d + hr, head.y + hr, 0.9f);
+                    g.drawLine (head.x + d + hr, head.y - hr, head.x + d - hr, head.y + hr, 0.9f);
+                }
+                // equatorial seam band of the mesh ball
+                g.setColour (C (0xff2c2c32).withAlpha (0.85f));
+                g.fillRect (head.x - hr, head.y + hr * 0.52f, hr * 2.0f, 3.2f);
+                g.setColour (C (0x40ffffff));
+                g.fillRect (head.x - hr, head.y + hr * 0.52f, hr * 2.0f, 1.1f);
                 g.setColour (C (0x55ffffff));
                 g.fillEllipse (head.x - hr * 0.62f, head.y - hr * 0.78f, hr * 0.72f, hr * 0.5f);
+                g.setColour (C (0x2effffff));
+                g.fillEllipse (head.x - hr * 0.70f, head.y - hr * 0.86f, hr * 0.95f, hr * 0.68f);
             }
-            g.setColour (C (0xff9a9aa2));
+            g.setColour (C (0xffb8b8c0));
             g.drawEllipse (head.x - hr, head.y - hr, hr * 2.0f, hr * 2.0f, 1.6f);
         };
-        drawMic (AmpLayout::cabSpeakerCentre (false).toFloat(), cabMicPosA, -1.0f);
-        drawMic (AmpLayout::cabSpeakerCentre (true).toFloat(),  cabMicPosB,  1.0f);
+        // Mics follow the layout: both on the single 1x12 speaker
+        // (offset left/right), on the bottom pair of the 4x12.
+        if (cabSizeIndex == 0)
+        {
+            drawMic ({ 562.0f, 478.0f }, cabMicPosA, -1.0f);
+            drawMic ({ 718.0f, 478.0f }, cabMicPosB,  1.0f);
+        }
+        else if (cabSizeIndex == 2)
+        {
+            drawMic ({ 497.0f, 590.0f }, cabMicPosA, -1.0f);
+            drawMic ({ 783.0f, 590.0f }, cabMicPosB,  1.0f);
+        }
+        else
+        {
+            drawMic (AmpLayout::cabSpeakerCentre (false).toFloat(), cabMicPosA, -1.0f);
+            drawMic (AmpLayout::cabSpeakerCentre (true).toFloat(),  cabMicPosB,  1.0f);
+        }
 
         // ---- side-column captions + tick rings ---------------------
         const auto ink = C (0xff43301d);
@@ -624,6 +955,8 @@ public:
         g.setFont (F::makeFont (15.0f, true, 0.22f));
         g.drawText ("MIC A", juce::Rectangle<int> (36, 106, 184, 22), juce::Justification::centred, false);
         g.drawText ("MIC B", juce::Rectangle<int> (1060, 106, 184, 22), juce::Justification::centred, false);
+        g.setFont (F::makeFont (11.0f, true, 0.16f));
+        g.drawText ("FACTORY IR", juce::Rectangle<int> (1060, 678, 184, 16), juce::Justification::centred, false);
 
         static const char* caps[3] = { "POSITION", "DISTANCE", "MIC LEVEL" };
         g.setFont (F::makeFont (11.0f, true, 0.16f));
@@ -931,7 +1264,7 @@ private:
             const float sn = std::sin (a), cs = -std::cos (a);
             g.fillRect (c.x + sn * r - 0.5f, c.y + cs * r - 0.5f, 1.2f, 1.2f);
         }
-        g.setFont (TLMLookAndFeel::makeFont (9.5f, true));
+        g.setFont (TLMLookAndFeel::makeFont (8.5f, true));   // v0.17.5: EQ bottom text smaller
         g.setColour (juce::Colour (0xfff5eeda).withAlpha (0.9f));
         const int n = vals.size();
         for (int i = 0; i < n; ++i)
@@ -953,7 +1286,7 @@ private:
         g.setFont (F::makeScript (26.0f));
         g.drawText ("TLM", juce::Rectangle<int> (p.getX() + 24, p.getY() - 44, 110, 36), juce::Justification::centredLeft, false);
         g.setFont (F::makeFont (11.0f, true, 0.30f));
-        g.drawText ("PARAMETRIC EQUALIZER", juce::Rectangle<int> (p.getX() + 130, p.getY() - 34, 300, 18), juce::Justification::centredLeft, false);
+        g.drawText ("PARAMETRIC EQUALIZER", juce::Rectangle<int> (p.getX() + 198, p.getY() - 34, 300, 18), juce::Justification::centredLeft, false);   // v0.17.5: clear of the ON pill (190..254)
         g.setColour (eqParaOn ? juce::Colour (0xff7ee787) : juce::Colour (0xff274d2d));
         g.fillEllipse ((float) p.getRight() - 40.0f, (float) p.getY() - 32.0f, 11.0f, 11.0f);
     }
@@ -985,20 +1318,26 @@ private:
         {
             knobScale (g, AmpLayout::pultKnobCentre (i), 44.0f, { "0", "5", "10" });
             g.setColour (juce::Colour (0xfff5eeda));
-            g.setFont (F::makeFont (12.5f, true, 0.18f));
+            g.setFont (F::makeFont (10.5f, true, 0.18f));   // v0.17.5 smaller
             const auto c = AmpLayout::pultKnobCentre (i);
             g.drawText (topCaps[i], juce::Rectangle<int> (c.x - 60, c.y + 56, 120, 16), juce::Justification::centred, false);
         }
 
         knobScale (g, AmpLayout::pultBandwidthCentre(), 40.0f, { "SHARP", "BROAD" });
         g.setColour (juce::Colour (0xfff5eeda));
-        g.setFont (F::makeFont (11.0f, true, 0.16f));
+        g.setFont (F::makeFont (9.5f, true, 0.16f));   // v0.17.5 smaller
         g.drawText ("BANDWIDTH", juce::Rectangle<int> (AmpLayout::pultBandwidthCentre().x - 60, AmpLayout::pultBandwidthCentre().y + 52, 120, 16), juce::Justification::centred, false);
+        g.setFont (F::makeFont (9.5f, true, 0.16f));
         g.drawText ("LOW FREQUENCY", juce::Rectangle<int> (AmpLayout::pultLowFreqBox().getX(), AmpLayout::pultLowFreqBox().getY() - 24, 150, 16), juce::Justification::centred, false);
+        g.setFont (F::makeFont (8.5f, true, 0.14f));
         g.drawText ("CPS", juce::Rectangle<int> (AmpLayout::pultLowFreqBox().getX(), AmpLayout::pultLowFreqBox().getBottom() + 6, 150, 14), juce::Justification::centred, false);
+        g.setFont (F::makeFont (9.5f, true, 0.16f));
         g.drawText ("HIGH FREQUENCY", juce::Rectangle<int> (AmpLayout::pultHighFreqBox().getX(), AmpLayout::pultHighFreqBox().getY() - 24, 150, 16), juce::Justification::centred, false);
+        g.setFont (F::makeFont (8.5f, true, 0.14f));
         g.drawText ("KCS", juce::Rectangle<int> (AmpLayout::pultHighFreqBox().getX(), AmpLayout::pultHighFreqBox().getBottom() + 6, 150, 14), juce::Justification::centred, false);
+        g.setFont (F::makeFont (9.5f, true, 0.16f));
         g.drawText ("ATTEN SEL", juce::Rectangle<int> (AmpLayout::pultAttenSelBox().getX(), AmpLayout::pultAttenSelBox().getY() - 24, 120, 16), juce::Justification::centred, false);
+        g.setFont (F::makeFont (8.5f, true, 0.14f));
         g.drawText ("KCS", juce::Rectangle<int> (AmpLayout::pultAttenSelBox().getX(), AmpLayout::pultAttenSelBox().getBottom() + 6, 120, 14), juce::Justification::centred, false);
     }
 
@@ -1025,7 +1364,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.17.4", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.6", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -1040,6 +1379,8 @@ private:
         g.setFont (F::makeFont (10.5f, false));
         g.drawText ("Built with JUCE " + juce::String (juce::CharPointer_UTF8 ("\xc2\xb7")) + " NAM engine: NeuralAmpModelerCore (MIT)",
                     juce::Rectangle<int> (p.getX() + 20, p.getY() + 232, p.getWidth() - 40, 18), juce::Justification::centred, false);
+        g.drawText ("Cab IRs: Darwin's Cat (CC BY 4.0) - Jester Dyne (CC0)",
+                    juce::Rectangle<int> (p.getX() + 20, p.getY() + 248, p.getWidth() - 40, 16), juce::Justification::centred, false);
 
         // Sam's line, small, with a tiny hand-drawn Myanmar flag (drawn in
         // code so it looks right in every font setup): yellow / green /
@@ -1644,4 +1985,5 @@ private:
     int eqUnit = 0;             // v0.13 EQ view: 0 = parametric, 1 = Pultec
     bool eqParaOn = false, eqPultOn = false;
     float cabMicPosA = 0.2f, cabMicPosB = 0.5f;   // v0.17.4: POSITION params (defaults 2/10, 5/10)
+    int cabSizeIndex = 1;                          // v0.17.6: 0 = 1x12, 1 = 2x12, 2 = 4x12
 };

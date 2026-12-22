@@ -60,6 +60,26 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         headButtons[i].onClick = [this, i] { selectHead ((int) i); };
         addAndMakeVisible (headButtons[i]);
     }
+    // v0.17.6 cabinet-size pills (CAB view only, applyView toggles)
+    {
+        static const char* sizeNames[3] = { "1x12", "2x12", "4x12" };
+        for (size_t i = 0; i < cabSizeButtons.size(); ++i)
+        {
+            cabSizeButtons[i].setButtonText (sizeNames[i]);
+            cabSizeButtons[i].getProperties().set ("flatBar", 1);
+            cabSizeButtons[i].setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
+            cabSizeButtons[i].setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffd9bc7c));
+            cabSizeButtons[i].setClickingTogglesState (true);
+            cabSizeButtons[i].setTooltip ("Cabinet size - 1x12 tight and focused, 2x12 balanced, 4x12 big and deep");
+            cabSizeButtons[i].onClick = [this, i]
+            {
+                if (auto* prm = processor.apvts.getParameter (TLMParams::cabSize))
+                    prm->setValueNotifyingHost (prm->convertTo0to1 ((float) i));
+                backdrop.setCabSize ((int) i);
+            };
+            addAndMakeVisible (cabSizeButtons[i]);
+        }
+    }
     lockButton.getProperties().set ("flatBar", 1);
     lockButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
     lockButton.setColour (juce::TextButton::textColourOnId,  juce::Colour (0xffd9bc7c));
@@ -282,13 +302,13 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     addChildComponent (eqAnalyserButton);
 
     eqBandReadout.setJustificationType (juce::Justification::centredLeft);
-    eqBandReadout.setFont (TLMLookAndFeel::makeFont (14.0f, true));
+    eqBandReadout.setFont (TLMLookAndFeel::makeFont (11.5f, true));   // v0.17.5: smaller (Sam)
     eqBandReadout.setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda));
     addChildComponent (eqBandReadout);
     for (auto* l : { &eqQLabel, &eqDynThrLabel, &eqDynRangeLabel, &eqOutLabel })
     {
         l->setJustificationType (juce::Justification::centred);
-        l->setFont (TLMLookAndFeel::makeFont (10.5f, true, 0.12f));
+        l->setFont (TLMLookAndFeel::makeFont (9.0f, true, 0.12f));   // v0.17.5: smaller (Sam)
         l->setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda).withAlpha (0.85f));
         addChildComponent (l);
     }
@@ -340,6 +360,13 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // ---- v0.13 CAB view: mic columns + room send -------------------------
     setupChoice (micATypeBox, TLMParams::micAType, micATypeAtt);
     setupChoice (micBTypeBox, TLMParams::micBType, micBTypeAtt);
+    // v0.17.6 factory cab IR selector (default Modelled = v0.17.5 sound)
+    setupChoice (cabIrBox, TLMParams::cabIr, cabIrAtt);
+    cabIrBox.setTooltip ("Factory cab IR - Modelled is the built-in cab; Darwin/Jester IRs are opt-in");
+    cabIrBox.onChange = [this]
+    {
+        processor.applyCabIrSelection (juce::jlimit (0, 5, cabIrBox.getSelectedItemIndex()));
+    };
     setupUnitKnob (micAPos,      TLMParams::micAPos,   micAPosAtt);
     setupUnitKnob (micADist,     TLMParams::micADist,  micADistAtt);
     setupUnitKnob (micALevel,    TLMParams::micALevel, micALevelAtt);
@@ -670,6 +697,54 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     fxNoteLabel.setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda).withAlpha (0.75f));
     addChildComponent (fxNoteLabel);
 
+    // ---- v0.17.5 INPUT CALIBRATION (SETTINGS entry + wizard) --------
+    // ASSUMED PROCESSOR API (parallel DSP agent; parent integrates):
+    //   float getInputCalibTrimDb() const;        // saved trim, dB
+    //   void  setInputCalibTrimDb (float db);     // apply + persist
+    //   void  resetInputCalibTrim();              // back to 0 dB + persist
+    //   float getInputPeakDb() const;             // peak-hold input dBFS
+    //                                             // AFTER current trim,
+    //                                             // since resetInputPeakHold()
+    //   void  resetInputPeakHold();
+    //   bool  loadFactoryHighGainCapture();       // bundled MIT capture
+    calibTitleLabel.setText ("INPUT CALIBRATION", juce::dontSendNotification);
+    calibTitleLabel.setJustificationType (juce::Justification::centred);
+    calibTitleLabel.setFont (TLMLookAndFeel::makeFont (11.0f, true, 0.14f));
+    calibTitleLabel.setColour (juce::Label::textColourId, juce::Colour (0xffd9bc7c));
+    styleSettingsLabel (calibTitleLabel);
+    addChildComponent (calibTitleLabel);
+    calibTrimLabel.setJustificationType (juce::Justification::centred);
+    calibTrimLabel.setFont (TLMLookAndFeel::makeFont (11.0f, false));
+    calibTrimLabel.setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda).withAlpha (0.85f));
+    styleSettingsLabel (calibTrimLabel);
+    addChildComponent (calibTrimLabel);
+    styleFlat (calibButton);
+    styleFlat (calibResetButton);
+    calibButton.onClick = [this] { openCalibration(); };
+    calibResetButton.onClick = [this]
+    {
+        processor.setInputCalibDb (0.0f);
+        refreshCalibReadout();
+    };
+    addChildComponent (calibButton);
+    addChildComponent (calibResetButton);
+    refreshCalibReadout();
+
+    // v0.17.5: factory high-gain capture (bundled MIT model) loader,
+    // in the CAPTURE MODELS panel under BLEND.
+    styleFlat (factoryGainButton);
+    factoryGainButton.setTooltip ("Load the bundled factory high-gain capture");
+    factoryGainButton.onClick = [this]
+    {
+        if (processor.loadFactoryHighGain())
+            updateNamDisplay();
+    };
+    addChildComponent (factoryGainButton);
+
+    calibWizard.onCancel = [this] { closeCalibration (false); };
+    calibWizard.onDone   = [this] { closeCalibration (true); };
+    addChildComponent (calibWizard);   // shown over the AMP view only
+
     refreshPresetList();
     updateNamDisplay();
     updateIrDisplay();
@@ -779,6 +854,11 @@ void TLMAmpAudioProcessorEditor::applyView()
                                      processor.apvts.getRawParameterValue (TLMParams::micBPos)->load() / 10.0f);
     micATypeBox.setVisible (cab);
     micBTypeBox.setVisible (cab);
+    for (auto& b : cabSizeButtons)
+        b.setVisible (cab);
+    cabIrBox.setVisible (cab);
+    if (cab)
+        backdrop.setCabSize (juce::jlimit (0, 2, (int) processor.apvts.getRawParameterValue (TLMParams::cabSize)->load()));
     for (auto* k : { &micAPos, &micADist, &micALevel, &micBPos, &micBDist, &micBLevel, &roomSendKnob })
         k->setVisible (cab);
 
@@ -807,6 +887,18 @@ void TLMAmpAudioProcessorEditor::applyView()
     for (auto* l : { &tubeLabel, &warmthLabel, &diLabel, &fxNoteLabel })
         l->setVisible (settings);
     diRecordButton.setVisible (settings);
+    calibTitleLabel.setVisible (settings);
+    calibTrimLabel.setVisible (settings);
+    calibButton.setVisible (settings);
+    calibResetButton.setVisible (settings);
+    factoryGainButton.setVisible (settings);
+    if (settings)
+        refreshCalibReadout();
+    if (calibActive && view != View::amp)   // leaving AMP cancels the wizard
+    {
+        calibActive = false;
+        calibWizard.setVisible (false);
+    }
     if (settings)
         updateRtnDisplay();
 
@@ -1057,7 +1149,7 @@ void TLMAmpAudioProcessorEditor::resized()
 
     // EQ view PARAMETRIC (v0.17.2): display + selected-band panel strip
     eqDisplay.setBounds (sc ({ 90, 198, 1100, 402 }));
-    eqBandReadout.setBounds (sc ({ 96, 610, 560, 26 }));
+    eqBandReadout.setBounds (sc ({ 96, 612, 620, 20 }));   // v0.17.5: smaller/tidier
     eqAnalyserButton.setBounds (sc ({ 1108, 608, 76, 28 }));
     eqShapeBox.setBounds (sc ({ 96, 648, 150, 34 }));
     eqModeBox.setBounds  (sc ({ 256, 648, 120, 34 }));
@@ -1067,10 +1159,20 @@ void TLMAmpAudioProcessorEditor::resized()
     eqDynThrKnob.setBounds   (sc (juce::Rectangle<int> (72, 72).withCentre ({ 822, 676 })));
     eqDynRangeKnob.setBounds (sc (juce::Rectangle<int> (72, 72).withCentre ({ 932, 676 })));
     eqOutKnob.setBounds      (sc (juce::Rectangle<int> (72, 72).withCentre ({ 1082, 676 })));
-    eqQLabel.setBounds        (sc ({ 652, 716, 120, 18 }));
-    eqDynThrLabel.setBounds   (sc ({ 762, 716, 120, 18 }));
-    eqDynRangeLabel.setBounds (sc ({ 872, 716, 120, 18 }));
-    eqOutLabel.setBounds      (sc ({ 1022, 716, 120, 18 }));
+    eqQLabel.setBounds        (sc ({ 652, 714, 120, 15 }));   // v0.17.5: smaller, clear of knobs
+    eqDynThrLabel.setBounds   (sc ({ 762, 714, 120, 15 }));
+    eqDynRangeLabel.setBounds (sc ({ 872, 714, 120, 15 }));
+    eqOutLabel.setBounds      (sc ({ 1022, 714, 120, 15 }));
+    {
+        // v0.17.5: EQ bottom text scales with the window (fixed-size
+        // label fonts read oversized/overlapping at 70%), floored so
+        // it stays legible at 50%/30%.
+        eqBandReadout.setFont (TLMLookAndFeel::makeFont (
+            juce::jlimit (7.0f, 11.5f, 11.5f * uiScale), true));
+        for (auto* l : { &eqQLabel, &eqDynThrLabel, &eqDynRangeLabel, &eqOutLabel })
+            l->setFont (TLMLookAndFeel::makeFont (
+                juce::jlimit (6.0f, 9.0f, 9.0f * uiScale), true, 0.12f));
+    }
     {
         juce::Slider* pk[5] = { &pultLowBoost, &pultLowAtten, &pultHighBoost, &pultHighAtten, &pultBandwidth };
         const juce::Point<int> pc[5] = { AmpLayout::pultKnobCentre (0), AmpLayout::pultKnobCentre (1),
@@ -1102,6 +1204,9 @@ void TLMAmpAudioProcessorEditor::resized()
         }
     }
     roomSendKnob.setBounds (sc (juce::Rectangle<int> (60, 60).withCentre (AmpLayout::roomKnobCentre())));
+    for (size_t i = 0; i < cabSizeButtons.size(); ++i)
+        cabSizeButtons[i].setBounds (sc (AmpLayout::cabSizeButton ((int) i)));
+    cabIrBox.setBounds (sc ({ 1060, 700, 184, 30 }));   // under MIC B column
 
     // SETTINGS view: the Audio/MIDI button inside the About panel
     audioSettingsButton.setBounds (sc ({ 490, 478, 300, 36 }));
@@ -1139,6 +1244,17 @@ void TLMAmpAudioProcessorEditor::resized()
     warmthLabel.setBounds (sc ({ 1101, 378, 120, 18 }));
     diRecordButton.setBounds (sc ({ 1008, 446, 180, 34 }));
     diLabel.setBounds (sc ({ 952, 488, 292, 36 }));
+    // v0.17.5 INPUT CALIBRATION entry, AMP POLISH panel lower half
+    // (panel 940,215,316,410 -> bottom 625; DI label ends 524)
+    calibTitleLabel.setBounds (sc ({ 952, 532, 292, 18 }));
+    calibTrimLabel.setBounds  (sc ({ 952, 552, 292, 18 }));
+    calibButton.setBounds     (sc ({ 968, 576, 150, 32 }));
+    calibResetButton.setBounds (sc ({ 1128, 576, 96, 32 }));
+    // v0.17.5 factory capture, CAPTURE MODELS panel (blend label ends 520)
+    factoryGainButton.setBounds (sc ({ 44, 532, 190, 32 }));
+    // v0.17.5 calibration wizard card over the AMP view (approved
+    // preview geometry, centred on the stack)
+    calibWizard.setBounds (sc ({ 300, 196, 680, 470 }));
 
     // v0.17 preset browser overlay (centred panel)
     browserPanel.setBounds (sc ({ 340, 110, 600, 620 }));
@@ -1167,6 +1283,46 @@ void TLMAmpAudioProcessorEditor::refreshGateReadout()
 {
     const float db = -75.0f + (float) gateThreshKnob.getValue() * 5.0f;
     gateValueLabel.setText (juce::String (db, 1) + " dB", juce::dontSendNotification);
+}
+
+// v0.17.5 INPUT CALIBRATION: CALIBRATE (SETTINGS) jumps to the AMP
+// view with the frosted wizard over the stack; DONE applies the trim
+// that puts the loudest strum at -9 dBFS (centre of the -12..-6
+// target zone) and returns to SETTINGS. CANCEL changes nothing.
+void TLMAmpAudioProcessorEditor::openCalibration()
+{
+    calibPeakDb = -60.0f;
+    calibStartMs = juce::Time::currentTimeMillis();
+    processor.resetCalibPeak();
+    view = View::amp;
+    applyView();
+    calibActive = true;
+    calibWizard.setState (-60.0f, -60.0f, processor.getInputCalibDb(), 10, 0.0f);
+    calibWizard.setVisible (true);
+    calibWizard.toFront (false);
+}
+
+void TLMAmpAudioProcessorEditor::closeCalibration (bool apply)
+{
+    if (apply && calibPeakDb > -39.0f)   // no signal heard: keep old trim
+    {
+        const float trim = juce::jlimit (-24.0f, 24.0f,
+                                         processor.getInputCalibDb() + (-9.0f - calibPeakDb));
+        processor.setInputCalibDb (trim);
+    }
+    calibActive = false;
+    calibWizard.setVisible (false);
+    view = View::settings;
+    applyView();
+    refreshCalibReadout();
+}
+
+void TLMAmpAudioProcessorEditor::refreshCalibReadout()
+{
+    const float trim = processor.getInputCalibDb();
+    calibTrimLabel.setText ("Trim  " + juce::String (trim >= 0.0f ? "+" : "")
+                                + juce::String (trim, 1) + " dB",
+                            juce::dontSendNotification);
 }
 
 // v0.17.2: rebind the band-panel controls to the selected EQ band.
@@ -1276,10 +1432,35 @@ void TLMAmpAudioProcessorEditor::timerCallback()
     // v0.17.4 CAB view: the drawn mics slide with POSITION (cheap -
     // the backdrop repaints only when a value actually moved).
     if (view == View::cab)
+    {
         backdrop.setCabMicPositions (processor.apvts.getRawParameterValue (TLMParams::micAPos)->load() / 10.0f,
                                      processor.apvts.getRawParameterValue (TLMParams::micBPos)->load() / 10.0f);
+        const int cabSz = juce::jlimit (0, 2, (int) processor.apvts.getRawParameterValue (TLMParams::cabSize)->load());
+        backdrop.setCabSize (cabSz);
+        for (size_t i = 0; i < cabSizeButtons.size(); ++i)
+            cabSizeButtons[i].setToggleState ((int) i == cabSz, juce::dontSendNotification);
+    }
+    {
+        const int irSel = juce::jlimit (0, 5, (int) processor.apvts.getRawParameterValue (TLMParams::cabIr)->load());
+        if (irSel != processor.getFactoryIrIndex())
+            processor.applyCabIrSelection (irSel);
+    }
     if (diRecordButton.getToggleState() != processor.isDiRecording())
         diRecordButton.setToggleState (processor.isDiRecording(), juce::dontSendNotification);
+
+    // v0.17.5 calibration wizard: live level + peak-hold + countdown
+    if (calibActive)
+    {
+        const float liveDb = juce::Decibels::gainToDecibels (processor.inLevel.load(), -60.0f);
+        calibPeakDb = juce::jmax (calibPeakDb,
+                                  juce::jmax (liveDb, processor.getCalibPeakDb() + processor.getInputCalibDb()));
+        const float elapsed = (float) (juce::Time::currentTimeMillis() - calibStartMs) / 1000.0f;
+        const float trim = juce::jlimit (-24.0f, 24.0f,
+                                         processor.getInputCalibDb() + (-9.0f - calibPeakDb));
+        calibWizard.setState (liveDb, calibPeakDb, trim,
+                              juce::jmax (0, 10 - (int) elapsed),
+                              juce::jlimit (0.0f, 1.0f, elapsed / 10.0f));
+    }
 
     if (processor.isTunerOn() && (++tickCount % 2) == 0)
         updateTuner();
