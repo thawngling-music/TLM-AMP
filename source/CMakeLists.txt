@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.16.3)
+project(TLMAmp VERSION 0.17.4)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,7 +26,51 @@ FetchContent_Declare(NAMCore
     GIT_SHALLOW ON
     SOURCE_SUBDIR tlm_no_cmake_here)
 
-FetchContent_MakeAvailable(JUCE NAMCore)
+# --- v0.17 open-source DSP libraries (all permissive; see NOTICES.md) ---
+# Signalsmith DSP (MIT): FIR oversampling.
+FetchContent_Declare(SignalsmithDSP
+    URL https://github.com/Signalsmith-Audio/dsp/archive/ca390d28c41ea5108a528e2e81faa4088f2f8ac8.tar.gz
+    URL_HASH SHA256=2fbf7ab385d4cfe6d6b381185bcb6cbc055bdabbb9faf5241576b60fce12f0a8
+    SOURCE_SUBDIR tlm_no_cmake_here)
+# chowdsp_wdf (BSD-3-Clause): wave digital filter circuit modelling.
+FetchContent_Declare(ChowdspWdf
+    URL https://github.com/Chowdhury-DSP/chowdsp_wdf/archive/3c9265b73f441f79f66cd7f9e3625f56c0e99881.tar.gz
+    URL_HASH SHA256=b0260b68df477bbeeb29e3cdb7d7b4cb7de8d2d0cf45be56be22cced417bd26a
+    SOURCE_SUBDIR tlm_no_cmake_here)
+# FFTConvolver (MIT): partitioned convolution for the cab IR.
+FetchContent_Declare(FFTConvolver
+    URL https://github.com/HiFi-LoFi/FFTConvolver/archive/f2cdeb04c42141d2caec19ca4f137398b2a76b85.tar.gz
+    URL_HASH SHA256=38c7c4d9d2973f80df152993eda871c8ffaf886f9d7185301a890f3f656142a2
+    SOURCE_SUBDIR tlm_no_cmake_here)
+# RTNeural (BSD-3-Clause): conditioned capture models (.aidax / .json).
+# STL backend keeps it dependency-free (no Eigen/xsimd submodules).
+FetchContent_Declare(RTNeural
+    URL https://github.com/jatinchowdhury18/RTNeural/archive/95c3c0f987a6fe903e7eec71e797405dbed7caf7.tar.gz
+    URL_HASH SHA256=a602b67b6c33c4f8e7e703e9aec100c26761af017f66c023a01104eb055947e1)
+set(RTNEURAL_STL ON CACHE BOOL "" FORCE)
+# cycfi Q (MIT) + infra (MIT): BACF tuner pitch detection, headers only.
+FetchContent_Declare(CycfiQ
+    URL https://github.com/cycfi/q/archive/b813c798bd0c12e02c7b8f0abe4944fb17cb8458.tar.gz
+    URL_HASH SHA256=eb626c8f3ff6793aca0f0c7594ebc0b0928c0993d107715d2695e4b4ac39463e
+    SOURCE_SUBDIR tlm_no_cmake_here)
+FetchContent_Declare(CycfiInfra
+    URL https://github.com/cycfi/infra/archive/31fda36b1cf7729825dc9d78dc3f0b34f4ee4ef0.tar.gz
+    URL_HASH SHA256=b8354f017d28190cd071a4758649f6f1302c5678656c789978562781247b7be9
+    SOURCE_SUBDIR tlm_no_cmake_here)
+
+FetchContent_MakeAvailable(JUCE NAMCore SignalsmithDSP ChowdspWdf FFTConvolver RTNeural CycfiQ CycfiInfra)
+
+# FFTConvolver has no CMake target we want; build its three sources directly.
+add_library(FFTConvolverLib STATIC
+    "${fftconvolver_SOURCE_DIR}/FFTConvolver.cpp"
+    "${fftconvolver_SOURCE_DIR}/AudioFFT.cpp"
+    "${fftconvolver_SOURCE_DIR}/Utilities.cpp")
+set_target_properties(FFTConvolverLib PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(FFTConvolverLib SYSTEM PUBLIC "${fftconvolver_SOURCE_DIR}")
+target_compile_features(FFTConvolverLib PUBLIC cxx_std_20)
+if(NOT MSVC)
+    target_compile_options(FFTConvolverLib PRIVATE -w)
+endif()
 
 file(GLOB_RECURSE NAM_SOURCES CONFIGURE_DEPENDS "${namcore_SOURCE_DIR}/NAM/*.cpp")
 add_library(NAMCoreLib STATIC ${NAM_SOURCES})
@@ -56,7 +100,7 @@ endif()
 juce_add_plugin(TLMAmp
     COMPANY_NAME "TLM"
     IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_INPUT TRUE    # v0.17: MIDI Learn
     NEEDS_MIDI_OUTPUT FALSE
     PLUGIN_MANUFACTURER_CODE Tlmx
     PLUGIN_CODE Tlma
@@ -105,9 +149,17 @@ target_compile_definitions(TLMAmp PUBLIC
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 
+target_include_directories(TLMAmp SYSTEM PRIVATE
+    "${signalsmithdsp_SOURCE_DIR}"
+    "${chowdspwdf_SOURCE_DIR}/include"
+    "${cycfiq_SOURCE_DIR}/q_lib/include"
+    "${cycfiinfra_SOURCE_DIR}/include")
+
 target_link_libraries(TLMAmp
     PRIVATE
         NAMCoreLib
+        FFTConvolverLib
+        RTNeural
         TLMImages
         juce::juce_audio_utils
         juce::juce_dsp
