@@ -218,7 +218,7 @@ public:
 
         const auto plot = plotArea();
         // grid: dB lines every 6 dB, freq lines per decade marker
-        g.setFont (TLMLookAndFeel::makeFont (9.5f, true));
+        g.setFont (TLMLookAndFeel::makeFont (8.5f, true));   // v0.17.5: EQ bottom/grid text smaller
         for (int db = -18; db <= 18; db += 6)
         {
             const float y = gainToY ((float) db);
@@ -415,6 +415,218 @@ private:
         }
     }
 };
+
+// v0.17.5: INPUT CALIBRATION wizard (Sam-approved design,
+// calib-preview/preview-calib-b3.png) - a frosted-glass card over
+// the AMP view: semi-transparent cream tint (~40%) so the amp shows
+// through, gold border, brown headings, small WHITE text with a
+// subtle shadow, green peak readout, gold DONE button. NOTE: no
+// real backdrop blur - JUCE has no cheap live blur of what's behind
+// a component (it would mean snapshotting + blurring the editor
+// every timer tick), so this is tint + sheen only; the amp stays
+// visible through it exactly as approved.
+// The editor feeds it live level / peak / countdown at timer rate;
+// DONE/CANCEL are reported through the callbacks.
+class CalibrationWizard : public juce::Component
+{
+public:
+    CalibrationWizard()
+    {
+        cancelButton.setButtonText ("CANCEL");
+        doneButton.setButtonText ("DONE");
+        cancelButton.getProperties().set ("flatBar", 1);   // dark pill
+        // DONE keeps the LookAndFeel's gold gradient (approved design)
+        addAndMakeVisible (cancelButton);
+        addAndMakeVisible (doneButton);
+        cancelButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+        cancelButton.setColour (juce::TextButton::textColourOnId,  juce::Colours::white);
+        doneButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff43301d));
+        doneButton.setColour (juce::TextButton::textColourOnId,  juce::Colour (0xff43301d));
+        cancelButton.onClick = [this] { if (onCancel) onCancel(); };
+        doneButton.onClick   = [this] { if (onDone)   onDone(); };
+        setInterceptsMouseClicks (true, true);   // modal-feeling: eats clicks to the amp
+    }
+
+    std::function<void()> onCancel, onDone;
+
+    // levelDb = live input level, peakDb = loudest so far (both
+    // after the current trim), trimDb = trim DONE would apply,
+    // secondsLeft/progress01 = listening countdown.
+    void setState (float levelDbIn, float peakDbIn, float trimDbIn,
+                   int secondsLeftIn, float progress01In)
+    {
+        levelDb = levelDbIn; peakDb = peakDbIn; trimDb = trimDbIn;
+        secondsLeft = secondsLeftIn; progress01 = progress01In;
+        repaint();
+    }
+
+    void resized() override
+    {
+        const float s = (float) getWidth() / 680.0f;   // design-space scale
+        auto sc = [s] (juce::Rectangle<int> r)
+        {
+            return juce::Rectangle<int> (juce::roundToInt (r.getX() * s),
+                                         juce::roundToInt (r.getY() * s),
+                                         juce::roundToInt (r.getWidth() * s),
+                                         juce::roundToInt (r.getHeight() * s));
+        };
+        cancelButton.setBounds (sc ({ 168, 396, 160, 46 }));
+        doneButton.setBounds   (sc ({ 352, 396, 160, 46 }));
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        using C = juce::Colour;
+        const float s = (float) getWidth() / 680.0f;
+        const auto card = getLocalBounds().toFloat().reduced (2.0f * s);
+        const float rad = 22.0f * s;
+
+        // frosted glass: ~40% cream tint, amp shows through
+        juce::DropShadow (C (0x66000000), juce::roundToInt (18.0f * s), { 0, juce::roundToInt (8.0f * s) })
+            .drawForRectangle (g, card.toNearestInt());
+        g.setGradientFill (juce::ColourGradient (C (0x73f7ead0), card.getCentreX(), card.getY(),   // ~45% cream
+                                                 C (0x59e8d5ae), card.getCentreX(), card.getBottom(), false)); // ~35%
+        g.fillRoundedRectangle (card, rad);
+        {   // glass sheen, top-left
+            juce::Graphics::ScopedSaveState save (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (card, rad);
+            g.reduceClipRegion (clip);
+            g.setGradientFill (juce::ColourGradient (C (0x30ffffff), card.getX(), card.getY(),
+                                                     C (0x00ffffff), card.getCentreX(), card.getCentreY(), false));
+            g.fillRect (card);
+        }
+        g.setColour (C (0xffc8a050));                       // gold border
+        g.drawRoundedRectangle (card.reduced (1.0f * s), rad, 2.2f * s);
+        g.setColour (C (0xfff3e3bc).withAlpha (0.65f));     // inner hairline
+        g.drawRoundedRectangle (card.reduced (7.0f * s), rad - 6.0f * s, 1.1f * s);
+
+        const auto brown = C (0xff4a3220);
+        auto text = [&g, s] (const juce::String& t, float y, float h, float fontSize,
+                             bool bold, C col, float kerning = 0.0f, bool shadow = true)
+        {
+            const auto r = juce::Rectangle<float> (30.0f * s, y * s, 620.0f * s, h * s);
+            g.setFont (TLMLookAndFeel::makeFont (fontSize * s, bold, kerning));
+            if (shadow)
+            {
+                g.setColour (C (0xff2b1c08).withAlpha (0.45f));
+                g.drawText (t, r.translated (1.2f * s, 1.4f * s), juce::Justification::centred, false);
+            }
+            g.setColour (col);
+            g.drawText (t, r, juce::Justification::centred, false);
+        };
+
+        text ("INPUT CALIBRATION", 30, 34, 27.0f, true, brown, 0.10f);
+        text ("Step 1 of 1  -  takes a few seconds", 70, 20, 13.5f, false, C (0xffffffff));
+        text ("Strum your guitar hard", 104, 38, 30.0f, true, brown);
+        text ("Play your loudest chords, like on stage.", 146, 20, 14.5f, false, C (0xffffffff));
+
+        // ---- live meter: -40..0 dB segments, TARGET -12..-6 outlined
+        const auto meter = juce::Rectangle<float> (88.0f * s, 208.0f * s, 504.0f * s, 34.0f * s);
+        auto xForDb = [meter] (float db)
+        {
+            return meter.getX() + meter.getWidth() * juce::jlimit (0.0f, 1.0f, (db + 40.0f) / 40.0f);
+        };
+        {   // TARGET caption centred over its zone (-12..-6 dB)
+            const auto r = juce::Rectangle<float> (xForDb (-9.0f) - 50.0f * s, 186.0f * s, 100.0f * s, 16.0f * s);
+            g.setFont (TLMLookAndFeel::makeFont (11.0f * s, true, 0.18f));
+            g.setColour (C (0xff2b1c08).withAlpha (0.45f));
+            g.drawText ("TARGET", r.translated (1.0f * s, 1.2f * s), juce::Justification::centred, false);
+            g.setColour (C (0xffffffff));
+            g.drawText ("TARGET", r, juce::Justification::centred, false);
+        }
+        g.setColour (C (0xff1c1a17).withAlpha (0.92f));
+        g.fillRoundedRectangle (meter.expanded (5.0f * s, 5.0f * s), 8.0f * s);
+        constexpr int segs = 40;
+        const float gap = 2.0f * s;
+        const float segW = (meter.getWidth() - gap * (float) (segs - 1)) / (float) segs;
+        for (int i = 0; i < segs; ++i)
+        {
+            const float segDb = -40.0f + (float) i;   // segment i covers segDb..segDb+1
+            const auto seg = juce::Rectangle<float> (meter.getX() + (float) i * (segW + gap),
+                                                     meter.getY(), segW, meter.getHeight());
+            const auto on = segDb >= -3.0f  ? C (0xffff4030)
+                          : segDb >= -6.0f  ? C (0xffffb02e)
+                                            : C (0xff35d653);
+            const bool lit = levelDb > segDb;
+            const bool peakSeg = peakDb > segDb && peakDb <= segDb + 1.0f;
+            g.setColour (lit ? on : peakSeg ? on.withAlpha (0.9f) : on.withAlpha (0.16f));
+            g.fillRoundedRectangle (seg, 1.5f * s);
+        }
+        // target zone outline + marker
+        const auto zone = juce::Rectangle<float> (xForDb (-12.0f), meter.getY() - 3.0f * s,
+                                                  xForDb (-6.0f) - xForDb (-12.0f), meter.getHeight() + 6.0f * s);
+        g.setColour (C (0xff9fe8b0));
+        g.drawRoundedRectangle (zone, 4.0f * s, 2.2f * s);
+        juce::Path tri;
+        const float tx = xForDb (-9.0f);
+        tri.addTriangle (tx - 6.0f * s, meter.getBottom() + 12.0f * s,
+                         tx + 6.0f * s, meter.getBottom() + 12.0f * s,
+                         tx, meter.getBottom() + 4.0f * s);
+        g.setColour (C (0xffd9a441));
+        g.fillPath (tri);
+
+        // dB scale under the meter (white, shadowed)
+        g.setFont (TLMLookAndFeel::makeFont (11.5f * s, true));
+        for (int dbI : { -40, -30, -20, -12, -6, 0 })
+        {
+            const float db = (float) dbI;
+            const juce::String t = dbI == 0 ? "0dB" : juce::String (dbI);
+            const auto r = juce::Rectangle<float> (xForDb (db) - 24.0f * s, meter.getBottom() + 16.0f * s,
+                                                   48.0f * s, 16.0f * s);
+            g.setColour (C (0xff2b1c08).withAlpha (0.45f));
+            g.drawText (t, r.translated (1.0f * s, 1.2f * s), juce::Justification::centred, false);
+            g.setColour (C (0xffffffff));
+            g.drawText (t, r, juce::Justification::centred, false);
+        }
+
+        // peak readout: green in the target zone
+        const bool havePeak = peakDb > -39.0f;
+        const bool inZone = peakDb >= -12.0f && peakDb <= -6.0f;
+        juce::String peakText;
+        C peakCol = C (0xff2e8b3a);
+        if (! havePeak)
+        {
+            peakText = "Waiting for your guitar...";
+            peakCol = C (0xffffffff);
+        }
+        else if (inZone)
+            peakText = "Peak so far  " + juce::String (peakDb, 1) + " dB  -  in the target zone";
+        else if (peakDb < -12.0f)
+        {
+            peakText = "Peak so far  " + juce::String (peakDb, 1) + " dB  -  strum harder";
+            peakCol = C (0xffffffff);
+        }
+        else
+        {
+            peakText = "Peak so far  " + juce::String (peakDb, 1) + " dB  -  a bit hot, that's OK";
+            peakCol = C (0xffb85c14);
+        }
+        text (peakText, 282, 22, 15.5f, true, peakCol);
+        if (havePeak)
+            text ("Trim will be " + juce::String (trimDb >= 0.0f ? "+" : "") + juce::String (trimDb, 1)
+                      + " dB  (target peak -9 dB)",
+                  306, 18, 12.0f, false, C (0xffffffff));
+
+        // progress bar + countdown
+        const auto bar = juce::Rectangle<float> (120.0f * s, 332.0f * s, 440.0f * s, 14.0f * s);
+        g.setColour (C (0xffffffff).withAlpha (0.45f));
+        g.fillRoundedRectangle (bar, 7.0f * s);
+        g.setColour (C (0xffd9a441));
+        g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, progress01)),
+                                7.0f * s);
+        text (secondsLeft > 0 ? "Listening...  " + juce::String (secondsLeft)
+                              : "Tap DONE to apply, or keep strumming",
+              352, 20, 13.0f, false, C (0xffffffff));
+
+    }
+
+private:
+    juce::TextButton cancelButton, doneButton;
+    float levelDb = -60.0f, peakDb = -60.0f, trimDb = 0.0f, progress01 = 0.0f;
+    int secondsLeft = 10;
+};
+
 
 class TLMAmpAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    public juce::FileDragAndDropTarget,
@@ -663,6 +875,20 @@ private:
     std::unique_ptr<SliderAttachment> tubeAtt, warmthAtt;
     juce::Label tubeLabel, warmthLabel;
     juce::TextButton diRecordButton { "RECORD DI" };
+
+    // v0.17.5 INPUT CALIBRATION: SETTINGS entry (in the AMP POLISH
+    // panel) + wizard overlay on the AMP view. Processor API is
+    // assumed (parallel DSP work) - see PluginEditor.cpp.
+    juce::Label calibTitleLabel, calibTrimLabel;
+    juce::TextButton calibButton { "CALIBRATE" }, calibResetButton { "RESET" };
+    juce::TextButton factoryGainButton { "FACTORY HI-GAIN" };
+    CalibrationWizard calibWizard;
+    bool calibActive = false;
+    float calibPeakDb = -60.0f;
+    juce::int64 calibStartMs = 0;
+    void openCalibration();
+    void closeCalibration (bool apply);
+    void refreshCalibReadout();
 
     // MIDI Learn: right-click any knob
     void mouseDown (const juce::MouseEvent& e) override;

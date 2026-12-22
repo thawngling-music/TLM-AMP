@@ -3,6 +3,7 @@
 #include <juce_events/juce_events.h>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <vector>
@@ -96,11 +97,52 @@ public:
         {
             std::unique_ptr<nam::DSP> fresh;
             juce::String error;
+            juce::String warning;
             try
             {
+                // v0.17: specific, honest error messages. (Sam's original
+                // LOAD NAM failure was never diagnosed - these checks name
+                // the common causes instead of one generic failure.)
+                if (file.hasFileExtension (".namb"))
+                    throw std::runtime_error ("this is a .namb binary model - TLM loads .nam JSON models; "
+                                              "re-export or download the .nam version");
+                if (! file.hasFileExtension (".nam"))
+                    throw std::runtime_error ("not a .nam file (expected a NAM model, .nam)");
+
+                // Peek at the JSON header for architecture / version /
+                // sample-rate so failures can say what is actually wrong.
+                {
+                    juce::FileInputStream in (file);
+                    if (! in.openedOk())
+                        throw std::runtime_error ("could not open the file");
+                    const auto head = in.readEntireStreamAsString();
+                    auto json = juce::JSON::parse (head);
+                    if (auto* obj = json.getDynamicObject())
+                    {
+                        const auto arch = obj->getProperty ("architecture").toString();
+                        const auto version = obj->getProperty ("version").toString();
+                        if (arch.isNotEmpty()
+                            && arch != "WaveNet" && arch != "LSTM" && arch != "ConvNet" && arch != "Linear")
+                            throw std::runtime_error (("unsupported NAM architecture '" + arch
+                                                       + "' - this build loads WaveNet / LSTM / ConvNet / Linear").toStdString());
+                        const double modelRate = (double) obj->getProperty ("sample_rate");
+                        if (modelRate > 0.0 && std::abs (modelRate - sampleRate.load()) > 1.0)
+                            warning = "MODEL " + juce::String (juce::roundToInt (modelRate / 1000.0)) + "k"
+                                    + " - SESSION " + juce::String (juce::roundToInt (sampleRate.load() / 1000.0))
+                                    + "k (no resampler yet, tone may shift)";
+                        juce::ignoreUnused (version);
+                    }
+                    else
+                    {
+                        throw std::runtime_error ("not a valid .nam file (no JSON model data found)");
+                    }
+                }
+
                 fresh = nam::get_dsp (std::filesystem::path (file.getFullPathName().toStdString()));
                 if (fresh != nullptr)
                     fresh->Reset (sampleRate.load(), maxBlockSize.load());
+                else
+                    error = "NAM core could not build this model (config may be from a newer NAM version than this build supports)";
             }
             catch (const std::exception& e) { error = e.what(); fresh.reset(); }
             catch (...)                      { error = "unknown error"; fresh.reset(); }
@@ -115,11 +157,92 @@ public:
                     std::swap (model, fresh);
                 }
                 loaded = true;
-                setInfo ({}, file.getFileNameWithoutExtension(), file.getFullPathName(), false);
+                setInfo (warning, file.getFileNameWithoutExtension(), file.getFullPathName(), false);
             }
             else
             {
-                setInfo ("LOAD FAILED: " + (error.isEmpty() ? juce::String ("not a valid NAM model") : error.substring (0, 40)),
+                setInfo ("LOAD FAILED: " + (error.isEmpty() ? juce::String ("not a valid NAM model") : error),
+                         {}, {}, true);
+            }
+            sendChangeMessage();
+        });
+    }
+
+    // v0.17.5: load a model embedded in the binary (BinaryData) -
+    // same background-thread path and error reporting as loadAsync,
+    // but the .nam JSON comes from memory instead of a file. The
+    // display name is what the UI shows (e.g. "Factory High Gain");
+    // modelPath stays empty so no file path is ever persisted for it.
+    void loadFromMemoryAsync (const void* data, int sizeBytes, const juce::String& displayName)
+    {
+        const int gen = ++generation;
+        setInfo ("LOADING " + displayName.toUpperCase(), {}, {}, false);
+        sendChangeMessage();
+
+        // Copy the bytes: BinaryData outlives us in practice, but the
+        // job must never depend on caller lifetime.
+        auto bytes = std::make_shared<std::vector<char>> ((size_t) juce::jmax (0, sizeBytes));
+        if (data != nullptr && sizeBytes > 0)
+            std::memcpy (bytes->data(), data, (size_t) sizeBytes);
+
+        pool.addJob ([this, bytes, displayName, gen]
+        {
+            std::unique_ptr<nam::DSP> fresh;
+            juce::String error;
+            juce::String warning;
+            try
+            {
+                // NOTE: do NOT use nam::get_dsp(nlohmann::json) here.
+                // NAM's dsp.h includes "json.hpp", which resolves to
+                // RTNeural's bundled nlohmann 3.11 in this TU but to
+                // NAMCore's bundled 3.12 in the NAMCoreLib TU, so the
+                // json overload's symbol never links (found by the
+                // factory-nam harness, 2026-12-22). Peek with JUCE's
+                // JSON and load via the filesystem overload instead,
+                // exactly like loadAsync.
+                const juce::String text (bytes->data(), bytes->size());
+                auto json = juce::JSON::parse (text);
+                auto* obj = json.getDynamicObject();
+                if (obj == nullptr)
+                    throw std::runtime_error ("not a valid NAM model (no JSON model data found)");
+                const auto arch = obj->getProperty ("architecture").toString();
+                if (arch.isNotEmpty()
+                    && arch != "WaveNet" && arch != "LSTM" && arch != "ConvNet" && arch != "Linear")
+                    throw std::runtime_error (("unsupported NAM architecture '" + arch + "'").toStdString());
+                const double modelRate = (double) obj->getProperty ("sample_rate");
+                if (modelRate > 0.0 && std::abs (modelRate - sampleRate.load()) > 1.0)
+                    warning = "MODEL " + juce::String (juce::roundToInt (modelRate / 1000.0)) + "k"
+                            + " - SESSION " + juce::String (juce::roundToInt (sampleRate.load() / 1000.0))
+                            + "k (no resampler yet, tone may shift)";
+
+                auto tmp = juce::File::createTempFile (".nam");
+                if (! tmp.replaceWithData (bytes->data(), bytes->size()))
+                    throw std::runtime_error ("could not stage the factory model");
+                fresh = nam::get_dsp (std::filesystem::path (tmp.getFullPathName().toStdString()));
+                tmp.deleteFile();
+                if (fresh != nullptr)
+                    fresh->Reset (sampleRate.load(), maxBlockSize.load());
+                else
+                    error = "NAM core could not build the factory model";
+            }
+            catch (const std::exception& e) { error = e.what(); fresh.reset(); }
+            catch (...)                      { error = "unknown error"; fresh.reset(); }
+
+            if (gen != generation.load())
+                return;
+
+            if (fresh != nullptr)
+            {
+                {
+                    const juce::SpinLock::ScopedLockType sl (lock);
+                    std::swap (model, fresh);
+                }
+                loaded = true;
+                setInfo (warning, displayName, {}, false);
+            }
+            else
+            {
+                setInfo ("LOAD FAILED: " + (error.isEmpty() ? juce::String ("not a valid NAM model") : error),
                          {}, {}, true);
             }
             sendChangeMessage();
@@ -155,6 +278,8 @@ public:
     juce::String getDisplayText() const
     {
         const juce::SpinLock::ScopedLockType sl (infoLock);
+        if (loaded.load() && statusText.isNotEmpty())
+            return modelName.toUpperCase() + "  (" + statusText + ")";
         if (statusText.isNotEmpty()) return statusText;
         if (loaded.load())           return modelName.toUpperCase();
         return "BUILT-IN AMP  (NO NAM LOADED)";

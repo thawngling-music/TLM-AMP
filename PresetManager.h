@@ -13,6 +13,7 @@ public:
         juce::String name;
         bool factory = false;
         juce::File file;
+        juce::StringArray tags;   // v0.17: preset browser tags (R&B / Indie / Clean / Drive / User)
     };
 
     explicit PresetManager (TLMAmpAudioProcessor& p) : proc (p)
@@ -37,6 +38,7 @@ public:
             Entry e;
             e.name = f.name;
             e.factory = true;
+            e.tags = juce::StringArray::fromTokens (f.tags, ",", "");
             out.add (e);
         }
 
@@ -50,6 +52,7 @@ public:
             e.name = f.getFileNameWithoutExtension();
             e.factory = false;
             e.file = f;
+            e.tags.add ("User");
             out.add (e);
         }
         return out;
@@ -81,7 +84,17 @@ public:
         folder().createDirectory();
         proc.apvts.state.setProperty ("presetName", name, nullptr);
 
-        if (auto xml = proc.apvts.copyState().createXml())
+        auto state = proc.apvts.copyState();
+        state.removeProperty ("headLock", nullptr);       // the lock is a session setting, not part of a preset
+        state.removeProperty ("windowScale", nullptr);    // v0.17.3: window size is a session setting too
+        state.removeProperty ("inputCalibDb", nullptr);   // v0.17.5: input calibration belongs to the interface/guitar, not a preset
+        state.removeProperty ("crimsonLegacy", nullptr);  // v0.17.5: Crimson voicing A/B is a session setting too
+        // NOTE: "factoryNam" IS kept - a preset that uses the bundled
+        // Factory High Gain capture should recall it anywhere.
+        state.setProperty (TLMParams::ampLayoutKey, TLMParams::currentAmpLayout, nullptr);   // v0.6: this file uses the 3-head layout
+        state.setProperty ("eqLayout", 2, nullptr);   // v0.17.2: 8-band EQ layout
+
+        if (auto xml = state.createXml())
             if (xml->writeTo (fileFor (name)))
                 return name;
 
@@ -89,6 +102,22 @@ public:
     }
 
     bool load (const Entry& e)
+    {
+        // HEAD LOCK: remember the chosen amp head and put it back after the preset has been applied
+        const bool lock = proc.isHeadLocked();
+        const float keepHead = proc.apvts.getRawParameterValue (TLMParams::voice)->load();
+
+        const bool ok = loadInternal (e);
+
+        if (ok && lock)
+        {
+            setParam (TLMParams::voice, keepHead);
+            proc.setHeadLock (true);
+        }
+        return ok;
+    }
+
+    bool loadInternal (const Entry& e)
     {
         if (e.factory)
         {
@@ -103,9 +132,45 @@ public:
 
         resetAllToDefaults();
         proc.apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        // Session settings survive preset loads (their live values are
+        // on the processor, not in this tree); drop any copies a
+        // hand-edited / future preset file might carry.
+        proc.apvts.state.removeProperty ("inputCalibDb", nullptr);
+        proc.apvts.state.removeProperty ("crimsonLegacy", nullptr);
+        proc.apvts.state.removeProperty ("windowScale", nullptr);
+        proc.apvts.state.removeProperty ("headLock", nullptr);
         proc.apvts.state.setProperty ("presetName", e.name, nullptr);
+        proc.migrateLegacyVoice();       // v0.6: pre-v0.6 preset files store a 6-head voice index
+        proc.migrateLegacyEq();          // v0.17.2: old 4-band EQ + HP/LP -> 8-band EQ
         proc.restoreNamFromState();
+        proc.restoreIrFromState();
+        proc.restoreRtnFromState();      // v0.17: capture models follow the preset
         return true;
+    }
+
+    // v0.17 favourites: a plain list beside the presets, so it survives
+    // preset loads (which replace the APVTS state).
+    juce::StringArray favourites() const
+    {
+        juce::StringArray out;
+        auto f = folder().getChildFile ("favourites.txt");
+        if (f.existsAsFile())
+            out.addLines (f.loadFileAsString());
+        out.removeEmptyStrings();
+        return out;
+    }
+
+    bool isFavourite (const juce::String& name) const { return favourites().contains (name); }
+
+    void toggleFavourite (const juce::String& name)
+    {
+        auto favs = favourites();
+        if (favs.contains (name))
+            favs.removeString (name);
+        else
+            favs.add (name);
+        folder().createDirectory();
+        folder().getChildFile ("favourites.txt").replaceWithText (favs.joinIntoString ("\n"));
     }
 
     bool remove (const juce::String& name)
@@ -119,7 +184,7 @@ public:
 
 private:
     using Values = std::vector<std::pair<const char*, float>>;
-    struct Factory { const char* name; Values values; };
+    struct Factory { const char* name; const char* tags; Values values; };
 
     juce::File fileFor (const juce::String& name) const
     {
@@ -152,6 +217,12 @@ private:
                 setParam (kv.first, kv.second);
 
             proc.clearNam();
+            proc.clearRtn (0);
+            proc.clearRtn (1);
+            // v0.17.5: the Factory High Gain factory preset selects
+            // the bundled capture instead of the built-in head.
+            if (name == "Factory High Gain")
+                proc.loadFactoryHighGain();
             return;
         }
     }
@@ -159,130 +230,95 @@ private:
     static const std::vector<Factory>& factoryPresets()
     {
         using namespace TLMParams;
-        // Amp head indices: 0 Clean Glass, 1 Warm Velvet, 2 Smooth Crunch, 3 Pearl Clean, 4 Plexi Drive, 5 Crimson Gain
+        // Amp head indices (v0.6): 0 Clean Glass, 1 Warm Blend, 2 Crimson Gain.
+        // Every preset is built on these three amps only. Parameters not listed
+        // take the layout defaults (applyFactory resets first) - note the pedal
+        // on-switches for comp/chorus/delay/reverb default to ON, so a preset
+        // that wants a pedal off must say so explicitly.
         static const std::vector<Factory> presets
         {
-            // ---------------- Thawng's R&B / neo-soul set ----------------
-            { "Thawng Silk Clean", {
-                { voice, 3 }, { gain, 2.5f }, { bass, 4.5f }, { mid, 4.5f }, { treble, 5.5f }, { presence, 5.0f },
-                { compOn, 1 }, { comp, 3.5f }, { compAttack, 3.5f },
-                { chorusOn, 1 }, { chorus, 2.0f }, { chorusRate, 2.0f }, { chorusDepth, 4.0f },
-                { delayOn, 1 }, { dtime, 340 }, { dmix, 1.2f }, { dfb, 3.5f },
+            // ---------------- R&B ----------------
+            { "Thawng Velvet", "R&B,Clean", {   // Clean Glass: warm clean, light chorus
+                { voice, 0 }, { gain, 3.0f }, { bass, 6.0f }, { mid, 5.0f }, { treble, 4.0f }, { presence, 4.0f },
+                { compOn, 1 }, { comp, 3.5f }, { compAttack, 3.0f },
+                { chorusOn, 1 }, { chorus, 2.0f }, { chorusRate, 2.0f }, { chorusDepth, 4.5f },
+                { delayOn, 1 }, { dtime, 340 }, { dmix, 1.0f }, { dfb, 3.0f },
                 { reverbOn, 1 }, { reverb, 3.0f }, { rsize, 4.0f } } },
 
-            { "Thawng Midnight R&B", {
-                { voice, 1 }, { gain, 3.0f }, { bass, 5.5f }, { mid, 4.5f }, { treble, 4.0f }, { presence, 3.5f },
-                { compOn, 1 }, { comp, 4.0f },
-                { chorusOn, 1 }, { chorus, 3.0f }, { chorusRate, 1.5f }, { chorusDepth, 5.0f },
-                { delayOn, 1 }, { dtime, 420 }, { dmix, 2.0f }, { dfb, 4.5f },
-                { reverbOn, 1 }, { reverb, 4.0f }, { rsize, 5.0f }, { rdamp, 6.5f } } },
+            { "Midnight Soul", "R&B,Clean", {   // Clean Glass: darker clean, comp on
+                { voice, 0 }, { gain, 3.0f }, { bass, 6.5f }, { mid, 4.5f }, { treble, 3.0f }, { presence, 3.0f },
+                { compOn, 1 }, { comp, 4.5f }, { compAttack, 3.5f },
+                { chorusOn, 1 }, { chorus, 1.5f }, { chorusRate, 1.2f }, { chorusDepth, 4.0f },
+                { delayOn, 1 }, { dtime, 420 }, { dmix, 1.5f }, { dfb, 4.0f },
+                { reverbOn, 1 }, { reverb, 3.5f }, { rsize, 5.0f }, { rdamp, 7.0f } } },
 
-            { "Thawng Neo-Soul Keys", {
-                { voice, 0 }, { gain, 3.0f }, { bass, 4.5f }, { mid, 5.5f }, { treble, 5.0f }, { presence, 4.5f },
-                { compOn, 1 }, { comp, 5.0f }, { compAttack, 4.0f }, { compLevel, 5.5f },
-                { chorusOn, 1 }, { chorus, 4.0f }, { chorusRate, 2.5f }, { chorusDepth, 4.5f },
-                { delayOn, 1 }, { dtime, 300 }, { dmix, 1.5f }, { dfb, 3.5f },
-                { reverbOn, 1 }, { reverb, 3.5f } } },
-
-            { "Thawng Slow Jam", {
-                { voice, 1 }, { gain, 3.5f }, { bass, 5.5f }, { mid, 5.0f }, { treble, 4.0f }, { presence, 3.5f },
-                { compOn, 1 }, { comp, 4.5f },
-                { chorusOn, 1 }, { chorus, 2.5f }, { chorusRate, 1.0f },
-                { delayOn, 1 }, { dtime, 480 }, { dmix, 2.5f }, { dfb, 5.0f },
-                { reverbOn, 1 }, { reverb, 4.5f }, { rsize, 5.5f } } },
-
-            { "Thawng Quiet Storm", {
-                { voice, 0 }, { gain, 3.0f }, { bass, 5.0f }, { mid, 4.5f }, { treble, 4.5f }, { presence, 4.0f },
-                { compOn, 1 }, { comp, 3.0f },
-                { chorusOn, 1 }, { chorus, 3.5f }, { chorusRate, 1.2f }, { chorusDepth, 5.5f },
-                { delayOn, 1 }, { dtime, 560 }, { dmix, 3.5f }, { dfb, 5.5f },
-                { reverbOn, 1 }, { reverb, 5.5f }, { rsize, 6.5f }, { rdamp, 5.0f } } },
-
-            { "Thawng Gospel Warm", {
-                { voice, 1 }, { gain, 4.0f }, { bass, 5.5f }, { mid, 5.5f }, { treble, 4.0f }, { presence, 3.5f },
+            { "Smooth Gospel", "R&B,Clean", {   // Clean Glass: bright clean, comp + light reverb
+                { voice, 0 }, { gain, 3.5f }, { bass, 5.5f }, { mid, 5.5f }, { treble, 5.0f }, { presence, 5.0f },
                 { compOn, 1 }, { comp, 4.0f },
                 { chorusOn, 0 },
-                { delayOn, 1 }, { dtime, 380 }, { dmix, 1.0f }, { dfb, 3.0f },
-                { reverbOn, 1 }, { reverb, 4.5f }, { rsize, 5.5f } } },
+                { delayOn, 1 }, { dtime, 300 }, { dmix, 0.8f }, { dfb, 2.5f },
+                { reverbOn, 1 }, { reverb, 2.5f }, { rsize, 4.0f } } },
 
-            { "Thawng Myanmar Love", {
-                { voice, 3 }, { gain, 3.0f }, { bass, 4.5f }, { mid, 5.0f }, { treble, 5.0f }, { presence, 4.5f },
+            { "Warm Soul Drive", "R&B,Drive", {   // Warm Blend: Mayer-style warm drive, comp on for sustain, light delay
+                { voice, 1 }, { gain, 5.5f }, { bass, 5.5f }, { mid, 6.0f }, { treble, 4.0f }, { presence, 4.0f },
+                { compOn, 1 }, { comp, 4.5f }, { compAttack, 3.0f }, { compLevel, 5.5f },
+                { chorusOn, 0 },
+                { delayOn, 1 }, { dtime, 380 }, { dmix, 1.8f }, { dfb, 3.5f },
+                { reverbOn, 1 }, { reverb, 3.0f }, { rsize, 4.5f } } },
+
+            { "Clean Funk", "R&B,Clean", {   // Clean Glass: tight comp, no wet FX
+                { voice, 0 }, { gain, 2.5f }, { bass, 4.5f }, { mid, 6.0f }, { treble, 5.5f }, { presence, 5.5f },
+                { compOn, 1 }, { comp, 6.5f }, { compAttack, 6.0f }, { compLevel, 5.5f },
+                { chorusOn, 0 },
+                { delayOn, 0 },
+                { reverbOn, 0 } } },
+
+            // ---------------- Indie ----------------
+            { "Indie Sky", "Indie,Clean", {   // Clean Glass: chorus + reverb, spacious
+                { voice, 0 }, { gain, 3.0f }, { bass, 5.0f }, { mid, 5.0f }, { treble, 5.0f }, { presence, 5.0f },
+                { compOn, 1 }, { comp, 3.0f },
+                { chorusOn, 1 }, { chorus, 3.5f }, { chorusRate, 2.5f }, { chorusDepth, 5.5f },
+                { delayOn, 1 }, { dtime, 400 }, { dmix, 1.5f }, { dfb, 4.0f },
+                { reverbOn, 1 }, { reverb, 5.0f }, { rsize, 6.5f }, { rdamp, 5.0f } } },
+
+            { "Bedroom Pop", "Indie,Clean", {   // Warm Blend: low gain, chorus, soft
+                { voice, 1 }, { gain, 3.0f }, { bass, 5.5f }, { mid, 5.0f }, { treble, 4.0f }, { presence, 3.5f },
                 { compOn, 1 }, { comp, 3.5f },
                 { chorusOn, 1 }, { chorus, 3.0f }, { chorusRate, 1.8f }, { chorusDepth, 5.0f },
-                { delayOn, 1 }, { dtime, 450 }, { dmix, 2.0f }, { dfb, 4.5f },
-                { reverbOn, 1 }, { reverb, 5.0f }, { rsize, 6.0f }, { rdamp, 5.5f } } },
+                { delayOn, 1 }, { dtime, 360 }, { dmix, 1.2f }, { dfb, 3.0f },
+                { reverbOn, 1 }, { reverb, 4.0f }, { rsize, 5.5f }, { rdamp, 6.5f } } },
 
-            { "Thawng Funk Chops", {
-                { voice, 0 }, { gain, 2.5f }, { bass, 4.0f }, { mid, 6.0f }, { treble, 6.0f }, { presence, 5.5f },
-                { compOn, 1 }, { comp, 6.0f }, { compAttack, 5.5f }, { compLevel, 5.5f },
-                { chorusOn, 0 },
-                { delayOn, 1 }, { dtime, 190 }, { dmix, 0.8f }, { dfb, 2.0f },
-                { reverbOn, 1 }, { reverb, 1.5f }, { rsize, 2.5f } } },
+            { "Yangon Rain", "Indie,Clean", {   // Clean Glass: delay + reverb ambient wash
+                { voice, 0 }, { gain, 3.0f }, { bass, 5.5f }, { mid, 4.5f }, { treble, 4.0f }, { presence, 4.0f },
+                { compOn, 1 }, { comp, 3.0f },
+                { chorusOn, 1 }, { chorus, 2.0f }, { chorusRate, 1.0f }, { chorusDepth, 4.5f },
+                { delayOn, 1 }, { dtime, 520 }, { dmix, 3.0f }, { dfb, 5.5f },
+                { reverbOn, 1 }, { reverb, 5.5f }, { rsize, 7.0f }, { rdamp, 5.5f } } },
 
-            { "Thawng Smooth Lead", {
-                { voice, 4 }, { gain, 3.5f }, { bass, 4.5f }, { mid, 6.0f }, { treble, 4.5f }, { presence, 4.0f },
-                { driveOn, 1 }, { drive, 3.0f }, { driveTone, 4.5f }, { driveLevel, 5.5f },
-                { compOn, 1 }, { comp, 4.0f },
-                { chorusOn, 0 },
-                { delayOn, 1 }, { dtime, 400 }, { dmix, 2.5f }, { dfb, 4.5f },
-                { reverbOn, 1 }, { reverb, 4.0f }, { rsize, 5.0f } } },
+            { "Jangly Dream", "Indie,Clean", {   // Clean Glass: bright and chorused
+                { voice, 0 }, { gain, 3.0f }, { bass, 4.5f }, { mid, 5.5f }, { treble, 6.0f }, { presence, 6.0f },
+                { compOn, 1 }, { comp, 3.5f }, { compAttack, 4.0f },
+                { chorusOn, 1 }, { chorus, 3.0f }, { chorusRate, 3.0f }, { chorusDepth, 4.5f },
+                { delayOn, 1 }, { dtime, 330 }, { dmix, 1.0f }, { dfb, 3.0f },
+                { reverbOn, 1 }, { reverb, 3.5f }, { rsize, 4.5f } } },
 
-            { "Thawng Soul Crunch", {
-                { voice, 4 }, { gain, 2.5f }, { bass, 5.0f }, { mid, 5.5f }, { treble, 4.5f }, { presence, 4.0f },
-                { compOn, 1 }, { comp, 2.5f },
-                { chorusOn, 0 },
-                { delayOn, 1 }, { dtime, 340 }, { dmix, 1.2f },
-                { reverbOn, 1 }, { reverb, 3.0f } } },
-
-            { "Thawng Blues Soul", {
-                { voice, 2 }, { gain, 3.5f }, { bass, 5.0f }, { mid, 5.5f }, { treble, 4.0f }, { presence, 3.5f },
-                { driveOn, 1 }, { drive, 5.0f }, { driveTone, 5.5f }, { driveLevel, 5.0f },
-                { compOn, 0 },
-                { chorusOn, 0 },
-                { delayOn, 1 }, { dtime, 360 }, { dmix, 1.0f },
-                { reverbOn, 1 }, { reverb, 3.5f } } },
-
-            { "Thawng Rock Rhythm", {
-                { voice, 5 }, { gain, 3.5f }, { bass, 5.0f }, { mid, 4.5f }, { treble, 5.5f }, { presence, 5.0f },
-                { gateOn, 1 }, { gateThresh, 4.0f }, { gateRelease, 3.0f }, { gateDepth, 7.0f },
-                { compOn, 0 }, { chorusOn, 0 },
-                { delayOn, 0 },
-                { reverbOn, 1 }, { reverb, 1.5f }, { rsize, 3.0f } } },
-
-            { "Thawng Gain Solo", {
-                { voice, 5 }, { gain, 5.5f }, { bass, 4.5f }, { mid, 6.0f }, { treble, 5.0f }, { presence, 4.5f },
-                { gateOn, 1 }, { gateThresh, 4.5f }, { gateRelease, 3.5f }, { gateDepth, 7.5f },
-                { driveOn, 1 }, { drive, 2.5f }, { driveTone, 5.0f }, { driveLevel, 5.0f },
+            { "Indie Drive", "Indie,Drive", {   // Warm Blend: mid gain, light delay
+                { voice, 1 }, { gain, 6.0f }, { bass, 5.5f }, { mid, 5.5f }, { treble, 4.5f }, { presence, 4.5f },
                 { compOn, 1 }, { comp, 3.0f },
                 { chorusOn, 0 },
-                { delayOn, 1 }, { dtime, 420 }, { dmix, 2.5f }, { dfb, 4.5f },
-                { reverbOn, 1 }, { reverb, 3.5f }, { rsize, 5.0f } } },
+                { delayOn, 1 }, { dtime, 350 }, { dmix, 1.2f }, { dfb, 3.0f },
+                { reverbOn, 1 }, { reverb, 2.5f }, { rsize, 4.0f } } },
 
-            { "Thawng Dry DI", {
-                { voice, 1 }, { gain, 3.5f },
-                { compOn, 0 }, { chorusOn, 0 }, { delayOn, 0 }, { reverbOn, 0 } } },
+            // ---------------- High gain (v0.17.5) ----------------
+            { "Crimson Rhythm", "Drive", {   // Crimson Gain re-voice: tight rhythm, gate on (part of the feel)
+                { voice, 2 }, { gain, 6.0f }, { bass, 5.0f }, { mid, 4.5f }, { treble, 5.5f }, { presence, 5.0f },
+                { gateOn, 1 }, { gateThresh, 5.0f }, { gateRelease, 3.0f }, { gateDepth, 7.0f },
+                { compOn, 0 }, { chorusOn, 0 }, { delayOn, 0 }, { reverbOn, 1 }, { reverb, 1.5f }, { rsize, 3.0f } } },
 
-            // ---------------- original v0.1 voicings ----------------
-            { "Clean Glass", {
-                { voice, 0 }, { gain, 2.5f }, { bass, 4.5f }, { mid, 5.0f }, { treble, 5.5f }, { presence, 5.0f },
-                { compOn, 1 }, { comp, 3.0f },
-                { chorusOn, 1 }, { chorus, 2.5f }, { chorusRate, 3.0f }, { chorusDepth, 4.0f },
-                { delayOn, 1 }, { dtime, 360 }, { dmix, 1.5f }, { dfb, 4.0f },
-                { reverbOn, 1 }, { reverb, 3.0f } } },
-
-            { "Warm Velvet", {
-                { voice, 1 }, { gain, 3.5f }, { bass, 5.0f }, { mid, 5.0f }, { treble, 4.5f }, { presence, 4.0f },
-                { compOn, 1 }, { comp, 3.0f },
-                { chorusOn, 1 }, { chorus, 2.0f },
-                { delayOn, 1 }, { dmix, 1.5f },
-                { reverbOn, 1 }, { reverb, 3.0f } } },
-
-            { "Smooth Crunch", {
-                { voice, 2 }, { gain, 4.5f }, { bass, 5.0f }, { mid, 5.5f }, { treble, 4.5f }, { presence, 4.0f },
-                { compOn, 1 }, { comp, 2.0f },
-                { chorusOn, 0 },
-                { delayOn, 1 }, { dmix, 1.0f },
-                { reverbOn, 1 }, { reverb, 2.5f } } },
+            { "Factory High Gain", "Drive", {   // bundled factory capture (applyFactory selects it); gain = input trim into the snapshot
+                { voice, 2 }, { gain, 3.5f }, { bass, 5.0f }, { mid, 5.0f }, { treble, 5.0f }, { presence, 4.0f },
+                { gateOn, 1 }, { gateThresh, 5.0f }, { gateRelease, 3.0f }, { gateDepth, 7.0f },
+                { compOn, 0 }, { chorusOn, 0 }, { delayOn, 0 }, { reverbOn, 1 }, { reverb, 1.5f }, { rsize, 3.0f } } },
         };
         return presets;
     }

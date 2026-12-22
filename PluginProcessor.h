@@ -164,6 +164,12 @@ namespace TLMParams
     //   0 Clean Glass - Fender-inspired clean, high headroom
     //   1 Warm Blend  - clean + overdrive parallel blend (the Gain knob sweeps the mix)
     //   2 Crimson Gain - high gain
+    // v0.17.5 (DSP package). The editor About panel reads the CMake
+    // project version (JucePlugin_VersionString); this constant is the
+    // processor-side copy so DSP code / tests can name the version too.
+    // Parent: bump CMakeLists project(TLMAmp VERSION 0.17.5) to match.
+    inline constexpr const char* versionString = "0.17.5";
+
     inline constexpr int numAmpModels = 3;
     inline constexpr const char* ampModelNames[numAmpModels] =
         { "Clean Glass", "Warm Blend", "Crimson Gain" };
@@ -222,6 +228,60 @@ public:
     void loadNamFile (const juce::File& file);
     void clearNam();
     void restoreNamFromState();
+
+    // --- v0.17.5: bundled factory high-gain capture ("Factory High
+    // Gain" in the UI - deliberately no amp-brand name). The model is
+    // embedded with juce_add_binary_data (see DSP-NOTES.md for the
+    // exact CMake snippet + licence/attribution); the parent build
+    // defines TLM_HAS_FACTORY_NAM=1 once the resource is added.
+    // Without the define, loadFactoryHighGain() fails gracefully and
+    // everything else behaves exactly as v0.17.4. Selecting it is
+    // stored as the "factoryNam" state property (NOT a file path), so
+    // DAW projects and user presets recall it on any machine.
+    // Editor hook: a "Factory High Gain" button/menu item calling
+    // loadFactoryHighGain(), showing getNam().getDisplayText() (which
+    // reads "FACTORY HIGH GAIN" while it is active); clearNam()
+    // returns to the built-in amp as before.
+    bool loadFactoryHighGain();
+    bool isFactoryNamActive() const { return factoryNamActive.load(); }
+    static bool isFactoryNamEmbedded()
+    {
+       #if defined (TLM_HAS_FACTORY_NAM) && TLM_HAS_FACTORY_NAM
+        return true;
+       #else
+        return false;
+       #endif
+    }
+
+    // --- v0.17.5: Crimson Gain voicing A/B. The re-voiced Crimson is
+    // the default; the exact v0.17.4 voicing stays recoverable via
+    // this session switch (Sam's condition: sound must not get
+    // worse). Stored in plugin state ("crimsonLegacy"), stripped
+    // from presets like windowScale - loading a preset never flips
+    // it. Editor hook: SETTINGS toggle "Crimson Gain: v0.17.4
+    // voicing" bound to set/isCrimsonLegacyVoicing().
+    void setCrimsonLegacyVoicing (bool legacy) { crimsonLegacy.store (legacy); }
+    bool isCrimsonLegacyVoicing() const { return crimsonLegacy.load(); }
+
+    // --- v0.17.5: input calibration. A global trim (dB) at the very
+    // input of the chain (before gate/drive/comp/amp/NAM, so every
+    // head and capture sees the corrected level; the DI recorder
+    // still taps the raw input). Default 0 dB = bit-identical to
+    // v0.17.4. This is a property of Sam's interface/guitar, not of
+    // a preset: stored in plugin state ("inputCalibDb"), stripped
+    // from presets by PresetManager, and preset loads never change
+    // it. Range is clamped to -24..+24 dB.
+    // Editor wizard hooks: resetCalibPeak(), then have Sam play his
+    // loudest hit; getCalibPeakDb() is the RAW (pre-trim) peak, and
+    // getSuggestedCalibDb() returns the trim that would put that
+    // peak at the target (default -12 dBFS, a healthy DI level for
+    // the amp models). Apply with setInputCalibDb().
+    void setInputCalibDb (float db);
+    float getInputCalibDb() const { return inputCalibDb.load(); }
+    void resetCalibPeak() { calibPeakLinear.store (0.0f); }
+    float getCalibPeakLinear() const { return calibPeakLinear.load(); }
+    float getCalibPeakDb() const;
+    float getSuggestedCalibDb (float targetPeakDb = -12.0f) const;
 
     // v0.6: if the current state came from a pre-v0.6 file (no ampLayout marker),
     // remap its stored 6-head voice index to the nearest of the 3 new heads.
@@ -322,7 +382,7 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
-    void updateParameters();
+    void updateParameters (int numSamples);
     void updateLatency();
     void captureTuner (const juce::AudioBuffer<float>& buffer);
     void processGate (float* x, int numSamples);
@@ -392,9 +452,35 @@ private:
     // v0.13 Pultec-style unit + cab section (all run on the stereo FX block)
     Duplicator pultLowBoostF, pultLowAttenF, pultLowDipF,        // Pultec: boost shelf, atten shelf, atten dip peak
                pultHighBoostF, pultHighAttenF;                   //         boost peak, atten shelf
-    Duplicator micAFilters[4], micBFilters[4];                   // per mic: peak, low shelf, high shelf, distance LP
+    // v0.17.5: per mic: peak, low shelf, high shelf, distance LP,
+    // distance proximity low shelf, distance HF shelf. The last two
+    // are bypassed at the mic's default distance (A=2, B=3), where
+    // the whole distance section is bit-identical to v0.17.4.
+    Duplicator micAFilters[6], micBFilters[6];
     juce::dsp::Reverb roomFx;                                    // CAB view room send
+    juce::dsp::Reverb distRoomFx;
+    Duplicator distRoomLP;   // v0.17.5: darkens the distance-room send (far = darker, not brighter)                                // v0.17.5: distance room blend (far mics)
     juce::AudioBuffer<float> micScratchA, micScratchB;           // mic blend work buffers
+    juce::AudioBuffer<float> micRoomScratch;                     // v0.17.5: far-mic room send accumulation
+    // v0.17.5 distance smoothing (no zipper): smoothed distance per
+    // mic drives the LP/shelf coefficients and the direct/room gains.
+    float micDistSmoothA = 2.0f, micDistSmoothB = 3.0f;
+    float lastMicDistCoeffA = 1e9f, lastMicDistCoeffB = 1e9f;
+    juce::SmoothedValue<float> micDirectGainA, micDirectGainB, micRoomGainA, micRoomGainB;
+    int distRoomTailSamples = 0;   // lets the distance-room tail decay after returning to default
+    // v0.17.5 Crimson-only extras (bypassed for Clean/Warm/legacy):
+    Duplicator crimsonHP;        // second pre-distortion high-pass (steeper low cut)
+    Duplicator crimsonDepth;     // post-stack depth/resonance peak (~95 Hz)
+    bool crimsonNewActive = false;   // voice==Crimson && !legacy, set in updateParameters
+    int lastToneStackMode = -1;      // 0 = classic values, 1 = Crimson values
+    float crimPeakLpState = 0.0f, crimPeakLpCoef = 0.0f;   // interstage treble peaker (oversampled rate)
+    double osRateHz = 192000.0;
+    // v0.17.5 input calibration + factory capture + Crimson A/B state
+    std::atomic<float> inputCalibDb { 0.0f };
+    std::atomic<float> calibPeakLinear { 0.0f };
+    juce::SmoothedValue<float> calibGainSmooth;
+    std::atomic<bool> factoryNamActive { false };
+    std::atomic<bool> crimsonLegacy { false };
     float compGrSmooth = 0.0f;
     float compInSmoothDb = -60.0f;                                   // gain-reduction meter smoothing (audio thread)
     // v0.17: Signalsmith FIR oversampling (amp 4x cascade, drive pedal 2x)
@@ -460,7 +546,7 @@ private:
 
     // Last-applied values so filter coefficients only update when something changes
     float lastPult[8] = { 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f };   // lowBoost, lowAtten, lowFreq, highBoost, bw, highFreq, highAtten, attenSel
-    float lastMicA[3] = { 1e9f, 1e9f, 1e9f }, lastMicB[3] = { 1e9f, 1e9f, 1e9f };   // type, pos, dist per mic
+    float lastMicA[2] = { 1e9f, 1e9f }, lastMicB[2] = { 1e9f, 1e9f };   // type, pos per mic (distance handled smoothed, v0.17.5)
     float lastBass = 1e9f, lastMid = 1e9f, lastTreble = 1e9f, lastPres = 1e9f, lastCab = 1e9f,
           lastDriveTone = 1e9f, lastHp = 1e9f, lastMidHz = 1e9f,
           lastCabBody = 1e9f, lastCabDip = 1e9f, lastCabPres = 1e9f;
