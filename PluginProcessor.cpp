@@ -21,16 +21,88 @@ namespace
     };
 
     constexpr Voicing voicings[TLMParams::numAmpModels] = {
-        { 0.60f, 0.03f, 0.00f,  85.0f, 650.0f, 0.8f, 6800.0f,  0.0f, 0.30f, 2.0f, -2.0f, 2.5f },   // Clean Glass
-        { 1.00f, 0.10f, 0.00f,  85.0f, 650.0f, 0.8f, 5200.0f,  0.0f, 0.50f, 3.0f, -2.5f, 1.0f },   // Warm Velvet
-        { 1.80f, 0.18f, 0.00f,  85.0f, 650.0f, 0.8f, 4600.0f,  0.0f, 0.55f, 2.5f, -3.0f, 2.0f },   // Smooth Crunch
-        { 0.35f, 0.01f, 0.00f,  70.0f, 500.0f, 0.7f, 7800.0f,  1.0f, 0.20f, 1.5f, -1.5f, 3.0f },   // Pearl Clean   (pristine, lots of headroom)
-        { 2.60f, 0.12f, 0.35f, 110.0f, 800.0f, 0.7f, 5000.0f, -2.0f, 0.65f, 2.0f, -3.5f, 3.0f },   // Plexi Drive   (mid-forward British crunch)
-        { 5.00f, 0.20f, 1.00f, 140.0f, 700.0f, 1.0f, 4200.0f, -3.0f, 0.35f, 3.0f, -4.0f, 2.5f }    // Crimson Gain  (tight, cascaded high gain)
+        { 0.60f, 0.03f, 0.00f,  85.0f, 650.0f, 0.8f, 6800.0f,  0.0f, 0.30f, 2.0f, -2.0f, 2.5f },   // Clean Glass   (unchanged v0.1 voicing: Fender-inspired clean, bright cab)
+        { 1.90f, 0.16f, 0.25f,  85.0f, 700.0f, 0.8f, 5000.0f,  0.0f, 0.60f, 3.0f, -2.5f, 1.5f },   // Warm Blend    (NEW: driven path of the clean/drive blend; Smooth-Crunch/Plexi-level
+                                                                                                //  drive, warm rolled-off top, sag 0.6 for sustain/compression feel)
+        { 5.00f, 0.20f, 1.00f, 140.0f, 700.0f, 1.0f, 4200.0f, -3.0f, 0.35f, 3.0f, -4.0f, 2.5f }    // Crimson Gain  (unchanged v0.1 voicing: tight, cascaded high gain)
     };
 
     // knob 0..10 (5 = flat) -> dB
     inline float knobToDb (float v, float dbPerStep) { return (v - 5.0f) * dbPerStep; }
+
+    // --- visual pedal order (v0.8; five pedals since v0.17.1) ----------
+    // Current indices: 0 drive, 1 comp, 2 chorus, 3 delay, 4 reverb.
+    // Older state stored six pedals (0 gate, 1 drive .. 5 reverb) or nine
+    // (plus 6 doubler, 7 env filter, 8 octaver). Migration keeps the five
+    // remaining pedals in their saved relative order, renumbered 0..4.
+    bool isValidPedalOrder (const std::array<int, 5>& order)
+    {
+        std::array<bool, 5> seen {};
+        for (int v : order)
+        {
+            if (v < 0 || v >= 5 || seen[(size_t) v])
+                return false;
+            seen[(size_t) v] = true;
+        }
+        return true;
+    }
+
+    juce::String pedalOrderToString (const std::array<int, 5>& order)
+    {
+        juce::StringArray parts;
+        for (int v : order)
+            parts.add (juce::String (v));
+        return parts.joinIntoString (",");
+    }
+
+    // Returns false (leaving `out` untouched) for anything that does not
+    // migrate to a permutation of 0..4, so corrupt state can never break
+    // the pedal row.
+    bool pedalOrderFromString (const juce::String& text, std::array<int, 5>& out)
+    {
+        auto parts = juce::StringArray::fromTokens (text, ",", "");
+        if (parts.size() != 5 && parts.size() != 6 && parts.size() != 9)
+            return false;
+
+        std::array<int, 5> parsed { 0, 1, 2, 3, 4 };
+        if (parts.size() == 5)
+        {
+            for (int i = 0; i < 5; ++i)
+                parsed[(size_t) i] = parts[i].getIntValue();
+        }
+        else
+        {
+            // legacy numbering: keep drive..reverb (old 1..5), drop the
+            // gate (0) and the FXS units (6..8), renumber to 0..4
+            int w = 0;
+            for (int i = 0; i < parts.size(); ++i)
+            {
+                const int v = parts[i].getIntValue();
+                if (v >= 1 && v <= 5 && w < 5)
+                    parsed[(size_t) w++] = v - 1;
+            }
+            if (w != 5)
+                return false;
+        }
+
+        if (! isValidPedalOrder (parsed))
+            return false;
+
+        out = parsed;
+        return true;
+    }
+
+    // v0.17 tone-stack knob mapping: knob 0..10 -> pot position 0..1 with
+    // the electrical centre offset so knob 5 sits in the classic stack's
+    // musical middle (the passive stack is scooped by nature; the offsets
+    // were measured against the WDF model - see TEST-REPORT.md).
+    float tonePot (float knob, float centre)
+    {
+        const float k = juce::jlimit (0.0f, 10.0f, knob);
+        if (k <= 5.0f)
+            return centre * (k / 5.0f);
+        return centre + (1.0f - centre) * ((k - 5.0f) / 5.0f);
+    }
 }
 
 //==============================================================================
@@ -59,6 +131,109 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
     knob (TLMParams::treble,   "Treble",   4.5f);
     knob (TLMParams::presence, "Presence", 4.0f);
     knob (TLMParams::output,   "Output",   5.0f);
+    sw   (TLMParams::bright,   "Bright",   false);   // v0.16.2: bright switch (off = bit-identical)
+
+    // Master EQ filters (v0.11): frequency parameters with a log-style skew.
+    // Defaults sit at the fully-open ends, where the filters are bypassed.
+    {
+        auto hpRange = NormalisableRange<float> (10.0f, 1000.0f, 0.1f);
+        hpRange.setSkewForCentre (100.0f);
+        params.push_back (std::make_unique<AudioParameterFloat> (
+            ParameterID { TLMParams::eqHp, 1 }, "EQ High Pass", hpRange, 10.0f));
+
+        auto lpRange = NormalisableRange<float> (1000.0f, 20000.0f, 1.0f);
+        lpRange.setSkewForCentre (6000.0f);
+        params.push_back (std::make_unique<AudioParameterFloat> (
+            ParameterID { TLMParams::eqLp, 1 }, "EQ Low Pass", lpRange, 20000.0f));
+    }
+
+    // Parametric EQ (v0.13): four sweep bands, Mayer 3-in-1 ranges.
+    sw (TLMParams::paraOn, "Parametric EQ On", false);
+    {
+        auto band = [&params] (const char* id, const char* name, float lo, float hi, float centre, float def)
+        {
+            auto r = NormalisableRange<float> (lo, hi, 0.5f);
+            r.setSkewForCentre (centre);
+            params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, r, def));
+        };
+        band (TLMParams::paraFreq1, "Para Lo Freq",     20.0f,   200.0f,    63.0f,   100.0f);
+        band (TLMParams::paraFreq2, "Para Lo Mid Freq", 100.0f, 1000.0f,   316.0f,   400.0f);
+        band (TLMParams::paraFreq3, "Para Hi Mid Freq", 500.0f, 5000.0f,  1581.0f,  1600.0f);
+        band (TLMParams::paraFreq4, "Para Hi Freq",    2000.0f, 20000.0f, 6325.0f,  6300.0f);
+        auto gain = [&params] (const char* id, const char* name)
+        {
+            params.push_back (std::make_unique<AudioParameterFloat> (
+                ParameterID { id, 1 }, name, NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f));
+        };
+        gain (TLMParams::paraGain1, "Para Lo Gain");
+        gain (TLMParams::paraGain2, "Para Lo Mid Gain");
+        gain (TLMParams::paraGain3, "Para Hi Mid Gain");
+        gain (TLMParams::paraGain4, "Para Hi Gain");
+    }
+
+    // Pultec-style program EQ (v0.13)
+    sw   (TLMParams::pultOn,        "Program EQ On",   false);
+    knob (TLMParams::pultLowBoost,  "Pult Low Boost",  0.0f);
+    knob (TLMParams::pultLowAtten,  "Pult Low Atten",  0.0f);
+    knob (TLMParams::pultHighBoost, "Pult High Boost", 0.0f);
+    knob (TLMParams::pultBandwidth, "Pult Bandwidth",  5.0f);
+    knob (TLMParams::pultHighAtten, "Pult High Atten", 0.0f);
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::pultLowFreq, 1 },
+                      "Pult Low Freq", StringArray { "20", "30", "60", "100" }, 2));
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::pultHighFreq, 1 },
+                      "Pult High Freq", StringArray { "3", "4", "5", "8", "10", "12", "16" }, 3));
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::pultAttenSel, 1 },
+                      "Pult Atten Sel", StringArray { "5", "10", "20" }, 1));
+
+    // Cab mics (v0.13)
+    // Parametric EQ v2 (v0.17.2): 8 dynamic bands. Defaults are flat
+    // (gain 0, dynamic range 0, output 0) and eq2_on defaults OFF, so
+    // existing presets sound unchanged until the user turns it on.
+    sw (TLMParams::eq2On, "Parametric EQ On", false);
+    params.push_back (std::make_unique<AudioParameterFloat> (
+        ParameterID { TLMParams::eq2Out, 1 }, "EQ Output",
+        NormalisableRange<float> (-18.0f, 18.0f, 0.1f), 0.0f));
+    {
+        static constexpr float defFreq[8] = { 60.0f, 150.0f, 400.0f, 1000.0f,
+                                              2500.0f, 5000.0f, 8000.0f, 12000.0f };
+        const StringArray shapes { "Bell", "Low Shelf", "High Shelf", "Low Cut",
+                                   "High Cut", "Notch", "Band Pass" };
+        const StringArray slopes { "6 dB/oct", "12 dB/oct", "24 dB/oct", "48 dB/oct" };
+        const StringArray modes  { "Stereo", "Mid", "Side", "Left", "Right" };
+        for (int b = 0; b < 8; ++b)
+        {
+            const juce::String n = "EQ Band " + juce::String (b + 1) + " ";
+            auto id = [b] (const char* s) { return ParameterID { TLMParams::eq2Id (b, s), 1 }; };
+            params.push_back (std::make_unique<AudioParameterBool> (id ("on"), n + "On", true));
+            params.push_back (std::make_unique<AudioParameterChoice> (id ("shape"), n + "Shape", shapes, 0));
+            NormalisableRange<float> fr (10.0f, 30000.0f, 0.1f);
+            fr.setSkewForCentre (1000.0f);
+            params.push_back (std::make_unique<AudioParameterFloat> (id ("freq"), n + "Freq", fr, defFreq[b]));
+            params.push_back (std::make_unique<AudioParameterFloat> (id ("gain"), n + "Gain",
+                NormalisableRange<float> (-18.0f, 18.0f, 0.1f), 0.0f));
+            NormalisableRange<float> qr (0.1f, 10.0f, 0.01f);
+            qr.setSkewForCentre (1.0f);
+            params.push_back (std::make_unique<AudioParameterFloat> (id ("q"), n + "Q", qr, 1.0f));
+            params.push_back (std::make_unique<AudioParameterChoice> (id ("slope"), n + "Slope", slopes, 1));
+            params.push_back (std::make_unique<AudioParameterFloat> (id ("dyn_thr"), n + "Dyn Threshold",
+                NormalisableRange<float> (-60.0f, 0.0f, 0.5f), -24.0f));
+            params.push_back (std::make_unique<AudioParameterFloat> (id ("dyn_range"), n + "Dyn Range",
+                NormalisableRange<float> (-18.0f, 18.0f, 0.1f), 0.0f));
+            params.push_back (std::make_unique<AudioParameterChoice> (id ("mode"), n + "Mode", modes, 0));
+        }
+    }
+
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::micAType, 1 },
+                      "Mic A Type", StringArray { "Dynamic 57", "Ribbon 160", "Condenser" }, 0));
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::micBType, 1 },
+                      "Mic B Type", StringArray { "Dynamic 57", "Ribbon 160", "Condenser" }, 1));
+    knob (TLMParams::micAPos,   "Mic A Position", 2.0f);
+    knob (TLMParams::micADist,  "Mic A Distance", 2.0f);
+    knob (TLMParams::micALevel, "Mic A Level",    8.0f);
+    knob (TLMParams::micBPos,   "Mic B Position", 5.0f);
+    knob (TLMParams::micBDist,  "Mic B Distance", 3.0f);
+    knob (TLMParams::micBLevel, "Mic B Level",    0.0f);
+    knob (TLMParams::roomSend,  "Room Send",      0.0f);
 
     StringArray models;
     for (auto* n : TLMParams::ampModelNames)
@@ -103,6 +278,31 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
     knob (TLMParams::rsize,    "Reverb Size", 3.4f);
     knob (TLMParams::rdamp,    "Reverb Damp", 6.0f);
 
+    // v0.17: amp tremolo + spring, tube/warmth polish, RTN blend.
+    // All default off/neutral (old presets unchanged).
+    sw   (TLMParams::tremOn,    "Tremolo On",    false);
+    knob (TLMParams::tremRate,  "Tremolo Rate",  4.0f);
+    knob (TLMParams::tremDepth, "Tremolo Depth", 5.0f);
+    sw   (TLMParams::springOn,  "Spring On",     false);
+    knob (TLMParams::springMix, "Spring Mix",    3.0f);
+    knob (TLMParams::tubeAmt,   "Tube",          0.0f);
+    knob (TLMParams::warmthAmt, "Warmth",        0.0f);
+    knob (TLMParams::rtnBlend,  "Capture Blend", 5.0f);
+
+    // v0.17 pedals: doubler, envelope filter, octaver (all default off)
+    sw   (TLMParams::doublerOn,     "Doubler On",     false);
+    knob (TLMParams::doublerMix,    "Doubler Mix",    5.0f);
+    knob (TLMParams::doublerDetune, "Doubler Detune", 4.0f);
+    knob (TLMParams::doublerWidth,  "Doubler Width",  5.0f);
+    sw   (TLMParams::envOn,   "Env Filter On", false);
+    knob (TLMParams::envSens, "Env Sens",      5.0f);
+    knob (TLMParams::envFreq, "Env Freq",      4.0f);
+    knob (TLMParams::envReso, "Env Reso",      6.0f);
+    sw   (TLMParams::octOn,    "Octaver On",   false);
+    knob (TLMParams::octMix,   "Octaver Mix",  5.0f);
+    knob (TLMParams::octTone,  "Octaver Tone", 5.0f);
+    knob (TLMParams::octLevel, "Octaver Level", 5.0f);
+
     return { params.begin(), params.end() };
 }
 
@@ -119,6 +319,26 @@ TLMAmpAudioProcessor::TLMAmpAudioProcessor()
     p.voice    = get (TLMParams::voice);    p.bass     = get (TLMParams::bass);
     p.mid      = get (TLMParams::mid);      p.treble   = get (TLMParams::treble);
     p.presence = get (TLMParams::presence); p.output   = get (TLMParams::output);
+    p.bright   = get (TLMParams::bright);
+    p.eqHp     = get (TLMParams::eqHp);     p.eqLp     = get (TLMParams::eqLp);
+
+    p.paraOn   = get (TLMParams::paraOn);
+    p.paraFreq1 = get (TLMParams::paraFreq1); p.paraFreq2 = get (TLMParams::paraFreq2);
+    p.paraFreq3 = get (TLMParams::paraFreq3); p.paraFreq4 = get (TLMParams::paraFreq4);
+    p.paraGain1 = get (TLMParams::paraGain1); p.paraGain2 = get (TLMParams::paraGain2);
+    p.paraGain3 = get (TLMParams::paraGain3); p.paraGain4 = get (TLMParams::paraGain4);
+
+    p.pultOn = get (TLMParams::pultOn);
+    p.pultLowBoost = get (TLMParams::pultLowBoost);   p.pultLowAtten = get (TLMParams::pultLowAtten);
+    p.pultLowFreq  = get (TLMParams::pultLowFreq);    p.pultHighBoost = get (TLMParams::pultHighBoost);
+    p.pultBandwidth = get (TLMParams::pultBandwidth); p.pultHighFreq = get (TLMParams::pultHighFreq);
+    p.pultHighAtten = get (TLMParams::pultHighAtten); p.pultAttenSel = get (TLMParams::pultAttenSel);
+
+    p.micAType = get (TLMParams::micAType);   p.micAPos = get (TLMParams::micAPos);
+    p.micADist = get (TLMParams::micADist);   p.micALevel = get (TLMParams::micALevel);
+    p.micBType = get (TLMParams::micBType);   p.micBPos = get (TLMParams::micBPos);
+    p.micBDist = get (TLMParams::micBDist);   p.micBLevel = get (TLMParams::micBLevel);
+    p.roomSend = get (TLMParams::roomSend);
 
     p.gateOn   = get (TLMParams::gateOn);   p.gateThresh  = get (TLMParams::gateThresh);
     p.gateRelease = get (TLMParams::gateRelease); p.gateDepth = get (TLMParams::gateDepth);
@@ -138,11 +358,36 @@ TLMAmpAudioProcessor::TLMAmpAudioProcessor()
     p.reverbOn = get (TLMParams::reverbOn); p.reverb   = get (TLMParams::reverb);
     p.rsize    = get (TLMParams::rsize);    p.rdamp    = get (TLMParams::rdamp);
 
+    p.tremOn = get (TLMParams::tremOn);     p.tremRate = get (TLMParams::tremRate);
+    p.tremDepth = get (TLMParams::tremDepth);
+    p.springOn = get (TLMParams::springOn); p.springMix = get (TLMParams::springMix);
+    p.tubeAmt = get (TLMParams::tubeAmt);   p.warmthAmt = get (TLMParams::warmthAmt);
+    p.rtnBlend = get (TLMParams::rtnBlend);
+    p.doublerOn = get (TLMParams::doublerOn); p.doublerMix = get (TLMParams::doublerMix);
+    p.doublerDetune = get (TLMParams::doublerDetune); p.doublerWidth = get (TLMParams::doublerWidth);
+    p.envOn = get (TLMParams::envOn);   p.envSens = get (TLMParams::envSens);
+    p.envFreq = get (TLMParams::envFreq); p.envReso = get (TLMParams::envReso);
+    p.octOn = get (TLMParams::octOn);     p.octMix = get (TLMParams::octMix);
+    p.octTone = get (TLMParams::octTone); p.octLevel = get (TLMParams::octLevel);
+    p.eq2On = get (TLMParams::eq2On);     p.eq2Out = get (TLMParams::eq2Out);
+    for (int b = 0; b < 8; ++b)
+    {
+        auto g = [this, b] (const char* s) { return apvts.getRawParameterValue (TLMParams::eq2Id (b, s)); };
+        p.eq2BandOn[b] = g ("on");        p.eq2Shape[b]    = g ("shape");
+        p.eq2Freq[b]   = g ("freq");      p.eq2Gain[b]     = g ("gain");
+        p.eq2Q[b]      = g ("q");         p.eq2Slope[b]    = g ("slope");
+        p.eq2DynThr[b] = g ("dyn_thr");   p.eq2DynRange[b] = g ("dyn_range");
+        p.eq2Mode[b]   = g ("mode");
+    }
+
     lastNamFolder = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads");
+    lastIrFolder = lastNamFolder;
+    lastRtnFolder = lastNamFolder;
+    irFormats.registerBasicFormats();
     presets = std::make_unique<PresetManager> (*this);
 }
 
-TLMAmpAudioProcessor::~TLMAmpAudioProcessor() = default;
+TLMAmpAudioProcessor::~TLMAmpAudioProcessor() { stopDiRecording(); }
 
 bool TLMAmpAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
@@ -171,22 +416,64 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     compressor.setRelease (180.0f);
 
     for (auto* f : { &driveHP, &driveLP, &inputHP, &dcBlock, &lowShelf, &midPeak, &highShelf, &presenceShelf,
-                     &cabHP, &cabBody, &cabNotch, &cabPres, &cabLP, &cabLP2 })
+                     &brightShelf,
+                     &cabHP, &cabBody, &cabNotch, &cabPres, &cabLP, &cabLP2,
+                     &pultLowBoostF, &pultLowAttenF, &pultLowDipF, &pultHighBoostF, &pultHighAttenF })
         f->prepare (spec);
+
+    // v0.16.2: the bright switch is one fixed shelf - set it once here;
+    // processBlock only runs it while the switch is on.
+    *brightShelf.state = *Coeffs::makeHighShelf (sr, 3800.0f, 0.7f, juce::Decibels::decibelsToGain (4.0f));
+
+    // v0.13: EQ units + cab mics
+    for (auto& f : micAFilters)  f.prepare (spec);
+    for (auto& f : micBFilters)  f.prepare (spec);
+    roomFx.prepare (spec);
+    roomFx.reset();
+    micScratchA.setSize ((int) numCh, samplesPerBlock);
+    micScratchB.setSize ((int) numCh, samplesPerBlock);
+
 
     *driveHP.state = *Coeffs::makeHighPass (sr, 400.0f, 0.707f);   // pedal: only the upper band gets clipped
     *dcBlock.state = *Coeffs::makeHighPass (sr, 20.0f, 0.707f);    // removes DC from the asymmetric shaper
     *cabHP.state   = *Coeffs::makeHighPass (sr, 75.0f, 0.707f);    // speaker low-end cut-off (built-in cab only)
 
-    ampOS.initProcessing ((size_t) samplesPerBlock);
-    ampOS.reset();
-    driveOS.initProcessing ((size_t) samplesPerBlock);
-    driveOS.reset();
-    setLatencySamples (juce::roundToInt (ampOS.getLatencyInSamples() + driveOS.getLatencyInSamples()));
+    // v0.17: Signalsmith FIR oversampling. Sized for at least 8192-sample
+    // blocks so a host block-size change mid-session cannot overrun them.
+    preparedMaxBlock = juce::jmax (samplesPerBlock, 8192);
+    ampOS.prepare (2, preparedMaxBlock);     // 4x cascade around the preamp
+    driveOS.prepare (1, preparedMaxBlock);   // 2x around the drive pedal
+    baseLatency = ampOS.latencySamples() + driveOS.latencySamples();
+    updateLatency();
+
+    // v0.17 DSP sections
+    toneStack.prepare (sr);
+    lastToneBass = lastToneMid = lastToneTreble = 1e9f;
+    airWarm.prepare (sr);
+    tremFx.prepare (sr);
+    springFx.prepare (sr);
+    springFx.setParams (0.45f, 0.55f, 0.35f, 1.0f);   // D=1: core returns wet only
+    doublerFx.prepare (sr);
+    envFxL.prepare (sr); envFxR.prepare (sr);
+    octFxL.prepare (sr); octFxR.prepare (sr);
+    adaaStage1.reset(); adaaStage2.reset(); adaaStage3.reset(); adaaDrive.reset();
+    rtnScratch.setSize (1, preparedMaxBlock);
+    springScratchL.setSize (1, preparedMaxBlock);
+    springScratchR.setSize (1, preparedMaxBlock);
+    monoScratchR.setSize (1, preparedMaxBlock);
+    rtnA.prepare (sr, samplesPerBlock);
+    rtnB.prepare (sr, samplesPerBlock);
 
     driveScratch.setSize (1, samplesPerBlock);
 
     chorusFx.prepare (sr);
+
+    // v0.17.2 parametric EQ v2 + display analysers
+    eq2.prepare (sr);
+    eqAnalyserPre.prepare (sr);
+    eqAnalyserPost.prepare (sr);
+    eqMonoScratch.setSize (1, samplesPerBlock);
+    for (auto& d : eqDynGainDb) d.store (0.0f);
 
     delay.setMaximumDelayInSamples ((int) (sr * 2.0));
     delay.prepare (spec);
@@ -223,6 +510,15 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
 
     nam.prepare (sr, samplesPerBlock);
     restoreNamFromState();
+    restoreIrFromState();
+    restoreRtnFromState();
+}
+
+void TLMAmpAudioProcessor::updateLatency()
+{
+    // v0.17: the FFTConvolver cab adds zero latency; the oversamplers'
+    // FIR latency is the whole reported figure.
+    setLatencySamples (baseLatency + (irLoaded.load() ? cabConv.latencySamples() : 0));
 }
 
 void TLMAmpAudioProcessor::updateParameters()
@@ -241,11 +537,22 @@ void TLMAmpAudioProcessor::updateParameters()
     compressor.setAttack (2.0f + p.compAttack->load() * 6.0f);
     compMakeup.setGainDecibels (compAmt * 7.0f + knobToDb (p.compLevel->load(), 1.5f));
 
-    // Built-in preamp
-    ampDriveSmooth.setTargetValue (vo.driveMul * (0.6f + p.gain->load() * 0.95f));
+    // Built-in preamp. v0.12 gain staging (Sam's ear-test: "Gain mostly
+    // raises volume"): the drive target is tapered - unchanged at gain 0,
+    // about x1.19 at the 3.5 default, about x1.59 at gain 10 - and the
+    // makeup below compensates with a gentler exponent, so turning Gain up
+    // adds saturation much faster than loudness.
+    const float gainKnob = p.gain->load();
+    ampDriveSmooth.setTargetValue (vo.driveMul * (0.6f + gainKnob * 0.95f + gainKnob * gainKnob * 0.06f));
     driveBias = vo.bias;
     ampStage2 = vo.stage2;
     ampSag = vo.sag;
+
+    // Warm Blend (amp 1): the Gain knob also sweeps the clean/drive mix. blendMix is
+    // the DRIVEN path's share: 0.25 at gain 0 (mostly clean) up to 0.90 at gain 10
+    // (mostly drive) - at least 10% clean always survives for pick articulation.
+    blendActive = (v == 1);
+    blendMix = 0.25f + 0.65f * juce::jlimit (0.0f, 1.0f, p.gain->load() / 10.0f);
 
     auto changed = [] (float a, float& b) { if (std::abs (a - b) > 1e-4f) { b = a; return true; } return false; };
     using juce::Decibels;
@@ -275,26 +582,41 @@ void TLMAmpAudioProcessor::updateParameters()
         gateHoldSamples = (int) (0.04f * sr);
     }
 
-    // Tone stack (MID centre and the pre-amp high-pass follow the selected head)
-    const float bassDb = knobToDb (p.bass->load(), 2.4f);
-    const float midDb  = knobToDb (p.mid->load(), 2.0f);
-    const float trebDb = knobToDb (p.treble->load(), 2.2f);
+    // Tone stack (v0.17): the classic passive circuit as a WDF model
+    // (chowdsp_wdf) replaces the v0.16 biquad approximation. Knobs map to
+    // pot positions with measured centre offsets (see tonePot). Presence
+    // stays a shelf after the stack, and BRIGHT is unchanged.
     const float presDb = knobToDb (p.presence->load(), 2.0f);
 
     if (changed (vo.hpHz, lastHp))
         *inputHP.state = *Coeffs::makeHighPass (sampleRate, vo.hpHz, 0.707f);
-    if (changed (bassDb, lastBass))
-        *lowShelf.state = *Coeffs::makeLowShelf (sampleRate, 110.0f, 0.7f, Decibels::decibelsToGain (bassDb));
     {
-        const bool a = changed (midDb, lastMid);
-        const bool b = changed (vo.midHz, lastMidHz);
-        if (a || b)
-            *midPeak.state = *Coeffs::makePeakFilter (sampleRate, vo.midHz, vo.midQ, Decibels::decibelsToGain (midDb));
+        const float b = p.bass->load(), m = p.mid->load(), t = p.treble->load();
+        if (changed (b, lastToneBass) | changed (m, lastToneMid) | changed (t, lastToneTreble))
+            toneStack.setParams (tonePot (t, 0.35f), tonePot (b, 0.90f), tonePot (m, 0.85f));
     }
-    if (changed (trebDb, lastTreble))
-        *highShelf.state = *Coeffs::makeHighShelf (sampleRate, 3200.0f, 0.7f, Decibels::decibelsToGain (trebDb));
     if (changed (presDb, lastPres))
         *presenceShelf.state = *Coeffs::makeHighShelf (sampleRate, 6000.0f, 0.7f, Decibels::decibelsToGain (presDb));
+
+    // v0.17 amp FX + polish amounts (all default off/neutral)
+    tremFx.rateHz = 0.5f + (p.tremRate->load() / 10.0f) * 11.5f;
+    tremFx.depth  = juce::jlimit (0.0f, 1.0f, p.tremDepth->load() / 10.0f) * 0.85f;
+    airTube.amount = juce::jlimit (0.0f, 1.0f, p.tubeAmt->load() / 10.0f);
+    airWarm.amount = juce::jlimit (0.0f, 1.0f, p.warmthAmt->load() / 10.0f);
+    doublerFx.mix    = juce::jlimit (0.0f, 1.0f, p.doublerMix->load() / 10.0f);
+    doublerFx.detune = juce::jlimit (0.0f, 1.0f, p.doublerDetune->load() / 10.0f);
+    doublerFx.width  = juce::jlimit (0.0f, 1.0f, p.doublerWidth->load() / 10.0f);
+    for (auto* e : { &envFxL, &envFxR })
+    {
+        e->sens = juce::jlimit (0.0f, 1.0f, p.envSens->load() / 10.0f);
+        e->freq = juce::jlimit (0.0f, 1.0f, p.envFreq->load() / 10.0f);
+        e->reso = juce::jlimit (0.0f, 1.0f, p.envReso->load() / 10.0f);
+    }
+    for (auto* o : { &octFxL, &octFxR })
+    {
+        o->mix  = juce::jlimit (0.0f, 1.0f, p.octMix->load() / 10.0f);
+        o->tone = juce::jlimit (0.0f, 1.0f, p.octTone->load() / 10.0f);
+    }
 
     // Cab voicing network (built-in amp only). cabHP is fixed (set in prepareToPlay).
     {
@@ -318,6 +640,90 @@ void TLMAmpAudioProcessor::updateParameters()
             *cabLP.state  = *lp;     // two cascaded low-passes = ~24 dB/oct top-end roll-off
             *cabLP2.state = *lp;
         }
+    }
+
+    // Parametric EQ v2 (v0.17.2): sync the 8 dynamic bands. Cheap enough
+    // per block; the engine only recomputes coefficients on change.
+    {
+        static constexpr int slopes[4] = { 6, 12, 24, 48 };
+        for (int b = 0; b < 8; ++b)
+        {
+            tlmeq::BandParams bp;
+            bp.enabled        = p.eq2BandOn[b]->load() > 0.5f;
+            bp.shape          = juce::jlimit (0, 6, (int) p.eq2Shape[b]->load());
+            bp.freq           = p.eq2Freq[b]->load();
+            bp.gainDb         = p.eq2Gain[b]->load();
+            bp.q              = p.eq2Q[b]->load();
+            bp.slopeDbOct     = slopes[juce::jlimit (0, 3, (int) p.eq2Slope[b]->load())];
+            bp.dynThresholdDb = p.eq2DynThr[b]->load();
+            bp.dynRangeDb     = p.eq2DynRange[b]->load();
+            bp.chanMode       = juce::jlimit (0, 4, (int) p.eq2Mode[b]->load());
+            eq2.setBand (b, bp);
+        }
+        eq2.setOutputGainDb (p.eq2Out->load());
+        eq2.setBypass (p.eq2On->load() <= 0.5f);
+    }
+
+    // Pultec-style EQ (v0.13). Knob 0..10 maps: low boost up to +13.5 dB,
+    // low atten up to -15 dB shelf PLUS a dip peak just above the shelf
+    // (that interaction is the low-end trick), high boost up to +16 dB
+    // peak whose Q narrows/widens with BANDWIDTH, high atten shelf -14 dB.
+    {
+        static constexpr float lowHz[4]   = { 20.0f, 30.0f, 60.0f, 100.0f };
+        static constexpr float highHz[7]  = { 3000.0f, 4000.0f, 5000.0f, 8000.0f, 10000.0f, 12000.0f, 16000.0f };
+        static constexpr float attenHz[3] = { 5000.0f, 10000.0f, 20000.0f };
+        const float vals[8] = { p.pultLowBoost->load(), p.pultLowAtten->load(), p.pultLowFreq->load(),
+                                p.pultHighBoost->load(), p.pultBandwidth->load(), p.pultHighFreq->load(),
+                                p.pultHighAtten->load(), p.pultAttenSel->load() };
+        bool any = false;
+        for (int i = 0; i < 8; ++i) any |= changed (vals[i], lastPult[i]);
+        if (any)
+        {
+            const float lf = lowHz[juce::jlimit (0, 3, (int) vals[2])];
+            const float hf = highHz[juce::jlimit (0, 6, (int) vals[5])];
+            const float af = attenHz[juce::jlimit (0, 2, (int) vals[7])];
+            // v0.17.2 refinement: broader, gentler shelves (Q 0.55), the
+            // atten dip moved a little higher and deeper so the boost+atten
+            // trick scoops more clearly, BANDWIDTH sweeps Q exponentially
+            // (2.8 sharp .. 0.45 broad) like the hardware control feel.
+            *pultLowBoostF.state  = *Coeffs::makeLowShelf  (sampleRate, lf, 0.55f, Decibels::decibelsToGain (vals[0] * 1.25f));
+            *pultLowAttenF.state  = *Coeffs::makeLowShelf  (sampleRate, lf, 0.55f, Decibels::decibelsToGain (-vals[1] * 1.35f));
+            *pultLowDipF.state    = *Coeffs::makePeakFilter (sampleRate, juce::jmin (lf * 2.6f, (float) (sampleRate * 0.40)), 0.9f,
+                                                             Decibels::decibelsToGain (-vals[1] * 0.70f));
+            *pultHighBoostF.state = *Coeffs::makePeakFilter (sampleRate, juce::jmin (hf, (float) (sampleRate * 0.45)),
+                                                             2.8f * std::pow (0.16f, vals[4] / 10.0f), Decibels::decibelsToGain (vals[3] * 1.5f));
+            *pultHighAttenF.state = *Coeffs::makeHighShelf (sampleRate, juce::jmin (af, (float) (sampleRate * 0.45)), 0.6f,
+                                                            Decibels::decibelsToGain (-vals[6] * 1.3f));
+        }
+    }
+
+    // Cab mics (v0.13): per mic - a presence peak (type + position), a low
+    // shelf (proximity + type warmth), a high shelf (type air/darkness) and
+    // a distance low-pass. Position 0 = cone centre (bright, full bass),
+    // 10 = cone edge (soft, lean). Distance 0 = on the grille, 10 = back.
+    {
+        auto updateMic = [this, &changed] (Atom typeA, Atom posA, Atom distA, Duplicator* filters, float* last)
+        {
+            const float type = typeA->load(), pos = posA->load(), dist = distA->load();
+            if (! (changed (type, last[0]) | changed (pos, last[1]) | changed (dist, last[2])))
+                return;
+            const int t = juce::jlimit (0, 2, (int) type);
+            const float centre = 1.0f - pos / 10.0f;                    // 1 at the cone centre
+            static constexpr float peakHz[3]  = { 4800.0f, 3000.0f, 3200.0f };
+            static constexpr float peakDb[3]  = { 3.2f, 0.8f, 1.6f };
+            static constexpr float lowDb[3]   = { -0.8f, 1.5f, 0.3f };
+            static constexpr float highDb[3]  = { 0.0f, -4.0f, 2.8f };
+            static constexpr float highHzT[3] = { 9000.0f, 7500.0f, 10500.0f };
+            *filters[0].state = *Coeffs::makePeakFilter (sampleRate, peakHz[t], 0.9f,
+                                                         Decibels::decibelsToGain (peakDb[t] + centre * 2.2f));
+            *filters[1].state = *Coeffs::makeLowShelf (sampleRate, 160.0f, 0.7f,
+                                                       Decibels::decibelsToGain (lowDb[t] + centre * 2.4f));
+            *filters[2].state = *Coeffs::makeHighShelf (sampleRate, highHzT[t], 0.7f,
+                                                        Decibels::decibelsToGain (highDb[t]));
+            *filters[3].state = *Coeffs::makeLowPass (sampleRate, juce::jmin (17000.0f - dist * 1050.0f, (float) (sampleRate * 0.45)), 0.707f);
+        };
+        updateMic (p.micAType, p.micAPos, p.micADist, micAFilters, lastMicA);
+        updateMic (p.micBType, p.micBPos, p.micBDist, micBFilters, lastMicB);
     }
 
     // Chorus pedal
@@ -391,7 +797,7 @@ void TLMAmpAudioProcessor::processGate (float* x, int numSamples)
 }
 
 //==============================================================================
-void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
 
@@ -402,6 +808,51 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     if (numCh == 0 || numSamples == 0)
         return;
+
+    // v0.17 MIDI Learn: apply mapped CCs; if a learn target is armed, the
+    // next CC binds to it (persisted via the state property on save).
+    for (const auto meta : midi)
+    {
+        const auto msg = meta.getMessage();
+        if (! msg.isController())
+            continue;
+        const int cc = msg.getControllerNumber();
+        const float norm = msg.getControllerValue() / 127.0f;
+        juce::String paramId;
+        {
+            const juce::SpinLock::ScopedTryLockType sl (midiLock);
+            if (sl.isLocked())
+            {
+                if (midiLearnTarget.isNotEmpty())
+                {
+                    for (auto& m : midiCcMap)
+                        if (m == midiLearnTarget)
+                            m.clear();
+                    midiCcMap[(size_t) cc] = midiLearnTarget;
+                    paramId = midiLearnTarget;
+                    midiLearnTarget.clear();
+                    apvts.state.setProperty ("midiLearnDirty", true, nullptr);
+                }
+                else
+                {
+                    paramId = midiCcMap[(size_t) cc];
+                }
+            }
+        }
+        if (paramId.isNotEmpty())
+            if (auto* prm = apvts.getParameter (paramId))
+                prm->setValueNotifyingHost (norm);
+    }
+
+    // v0.17: input meter + standalone DI recorder tap the raw input,
+    // before the tuner mute / power bypass / mono sum.
+    inLevel.store (buffer.getMagnitude (0, numSamples));
+    if (diRecording.load() && diWriter != nullptr)
+    {
+        const float* chans[2] = { buffer.getReadPointer (0),
+                                  numCh > 1 ? buffer.getReadPointer (1) : buffer.getReadPointer (0) };
+        diWriter->write (chans, numSamples);
+    }
 
     if (tunerOn.load())                       // tuner: tap the raw input, mute the output
     {
@@ -442,7 +893,8 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         gateGain = 1.0f; gateOpen = true; gateEnv = 0.0f;
     }
 
-    // 2) Drive pedal (tube-screamer style: bass stays clean, upper band is clipped at 2x oversampling)
+    // 2) Drive pedal (tube-screamer style: bass stays clean, upper band is
+    // clipped; v0.17: Signalsmith 2x FIR oversampling + ADAA waveshaper)
     if (p.driveOn->load() > 0.5f && numSamples <= driveScratch.getNumSamples())
     {
         driveScratch.copyFrom (0, 0, buffer, 0, 0, numSamples);
@@ -451,14 +903,13 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         juce::dsp::ProcessContextReplacing<float> sctx (sb);
         driveHP.process (sctx);
 
-        auto up = driveOS.processSamplesUp (sb);
-        auto* d = up.getChannelPointer (0);
-        for (size_t i = 0; i < up.getNumSamples(); ++i)
+        float* d = driveOS.up (driveScratch.getWritePointer (0), numSamples);
+        for (int i = 0; i < numSamples * 2; ++i)
         {
             const float k = driveKSmooth.getNextValue();
-            d[i] = std::tanh (d[i] * k) * (0.75f / std::sqrt (k));
+            d[i] = adaaDrive.process (d[i] * k) * (0.75f / std::sqrt (k));
         }
-        driveOS.processSamplesDown (sb);
+        driveOS.down (driveScratch.getWritePointer (0), numSamples);
 
         const float* c = driveScratch.getReadPointer (0);
         for (int i = 0; i < numSamples; ++i)
@@ -472,37 +923,94 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         driveKSmooth.skip (numSamples * 2);
     }
 
-    // 3) Compressor pedal (optical-style)
-    if (p.compOn->load() > 0.5f && compAmt > 0.001f)
+    // 3) Compressor pedal (optical-style). v0.13: the gain reduction is
+    // measured around the compressor (peak in vs peak out) and published
+    // for the pedal's LED meter row. v0.14: the INPUT level at the
+    // compressor is published too - Sam wants the comp pedal's main LED
+    // row to show the input signal.
     {
+        auto peakOf = [] (juce::dsp::AudioBlock<float>& b)
+        {
+            const float* d = b.getChannelPointer (0);
+            float peak = 0.0f;
+            for (size_t i = 0; i < b.getNumSamples(); ++i)
+                peak = juce::jmax (peak, std::abs (d[i]));
+            return peak;
+        };
+        const float inPeak = peakOf (monoBlock);
+        const float inDb = juce::Decibels::gainToDecibels (inPeak, -60.0f);
+        compInSmoothDb = juce::jmax (inDb, compInSmoothDb - 0.3f);
+        compInDb.store (compInSmoothDb);
+
+        if (p.compOn->load() > 0.5f && compAmt > 0.001f)
+        {
         compressor.process (mctx);
         compMakeup.process (mctx);
+        const float outPeak = peakOf (monoBlock);
+        float gr = 0.0f;
+        if (inPeak > 1.0e-5f && outPeak > 1.0e-5f)
+            gr = juce::jmax (0.0f, juce::Decibels::gainToDecibels (inPeak) - juce::Decibels::gainToDecibels (outPeak));
+        compGrSmooth = juce::jmax (gr, compGrSmooth * 0.92f);
+        compGrDb.store (compGrSmooth);
+        }
+        else
+        {
+            compGrSmooth *= 0.92f;
+            compGrDb.store (compGrSmooth);
+        }
     }
 
-    // 4) Amp head: NAM model if one is loaded, otherwise the built-in tube-style preamp
+    // 4) Amp head: NAM model if one is loaded, else RTNeural capture(s)
+    // if loaded (v0.17, A/B blend), otherwise the built-in preamp.
     const bool useNam = nam.isLoaded();
+    const bool useRtn = ! useNam && (rtnA.isLoaded() || rtnB.isLoaded());
     if (useNam)
     {
         namInGain.process (mctx);
         nam.process (mono, numSamples);
     }
+    else if (useRtn)
+    {
+        namInGain.process (mctx);
+        const float param01 = juce::jlimit (0.0f, 1.0f, p.gain->load() / 10.0f);
+        const bool aOn = rtnA.isLoaded(), bOn = rtnB.isLoaded();
+        if (aOn && bOn && numSamples <= rtnScratch.getNumSamples())
+        {
+            rtnScratch.copyFrom (0, 0, buffer, 0, 0, numSamples);
+            rtnA.process (mono, numSamples, param01);
+            rtnB.process (rtnScratch.getWritePointer (0), numSamples, param01);
+            const float blend = juce::jlimit (0.0f, 1.0f, p.rtnBlend->load() / 10.0f);
+            const float* b = rtnScratch.getReadPointer (0);
+            for (int i = 0; i < numSamples; ++i)
+                mono[i] = mono[i] * (1.0f - blend) + b[i] * blend;
+        }
+        else if (aOn)
+        {
+            rtnA.process (mono, numSamples, param01);
+        }
+        else
+        {
+            rtnB.process (mono, numSamples, param01);
+        }
+    }
     else
     {
         inputHP.process (mctx);
 
-        auto up = ampOS.processSamplesUp (monoBlock);
-        auto* d = up.getChannelPointer (0);
-        const float tanhBias = std::tanh (driveBias);
+        float* d = ampOS.up (mono, numSamples);   // v0.17: Signalsmith 4x FIR cascade
         const float w2 = 0.85f + 0.60f * ampStage2;          // stage 2 weight (stage2 keeps its v0.3 meaning)
+        const bool  useBlend = blendActive;                  // Warm Blend: parallel clean path (see loop tail)
+        const float blend = blendMix;
 
-        for (size_t i = 0; i < up.getNumSamples(); ++i)
+        for (int i = 0; i < numSamples * 4; ++i)
         {
             const float k = ampDriveSmooth.getNextValue();
             const float g = std::cbrt (k);                    // total drive split geometrically over 3 stages
-            const float makeup = 0.9f / std::sqrt (k + 1e-4f);
+            const float makeup = 0.9f / std::pow (k + 1e-4f, 0.60f);   // v0.12: gentler than sqrt, so drive outgrows loudness
 
-            // stage 1: asymmetric tanh (even harmonics, warmth)
-            float y = std::tanh (d[i] * g + driveBias) - tanhBias;
+            // stage 1: asymmetric tanh (even harmonics, warmth), ADAA in v0.17
+            adaaStage1.setBias (driveBias);
+            float y = adaaStage1.process (d[i] * g);
 
             // power-supply sag: level follower after stage 1 (8 ms attack / 180 ms release)
             const float level = std::abs (y);
@@ -516,8 +1024,9 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             stage12LpState += stage12LpCoef * (y - stage12LpState);
             y = stage12LpState;
 
-            // stage 2 (with a small dynamic bias shift under sag)
-            y = std::tanh (y * gSag * w2 + driveBias * sagAmt * 0.6f);
+            // stage 2 (with a small dynamic bias shift under sag), ADAA
+            adaaStage2.setBias (driveBias * sagAmt * 0.6f);
+            y = adaaStage2.process (y * gSag * w2) + std::tanh (driveBias * sagAmt * 0.6f);
 
             // between stage 2 and 3: high-pass 130 Hz, low-pass 7 kHz (also strips the DC left by the bias shift)
             stage23HpState += stage23HpCoef * (y - stage23HpState);
@@ -525,21 +1034,45 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             stage23LpState += stage23LpCoef * (y - stage23LpState);
             y = stage23LpState;
 
-            // stage 3: gentler power-amp style
-            y = std::tanh (0.7f * gSag * y);
+            // stage 3: gentler power-amp style, ADAA
+            y = adaaStage3.process (0.7f * gSag * y);
 
-            d[i] = y * makeup;
+            float outSample = y * makeup;
+
+            if (useBlend)
+            {
+                // Warm Blend: a clean path runs in parallel with the driven path
+                // above and the two are mixed here. `blend` is the driven share,
+                // derived from the Gain knob in updateParameters():
+                //     blend = 0.25 + 0.65 x (gain / 10)
+                // Low gain is mostly clean, high gain is mostly drive, and at
+                // least 10% clean always survives for pick articulation. The
+                // clean path is the untouched oversampled input (d[i] still
+                // holds it) at the same 0.9 reference level the driven path
+                // has at unity drive, so the two paths sum evenly. The sag
+                // follower in the driven path still gives the blend its
+                // sustain/compression feel.
+                const float clean = d[i] * 0.9f;
+                outSample = clean * (1.0f - blend) + outSample * blend;
+            }
+
+            d[i] = outSample;
         }
-        ampOS.processSamplesDown (monoBlock);
+        ampOS.down (mono, numSamples);
     }
 
-    // 5) Tone stack (+ cab-style filter for the built-in amp only; NAM captures bring their own)
+    // 5) Tone stack (+ cab-style filter for the built-in amp only; NAM/RTN
+    // captures bring their own cab voicing). v0.17: WDF passive stack.
     dcBlock.process (mctx);
-    lowShelf.process (mctx);
-    midPeak.process (mctx);
-    highShelf.process (mctx);
+    for (int i = 0; i < numSamples; ++i)
+        mono[i] = toneStack.processSample (mono[i]) * tlm17::ToneStack::makeupGain;
     presenceShelf.process (mctx);
-    if (! useNam)
+    if (p.tubeAmt->load() > 0.05f)   // v0.17 Airwindows Tube stage (bypassed at 0)
+        for (int i = 0; i < numSamples; ++i)
+            mono[i] = airTube.processSample (mono[i]);
+    if (p.bright->load() > 0.5f)   // v0.16.2: bright switch - skipped entirely while off
+        brightShelf.process (mctx);
+    if (! useNam && ! useRtn && ! irLoaded.load())   // a loaded IR replaces the built-in cab voicing
     {
         cabHP.process (mctx);
         cabBody.process (mctx);
@@ -560,6 +1093,108 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     juce::dsp::AudioBlock<float> fxBlock (buffer.getArrayOfWritePointers(), stereoOut ? 2u : 1u, (size_t) numSamples);
     juce::dsp::ProcessContextReplacing<float> fctx (fxBlock);
 
+    // Cab IR: runs on the (duplicated) stereo amp signal, before chorus/delay/reverb,
+    // on both the built-in and the NAM path. In mono mode only channel 0 is processed
+    // here; it is copied to the other outputs at the end as before.
+    if (irLoaded.load())
+        cabConv.process (left, right, numSamples);   // v0.17 FFTConvolver
+
+    // 6.2) Cab mics (v0.13, CAB view): each mic re-voices the cab signal
+    // through its own EQ chain (see updateParameters), the two are blended
+    // by their LEVEL knobs, and the room send adds a small-room ambience.
+    // With both levels at 0 and no room, the section passes the cab signal
+    // through untouched (the dry path below is only replaced when a mic
+    // is actually up).
+    {
+        auto micGain = [] (float knob) { const float n = knob / 10.0f; return std::pow (n, 1.5f) * 1.15f; };
+        const float gA = micGain (p.micALevel->load());
+        const float gB = micGain (p.micBLevel->load());
+        const float room = p.roomSend->load() / 10.0f;
+
+        if (gA > 0.001f || gB > 0.001f || room > 0.001f)
+        {
+            const int nCh = stereoOut ? juce::jmin (2, numCh) : 1;
+
+            if (gB > 0.001f && numSamples <= micScratchB.getNumSamples())
+            {
+                for (int ch = 0; ch < nCh; ++ch)
+                    micScratchB.copyFrom (ch, 0, buffer, ch, 0, numSamples);
+                juce::dsp::AudioBlock<float> bBlock (micScratchB.getArrayOfWritePointers(), (size_t) nCh, (size_t) numSamples);
+                juce::dsp::ProcessContextReplacing<float> bctx (bBlock);
+                for (auto& f : micBFilters)
+                    f.process (bctx);
+            }
+
+            if (gA > 0.001f)
+            {
+                for (auto& f : micAFilters)
+                    f.process (fctx);
+                for (int ch = 0; ch < nCh; ++ch)
+                {
+                    float* d = buffer.getWritePointer (ch);
+                    const float* b = micScratchB.getReadPointer (ch);
+                    if (gB > 0.001f && numSamples <= micScratchB.getNumSamples())
+                        for (int i = 0; i < numSamples; ++i) d[i] = d[i] * gA + b[i] * gB;
+                    else
+                        for (int i = 0; i < numSamples; ++i) d[i] *= gA;
+                }
+            }
+            else if (gB > 0.001f && numSamples <= micScratchB.getNumSamples())
+            {
+                for (int ch = 0; ch < nCh; ++ch)
+                {
+                    float* d = buffer.getWritePointer (ch);
+                    const float* b = micScratchB.getReadPointer (ch);
+                    for (int i = 0; i < numSamples; ++i) d[i] = b[i] * gB;
+                }
+            }
+
+            if (room > 0.001f)
+            {
+                juce::dsp::Reverb::Parameters rp;
+                rp.roomSize = 0.32f;
+                rp.damping = 0.55f;
+                rp.wetLevel = room * 0.55f;
+                rp.dryLevel = 1.0f;          // send-style: dry stays, room is added
+                rp.width = 1.0f;
+                rp.freezeMode = 0.0f;
+                roomFx.setParameters (rp);
+                roomFx.process (fctx);
+            }
+        }
+    }
+
+    // 6.3) v0.17 amp tremolo + spring reverb. Both default off.
+    if (p.tremOn->load() > 0.5f)
+    {
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float g = tremFx.nextGain();
+            left[i] *= g;
+            if (right != nullptr)
+                right[i] *= g;
+        }
+    }
+    if (p.springOn->load() > 0.5f && numSamples <= springScratchL.getNumSamples())
+    {
+        // Airwindows Verbity2 core at D=1 returns wet only (dry gain 0 in
+        // the core); mix it send-style by the SPRING MIX knob.
+        float* sL = springScratchL.getWritePointer (0);
+        float* sR = springScratchR.getWritePointer (0);
+        for (int i = 0; i < numSamples; ++i)
+        {
+            sL[i] = left[i];
+            sR[i] = right != nullptr ? right[i] : left[i];
+        }
+        springFx.process (sL, sR, sL, sR, numSamples);
+        const float mix = (p.springMix->load() / 10.0f) * 0.9f;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            left[i] += sL[i] * mix;
+            if (right != nullptr)
+                right[i] += sR[i] * mix;
+        }
+    }
     // Chorus
     if (p.chorusOn->load() > 0.5f && chorusAmt > 0.001f)
         chorusFx.process (left, right, numSamples);
@@ -601,8 +1236,119 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     if (p.reverbOn->load() > 0.5f && reverbAmt > 0.001f)
         reverbFx.process (fctx);
 
+    // 6.5) Parametric EQ v2 (v0.17.2, EQ view PARAMETRIC unit): 8 dynamic
+    // bands replacing the v0.13 four-band unit + master HP/LP (old states
+    // are mapped onto it by migrateLegacyEq). Default OFF = bit-identical
+    // for older presets. The display analysers tap mono mix pre/post.
+    {
+        const int tapN = juce::jmin (numSamples, eqMonoScratch.getNumSamples());
+        float* tap = eqMonoScratch.getWritePointer (0);
+        for (int i = 0; i < tapN; ++i)
+            tap[i] = right != nullptr ? 0.5f * (left[i] + right[i]) : left[i];
+        eqAnalyserPre.push (tap, tapN);
+
+        if (p.eq2On->load() > 0.5f)
+        {
+            if (right != nullptr)
+            {
+                eq2.process (left, right, numSamples);
+            }
+            else if (numSamples <= monoScratchR.getNumSamples())
+            {
+                float* rScratch = monoScratchR.getWritePointer (0);
+                juce::FloatVectorOperations::copy (rScratch, left, numSamples);
+                eq2.process (left, rScratch, numSamples);
+            }
+            for (int b = 0; b < 8; ++b)
+                eqDynGainDb[(size_t) b].store (eq2.getBandDynGainDb (b));
+        }
+
+        for (int i = 0; i < tapN; ++i)
+            tap[i] = right != nullptr ? 0.5f * (left[i] + right[i]) : left[i];
+        eqAnalyserPost.push (tap, tapN);
+    }
+
+    // 6.6) Pultec-style program EQ (EQ view PROGRAM unit). Runs after the
+    // parametric - precise correction before program colour. Both units
+    // have their own ON switch and can run together, as before.
+
+    if (p.pultOn->load() > 0.5f)
+    {
+        pultLowBoostF.process (fctx);
+        pultLowAttenF.process (fctx);
+        pultLowDipF.process (fctx);
+        pultHighBoostF.process (fctx);
+        pultHighAttenF.process (fctx);
+
+        // the program EQ's tube stage: a whisper of even-order warmth
+        // (v0.17.2: gentler drive than v0.13)
+        const float bias = 0.015f, biasComp = std::tanh (bias);
+        for (int ch = 0; ch < (stereoOut ? juce::jmin (2, numCh) : 1); ++ch)
+        {
+            float* d = buffer.getWritePointer (ch);
+            for (int i = 0; i < numSamples; ++i)
+                d[i] = (std::tanh (d[i] * 1.08f + bias) - biasComp) * 0.97f;
+        }
+    }
+
+    // 6.7) FXS section (v0.17.1, Sam): ENV FILTER -> OCTAVER -> DOUBLER,
+    // after the EQ, before warmth/output. All default off; while off the
+    // signal is untouched. Env/octaver run one instance per channel.
+    if (p.envOn->load() > 0.5f)
+    {
+        for (int i = 0; i < numSamples; ++i)
+            left[i] = envFxL.processSample (left[i]) * 1.1f;
+        if (right != nullptr)
+            for (int i = 0; i < numSamples; ++i)
+                right[i] = envFxR.processSample (right[i]) * 1.1f;
+    }
+    if (p.octOn->load() > 0.5f)
+    {
+        const float lvl = 0.4f + (p.octLevel->load() / 10.0f) * 1.2f;
+        for (int i = 0; i < numSamples; ++i)
+            left[i] = octFxL.processSample (left[i]) * lvl;
+        if (right != nullptr)
+            for (int i = 0; i < numSamples; ++i)
+                right[i] = octFxR.processSample (right[i]) * lvl;
+    }
+    if (p.doublerOn->load() > 0.5f)
+    {
+        if (right != nullptr)
+        {
+            doublerFx.process (left, right, numSamples);
+        }
+        else if (numSamples <= monoScratchR.getNumSamples())
+        {
+            float* rScratch = monoScratchR.getWritePointer (0);
+            for (int i = 0; i < numSamples; ++i)
+                rScratch[i] = left[i];
+            doublerFx.process (left, rScratch, numSamples);
+            for (int i = 0; i < numSamples; ++i)
+                left[i] = 0.5f * (left[i] + rScratch[i]);
+        }
+    }
+
+    // v0.17 Airwindows warmth on the stereo bus (bypassed at 0)
+    if (p.warmthAmt->load() > 0.05f)
+    {
+        for (int i = 0; i < numSamples; ++i)
+            left[i] = airWarm.processSample (left[i], 0);
+        if (right != nullptr)
+            for (int i = 0; i < numSamples; ++i)
+                right[i] = airWarm.processSample (right[i], 1);
+    }
+
     // 7) Output
     outputGain.process (fctx);
+
+    // v0.17.4 (Sam): +2.00 dB clean overall trim at the very end of
+    // the chain - a plain constant gain (10^(2/20) = 1.258925...),
+    // no saturation or waveshaping, so the waveform shape is
+    // unchanged, just 2 dB louder. Applied before the mono copy and
+    // the outLevel store below, so the OUT meter shows the true
+    // output. (Power-off passthrough and the tuner mute return
+    // earlier and are deliberately not trimmed.)
+    buffer.applyGain (0, numSamples, 1.2589254f);   // all channels
 
     if (! stereoOut)
         for (int ch = 1; ch < numCh; ++ch)
@@ -646,14 +1392,162 @@ void TLMAmpAudioProcessor::restoreNamFromState()
     }
 }
 
+//==============================================================================
+// Cab IR (v0.5)
+void TLMAmpAudioProcessor::loadIrFile (const juce::File& file)
+{
+    lastIrFolder = file.getParentDirectory();
+
+    std::unique_ptr<juce::AudioFormatReader> reader (irFormats.createReaderFor (file));
+    if (reader == nullptr || reader->lengthInSamples == 0)
+    {
+        irStatus = "LOAD FAILED: not a readable audio file";
+        return;
+    }
+
+    // Cap the length (5 s is far longer than any cab IR) to bound memory and CPU.
+    const auto len = (int) juce::jmin (reader->lengthInSamples, (juce::int64) (reader->sampleRate * 5.0));
+    juce::AudioBuffer<float> irBuf ((int) reader->numChannels, len);
+    reader->read (&irBuf, 0, len, 0, true, reader->numChannels > 1);
+    const double irSampleRate = reader->sampleRate;
+    reader.reset();
+
+    // v0.17: FFTConvolver partitioned convolution. The IR is resampled to
+    // the host rate here (message thread) with a windowed-sinc interpolator,
+    // trimmed of leading/trailing silence, and energy-normalised with a
+    // bounded gain so quiet and loud IRs sit at a similar level.
+    const double hostRate = sampleRate > 0.0 ? sampleRate : 48000.0;
+    const double ratio = irSampleRate / hostRate;
+    const int outLen = juce::jmax (1, (int) std::round (len / ratio));
+    std::vector<float> irL ((size_t) outLen), irR ((size_t) outLen);
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const int srcCh = juce::jmin (ch, irBuf.getNumChannels() - 1);
+        auto& dest = ch == 0 ? irL : irR;
+        if (std::abs (ratio - 1.0) < 1.0e-6)
+        {
+            const float* src = irBuf.getReadPointer (srcCh);
+            for (int i = 0; i < outLen && i < len; ++i)
+                dest[(size_t) i] = src[i];
+        }
+        else
+        {
+            juce::WindowedSincInterpolator interp;
+            interp.process (ratio, irBuf.getReadPointer (srcCh), dest.data(), outLen);
+        }
+    }
+
+    // Trim silence (below -80 dB) from both ends, keeping a small guard.
+    auto peakOf = [] (const std::vector<float>& v)
+    {
+        float pk = 0.0f;
+        for (float x : v) pk = juce::jmax (pk, std::abs (x));
+        return pk;
+    };
+    const float thresh = juce::jmax (peakOf (irL), peakOf (irR)) * 1.0e-4f;
+    int first = 0, last = outLen - 1;
+    while (first < last && std::abs (irL[(size_t) first]) < thresh && std::abs (irR[(size_t) first]) < thresh) ++first;
+    while (last > first && std::abs (irL[(size_t) last]) < thresh && std::abs (irR[(size_t) last]) < thresh) --last;
+    const int trimLen = juce::jmax (1, last - first + 1);
+    std::vector<float> trimL (irL.begin() + first, irL.begin() + first + trimLen);
+    std::vector<float> trimR (irR.begin() + first, irR.begin() + first + trimLen);
+
+    double energy = 0.0;
+    for (float x : trimL) energy += (double) x * x;
+    const float normGain = energy > 0.0
+        ? juce::jlimit (0.1f, 4.0f, (float) (1.0 / std::sqrt (energy)))
+        : 1.0f;
+    for (auto& x : trimL) x *= normGain;
+    for (auto& x : trimR) x *= normGain;
+
+    if (! cabConv.loadIr (trimL.data(), trimR.data(), trimLen, preparedMaxBlock))
+    {
+        irStatus = "LOAD FAILED: convolution init failed";
+        irLoaded = false;
+        return;
+    }
+
+    irName = file.getFileNameWithoutExtension();
+    irPath = file.getFullPathName();
+    irStatus = {};
+    irLoaded = true;
+    apvts.state.setProperty ("irPath", irPath, nullptr);
+    updateLatency();
+}
+
+void TLMAmpAudioProcessor::clearIr()
+{
+    apvts.state.removeProperty ("irPath", nullptr);
+    irLoaded = false;
+    irName.clear();
+    irPath.clear();
+    irStatus.clear();
+    updateLatency();   // the convolver itself is left loaded but bypassed
+}
+
+void TLMAmpAudioProcessor::restoreIrFromState()
+{
+    const auto path = apvts.state.getProperty ("irPath").toString();
+    if (path.isEmpty())
+        return;
+
+    const juce::File f (path);
+    if (f.existsAsFile())
+    {
+        if (path != irPath || ! irLoaded.load())
+            loadIrFile (f);
+    }
+    else
+    {
+        irLoaded = false;
+        irStatus = "MISSING: " + f.getFileNameWithoutExtension().toUpperCase();
+    }
+}
+
+juce::String TLMAmpAudioProcessor::getIrDisplayText() const
+{
+    if (irStatus.isNotEmpty()) return irStatus;
+    if (irLoaded.load())        return irName.toUpperCase();
+    return "BUILT-IN CAB  (NO IR LOADED)";
+}
+
 juce::AudioProcessorEditor* TLMAmpAudioProcessor::createEditor()
 {
     return new TLMAmpAudioProcessorEditor (*this);
 }
 
+void TLMAmpAudioProcessor::setPedalOrder (const std::array<int, 5>& order)
+{
+    // Ignore anything that is not a permutation of 0..4 (identity stays the fallback).
+    if (isValidPedalOrder (order))
+        pedalOrder = order;
+}
+
+void TLMAmpAudioProcessor::setWindowScale (double scale)
+{
+    double best = windowScales[2];   // 70% fallback (v0.17.4 default)
+    for (double s : windowScales)
+        if (std::abs (s - scale) < std::abs (best - scale))
+            best = s;
+    windowScale = best;
+}
+
 void TLMAmpAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
+    {
+        const juce::SpinLock::ScopedLockType sl (midiLock);
+        juce::StringArray pairs;
+        for (int cc = 0; cc < 128; ++cc)
+            if (midiCcMap[(size_t) cc].isNotEmpty())
+                pairs.add (juce::String (cc) + ":" + midiCcMap[(size_t) cc]);
+        apvts.state.setProperty ("midiLearn", pairs.joinIntoString (";"), nullptr);
+        apvts.state.removeProperty ("midiLearnDirty", nullptr);
+    }
     apvts.state.setProperty ("headLock", headLock.load(), nullptr);
+    apvts.state.setProperty ("windowScale", windowScale, nullptr);   // v0.17.3 editor size step
+    apvts.state.setProperty ("pedalOrder", pedalOrderToString (pedalOrder), nullptr);          // v0.8: visual pedal order
+    apvts.state.setProperty (TLMParams::ampLayoutKey, TLMParams::currentAmpLayout, nullptr);   // v0.6: mark the 3-head layout
+    apvts.state.setProperty ("eqLayout", 2, nullptr);   // v0.17.2: 8-band EQ layout
 
     if (auto xml = apvts.copyState().createXml())
         copyXmlToBinary (*xml, destData);
@@ -666,8 +1560,209 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
         {
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
             headLock = (bool) apvts.state.getProperty ("headLock", false);
+            // v0.17.3: saved editor size; absent (old state) keeps the
+            // 70% default (v0.17.4). Snapped to a step, so junk values
+            // are safe; a saved choice is always respected.
+            if (apvts.state.hasProperty ("windowScale"))
+                setWindowScale ((double) apvts.state.getProperty ("windowScale", 0.7));
+            if (apvts.state.hasProperty ("pedalOrder"))                                        // v0.8: visual pedal order
+                pedalOrderFromString (apvts.state.getProperty ("pedalOrder").toString(), pedalOrder);
+            migrateLegacyVoice();
+            migrateLegacyEq();
+            {
+                const juce::SpinLock::ScopedLockType sl (midiLock);
+                for (auto& m : midiCcMap) m.clear();
+                midiLearnTarget.clear();
+                for (auto& pair : juce::StringArray::fromTokens (
+                         apvts.state.getProperty ("midiLearn").toString(), ";", ""))
+                {
+                    const int cc = pair.upToFirstOccurrenceOf (":", false, false).getIntValue();
+                    const auto id = pair.fromFirstOccurrenceOf (":", false, false);
+                    if (cc >= 0 && cc < 128 && id.isNotEmpty())
+                        midiCcMap[(size_t) cc] = id;
+                }
+            }
             restoreNamFromState();
+            restoreIrFromState();
+            restoreRtnFromState();
         }
+}
+
+void TLMAmpAudioProcessor::migrateLegacyEq()
+{
+    // Already a v0.17.2+ file? Its eq2_* parameters are authoritative.
+    if ((int) apvts.state.getProperty ("eqLayout", 0) >= 2)
+        return;
+
+    auto setParam = [this] (const juce::String& id, float plainValue)
+    {
+        if (auto* prm = apvts.getParameter (id))
+            prm->setValueNotifyingHost (prm->convertTo0to1 (plainValue));
+    };
+
+    // Old four peaking bands -> new bands 1-4 (same freq/gain, old broad Q).
+    static constexpr float bandQ[4] = { 0.85f, 0.9f, 0.9f, 0.85f };
+    Atom freqs[4] = { p.paraFreq1, p.paraFreq2, p.paraFreq3, p.paraFreq4 };
+    Atom gains[4] = { p.paraGain1, p.paraGain2, p.paraGain3, p.paraGain4 };
+    for (int i = 0; i < 4; ++i)
+    {
+        setParam (TLMParams::eq2Id (i, "on"), 1.0f);
+        setParam (TLMParams::eq2Id (i, "shape"), (float) tlmeq::Bell);
+        setParam (TLMParams::eq2Id (i, "freq"), freqs[i]->load());
+        setParam (TLMParams::eq2Id (i, "gain"), gains[i]->load());
+        setParam (TLMParams::eq2Id (i, "q"), bandQ[i]);
+        setParam (TLMParams::eq2Id (i, "dyn_range"), 0.0f);
+        setParam (TLMParams::eq2Id (i, "mode"), (float) tlmeq::Stereo);
+    }
+
+    // Old master HP/LP (which always ran when away from their open ends)
+    // -> bands 5/6 as 12 dB/oct cuts.
+    const float hpHz = p.eqHp->load(), lpHz = p.eqLp->load();
+    const bool hpActive = hpHz > 10.5f, lpActive = lpHz < 19990.0f;
+    setParam (TLMParams::eq2Id (4, "on"), hpActive ? 1.0f : 0.0f);
+    setParam (TLMParams::eq2Id (4, "shape"), (float) tlmeq::LowCut);
+    setParam (TLMParams::eq2Id (4, "freq"), juce::jmax (10.0f, hpHz));
+    setParam (TLMParams::eq2Id (4, "slope"), 1.0f);   // 12 dB/oct
+    setParam (TLMParams::eq2Id (5, "on"), lpActive ? 1.0f : 0.0f);
+    setParam (TLMParams::eq2Id (5, "shape"), (float) tlmeq::HighCut);
+    setParam (TLMParams::eq2Id (5, "freq"), juce::jmin (30000.0f, lpHz));
+    setParam (TLMParams::eq2Id (5, "slope"), 1.0f);
+    setParam (TLMParams::eq2Id (6, "on"), 0.0f);
+    setParam (TLMParams::eq2Id (7, "on"), 0.0f);
+    setParam (TLMParams::eq2Out, 0.0f);
+
+    const bool wasOn = p.paraOn->load() > 0.5f || hpActive || lpActive;
+    setParam (TLMParams::eq2On, wasOn ? 1.0f : 0.0f);
+    apvts.state.setProperty ("eqLayout", 2, nullptr);
+}
+
+void TLMAmpAudioProcessor::migrateLegacyVoice()
+{
+    // Already a v0.6+ file? Its voice index means one of the 3 new heads - keep it.
+    if ((int) apvts.state.getProperty (TLMParams::ampLayoutKey, 0) >= TLMParams::currentAmpLayout)
+        return;
+
+    // Legacy file: the stored index names one of the old 6 heads. Move to the
+    // nearest new head and stamp the layout so the remap never runs twice.
+    const int oldVoice = juce::roundToInt (p.voice->load());
+    if (auto* prm = apvts.getParameter (TLMParams::voice))
+        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) TLMParams::remapLegacyVoiceIndex (oldVoice)));
+
+    apvts.state.setProperty (TLMParams::ampLayoutKey, TLMParams::currentAmpLayout, nullptr);
+}
+
+//==============================================================================
+// v0.17 RTNeural capture models A/B
+void TLMAmpAudioProcessor::loadRtnFile (int slot, const juce::File& file)
+{
+    lastRtnFolder = file.getParentDirectory();
+    apvts.state.setProperty (slot == 0 ? "rtnPathA" : "rtnPathB", file.getFullPathName(), nullptr);
+    getRtn (slot).loadAsync (file);
+}
+
+void TLMAmpAudioProcessor::clearRtn (int slot)
+{
+    apvts.state.removeProperty (slot == 0 ? "rtnPathA" : "rtnPathB", nullptr);
+    getRtn (slot).clear();
+}
+
+void TLMAmpAudioProcessor::restoreRtnFromState()
+{
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        const auto path = apvts.state.getProperty (slot == 0 ? "rtnPathA" : "rtnPathB").toString();
+        if (path.isEmpty())
+        {
+            getRtn (slot).clear();
+            continue;
+        }
+        const juce::File f (path);
+        if (f.existsAsFile())
+        {
+            if (path != getRtn (slot).getLoadedPath())
+                getRtn (slot).loadAsync (f);
+        }
+        else
+        {
+            getRtn (slot).setMissing (f.getFileNameWithoutExtension());
+        }
+    }
+}
+
+//==============================================================================
+// v0.17 MIDI Learn
+void TLMAmpAudioProcessor::setMidiLearnTarget (const juce::String& paramId)
+{
+    const juce::SpinLock::ScopedLockType sl (midiLock);
+    midiLearnTarget = paramId;
+}
+
+void TLMAmpAudioProcessor::clearMidiLearn (const juce::String& paramId)
+{
+    const juce::SpinLock::ScopedLockType sl (midiLock);
+    for (auto& m : midiCcMap)
+        if (m == paramId)
+            m.clear();
+    if (midiLearnTarget == paramId)
+        midiLearnTarget.clear();
+}
+
+int TLMAmpAudioProcessor::getMidiCcFor (const juce::String& paramId) const
+{
+    const juce::SpinLock::ScopedLockType sl (midiLock);
+    for (int cc = 0; cc < 128; ++cc)
+        if (midiCcMap[(size_t) cc] == paramId)
+            return cc;
+    return -1;
+}
+
+//==============================================================================
+// v0.17 standalone DI recorder: clean input to a timestamped WAV under
+// ~/Music/TLM AMP DI (created on first use). Standalone only - in a DAW
+// the host records DI better, and the editor explains instead.
+bool TLMAmpAudioProcessor::startDiRecording()
+{
+    if (! isStandalone() || diRecording.load())
+        return false;
+
+    auto folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory)
+                      .getChildFile ("TLM AMP DI");
+    folder.createDirectory();
+    const auto stamp = juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S");
+    auto file = folder.getChildFile ("TLM-DI-" + stamp + ".wav");
+    file.deleteFile();
+
+    auto stream = file.createOutputStream();
+    if (stream == nullptr)
+    {
+        diStatus = "DI: could not create file";
+        return false;
+    }
+
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> writer (
+        wav.createWriterFor (stream.get(), sampleRate > 0.0 ? sampleRate : 48000.0, 2, 24, {}, 0));
+    if (writer == nullptr)
+    {
+        diStatus = "DI: could not create WAV writer";
+        return false;
+    }
+    stream.release();
+
+    if (! diThread.isThreadRunning())
+        diThread.startThread();
+    diWriter = std::make_unique<juce::AudioFormatWriter::ThreadedWriter> (writer.release(), diThread, 65536);
+    diRecording = true;
+    diStatus = "DI REC: " + file.getFileName();
+    return true;
+}
+
+void TLMAmpAudioProcessor::stopDiRecording()
+{
+    diRecording = false;
+    diWriter.reset();   // flushes and closes the file on the writer thread
+    if (diStatus.startsWith ("DI REC"))
+        diStatus = "DI saved to ~/Music/TLM AMP DI";
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

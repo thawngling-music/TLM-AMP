@@ -4,6 +4,9 @@
 #include <array>
 #include "NamEngine.h"
 #include "ModChorus.h"
+#include "TlmDsp17.h"
+#include "RtNeuralEngine.h"
+#include "TlmEq.h"   // v0.17.2: 8-band dynamic parametric EQ + analyser (own DSP)
 
 namespace TLMParams
 {
@@ -18,6 +21,77 @@ namespace TLMParams
     inline constexpr const char* treble   = "treble";
     inline constexpr const char* presence = "presence";
     inline constexpr const char* output   = "output";
+
+    // Bright switch (v0.16.2, the Fender-style UI update): a fixed
+    // high-shelf sparkle on the tone-stack path, like the bright switch
+    // on a silverface amp. Defaults OFF, and processBlock skips the
+    // filter entirely while off - so every preset and state file written
+    // before v0.16.2 sounds exactly as before.
+    inline constexpr const char* bright   = "bright";
+
+    // Master EQ filters (v0.11, EQ view): plain Hz parameters. The defaults
+    // are the fully-open ends of each range (HP 10 Hz / LP 20 kHz), where
+    // processBlock skips the filters entirely - so every preset and state
+    // file written before v0.11 sounds exactly as before.
+    inline constexpr const char* eqHp = "eq_hp";   // high-pass, 10..1000 Hz
+    inline constexpr const char* eqLp = "eq_lp";   // low-pass, 1000..20000 Hz
+
+    // Parametric EQ (v0.13, EQ view PARAMETRIC unit): four peaking bands in
+    // the layout Sam approved from the John Mayer 3-in-1 - each band sweeps
+    // a frequency and boosts/cuts +/-12 dB. The unit's side knobs are the
+    // v0.11 eq_hp / eq_lp filters above. paraOn defaults OFF, so states and
+    // presets written before v0.13 sound exactly as before.
+    inline constexpr const char* paraOn    = "para_on";
+    inline constexpr const char* paraFreq1 = "para_freq1";   // 20..200 Hz
+    inline constexpr const char* paraFreq2 = "para_freq2";   // 100..1000 Hz
+    inline constexpr const char* paraFreq3 = "para_freq3";   // 500..5000 Hz
+    inline constexpr const char* paraFreq4 = "para_freq4";   // 2000..20000 Hz
+    inline constexpr const char* paraGain1 = "para_gain1";   // -12..+12 dB
+    inline constexpr const char* paraGain2 = "para_gain2";
+    inline constexpr const char* paraGain3 = "para_gain3";
+    inline constexpr const char* paraGain4 = "para_gain4";
+
+    // Parametric EQ v2 (v0.17.2): 8-band dynamic EQ replacing the v0.13
+    // four-band unit. The old para_*/eq_hp/eq_lp parameters stay in the
+    // layout so old states/presets load; migrateLegacyEq() maps them onto
+    // these bands once (state property "eqLayout" >= 2 marks done).
+    inline constexpr const char* eq2On  = "eq2_on";
+    inline constexpr const char* eq2Out = "eq2_out";   // output gain -18..+18 dB
+    inline juce::String eq2Id (int band, const char* suffix)   // band 0..7
+    {
+        return "eq2_b" + juce::String (band + 1) + "_" + suffix;
+    }
+
+    // Pultec-style program EQ (v0.13, EQ view PULTEC unit): TLM's own
+    // "Signature Program Equalizer" - low BOOST + ATTEN at one selected
+    // frequency (the famous boost-and-cut low-end trick), high BOOST with a
+    // BANDWIDTH control, high ATTEN on a selected shelf. pultOn defaults OFF.
+    inline constexpr const char* pultOn        = "pult_on";
+    inline constexpr const char* pultLowBoost  = "pult_low_boost";   // knob 0..10
+    inline constexpr const char* pultLowAtten  = "pult_low_atten";   // knob 0..10
+    inline constexpr const char* pultLowFreq   = "pult_low_freq";    // choice 20/30/60/100 CPS
+    inline constexpr const char* pultHighBoost = "pult_high_boost";  // knob 0..10
+    inline constexpr const char* pultBandwidth = "pult_bandwidth";   // knob 0..10 (sharp..broad)
+    inline constexpr const char* pultHighFreq  = "pult_high_freq";   // choice 3/4/5/8/10/12/16 KCS
+    inline constexpr const char* pultHighAtten = "pult_high_atten";  // knob 0..10
+    inline constexpr const char* pultAttenSel  = "pult_atten_sel";   // choice 5/10/20 KCS
+
+    // Cab mics (v0.13, CAB view): two EQ-modelled microphones in front of
+    // the cab (one per speaker) plus a room send. Each mic has a type
+    // (Dynamic 57 / Ribbon 160 / Condenser), a POSITION (centre..edge), a
+    // DISTANCE and a LEVEL. Defaults: mic A up (level 8), mic B off, room
+    // off - and with B and room at 0 the section still re-voices the cab
+    // through mic A, which is the point of the view; presets written before
+    // v0.13 get mic A at its defaults.
+    inline constexpr const char* micAType  = "mic_a_type";
+    inline constexpr const char* micAPos   = "mic_a_pos";
+    inline constexpr const char* micADist  = "mic_a_dist";
+    inline constexpr const char* micALevel = "mic_a_level";
+    inline constexpr const char* micBType  = "mic_b_type";
+    inline constexpr const char* micBPos   = "mic_b_pos";
+    inline constexpr const char* micBDist  = "mic_b_dist";
+    inline constexpr const char* micBLevel = "mic_b_level";
+    inline constexpr const char* roomSend  = "room_send";
 
     // Gate pedal
     inline constexpr const char* gateOn      = "gate_on";
@@ -55,10 +129,62 @@ namespace TLMParams
     inline constexpr const char* rsize    = "rsize";
     inline constexpr const char* rdamp    = "rdamp";
 
-    // The six amp heads. Indices 0-2 are the original v0.1 voicings (kept so old sessions sound the same).
-    inline constexpr int numAmpModels = 6;
+    // --- v0.17 additions. Every new feature defaults OFF / neutral, so
+    // presets and projects written before v0.17 sound as before wherever
+    // the feature is additive. (The tone stack, oversampling and ADAA
+    // changes are always-on engine upgrades - see FIX-NOTES.)
+    inline constexpr const char* tremOn    = "trem_on";
+    inline constexpr const char* tremRate  = "trem_rate";    // knob 0..10 -> 0.5..12 Hz
+    inline constexpr const char* tremDepth = "trem_depth";   // knob 0..10
+    inline constexpr const char* springOn  = "spring_on";
+    inline constexpr const char* springMix = "spring_mix";   // knob 0..10
+    inline constexpr const char* tubeAmt   = "tube_amt";     // knob 0..10, default 0 = bypassed
+    inline constexpr const char* warmthAmt = "warmth_amt";   // knob 0..10, default 0 = bypassed
+    inline constexpr const char* rtnBlend  = "rtn_blend";    // knob 0..10, 0 = model A, 10 = model B
+
+    // Doubler pedal (v0.17)
+    inline constexpr const char* doublerOn     = "doubler_on";
+    inline constexpr const char* doublerMix    = "doubler_mix";
+    inline constexpr const char* doublerDetune = "doubler_detune";
+    inline constexpr const char* doublerWidth  = "doubler_width";
+
+    // Envelope filter pedal (v0.17)
+    inline constexpr const char* envOn   = "env_on";
+    inline constexpr const char* envSens = "env_sens";
+    inline constexpr const char* envFreq = "env_freq";
+    inline constexpr const char* envReso = "env_reso";
+
+    // Octaver pedal (v0.17)
+    inline constexpr const char* octOn    = "oct_on";
+    inline constexpr const char* octMix   = "oct_mix";
+    inline constexpr const char* octTone  = "oct_tone";
+    inline constexpr const char* octLevel = "oct_level";
+
+    // The three amp heads (v0.6 redesign: Sam's minimal line-up).
+    //   0 Clean Glass - Fender-inspired clean, high headroom
+    //   1 Warm Blend  - clean + overdrive parallel blend (the Gain knob sweeps the mix)
+    //   2 Crimson Gain - high gain
+    inline constexpr int numAmpModels = 3;
     inline constexpr const char* ampModelNames[numAmpModels] =
-        { "Clean Glass", "Warm Velvet", "Smooth Crunch", "Pearl Clean", "Plexi Drive", "Crimson Gain" };
+        { "Clean Glass", "Warm Blend", "Crimson Gain" };
+
+    // --- v0.6 amp-layout migration -------------------------------------------------
+    // State and user-preset files written by v0.5 and earlier store a SIX-head voice
+    // index. Files written by v0.6+ carry the "ampLayout" state property below; any
+    // file without it is legacy and its voice index is remapped on load. (Without the
+    // marker, a new file's index 2 = Crimson Gain would be mistaken for the old
+    // index 2 = Smooth Crunch and remapped away.)
+    inline constexpr const char* ampLayoutKey = "ampLayout";
+    inline constexpr int currentAmpLayout = 6;
+
+    // old (6-head) -> new (3-head):
+    //   Clean Glass 0 -> 0, Warm Velvet 1 -> 1, Smooth Crunch 2 -> 1,
+    //   Pearl Clean 3 -> 0, Plexi Drive 4 -> 1, Crimson Gain 5 -> 2
+    inline int remapLegacyVoiceIndex (int v)
+    {
+        static constexpr int map[6] = { 0, 1, 1, 0, 1, 2 };
+        return (v >= 0 && v < 6) ? map[v] : (v < 0 ? 0 : numAmpModels - 1);
+    }
 }
 
 class PresetManager;
@@ -78,7 +204,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "TLM AMP"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }   // v0.17: MIDI Learn (CC only)
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 3.0; }
@@ -96,14 +222,87 @@ public:
     void loadNamFile (const juce::File& file);
     void clearNam();
     void restoreNamFromState();
+
+    // v0.6: if the current state came from a pre-v0.6 file (no ampLayout marker),
+    // remap its stored 6-head voice index to the nearest of the 3 new heads.
+    void migrateLegacyVoice();
     NamEngine& getNam() { return nam; }
     juce::File getLastNamFolder() const { return lastNamFolder; }
 
+    // Cab IR handling (message thread). A loaded IR replaces the built-in cab voicing
+    // network on the built-in path and is also applied on the NAM path (amp + IR cab).
+    void loadIrFile (const juce::File& file);
+    void clearIr();
+    void restoreIrFromState();
+    bool isIrLoaded() const { return irLoaded.load(); }
+    juce::String getIrDisplayText() const;
+    juce::File getLastIrFolder() const { return lastIrFolder; }
+
     PresetManager& getPresets() { return *presets; }
 
+    // --- v0.17: RTNeural capture models A/B (priority NAM > RTN > built-in).
+    // Loader UI lives in SETTINGS, not the top bar (Sam removed the top-bar
+    // loader in Dec for clutter). Paths persist as rtnPathA / rtnPathB.
+    void loadRtnFile (int slot, const juce::File& file);
+    void clearRtn (int slot);
+    void restoreRtnFromState();
+    RtNeuralEngine& getRtn (int slot) { return slot == 0 ? rtnA : rtnB; }
+    juce::File getLastRtnFolder() const { return lastRtnFolder; }
+
+    // --- v0.17: MIDI Learn. Right-click a knob in the editor, then move a
+    // MIDI CC; the mapping persists in the "midiLearn" state property.
+    void setMidiLearnTarget (const juce::String& paramId);
+    void clearMidiLearn (const juce::String& paramId);
+    int getMidiCcFor (const juce::String& paramId) const;
+    juce::String getMidiLearnTarget() const { return midiLearnTarget; }
+
+    // --- v0.17: standalone DI recorder (clean input to WAV). In a DAW the
+    // editor hides it and explains; startDiRecording() also refuses there.
+    bool startDiRecording();
+    void stopDiRecording();
+    bool isDiRecording() const { return diRecording.load(); }
+    juce::String getDiStatus() const { return diStatus; }
+    bool isStandalone() const { return wrapperType == wrapperType_Standalone; }
+
     // HEAD LOCK: while on, loading a preset keeps the amp head you chose instead of switching to the preset's head.
+    // v0.17.2: map a pre-v0.17.2 state's old parametric EQ + master
+    // HP/LP onto the new 8-band EQ (once, guarded by the eqLayout state
+    // property). Called from setStateInformation and preset loading.
+    void migrateLegacyEq();
+
+    // v0.17.2 EQ display support for the editor (message thread).
+    tlmeq::Analyser& getEqAnalyser (bool post) { return post ? eqAnalyserPost : eqAnalyserPre; }
+    float getEqBandDynGainDb (int band) const
+    {
+        return (band >= 0 && band < 8) ? eqDynGainDb[(size_t) band].load() : 0.0f;
+    }
+
     void setHeadLock (bool on) { headLock = on; }
     bool isHeadLocked() const { return headLock.load(); }
+
+    // PEDAL ORDER (v0.8; five pedals since v0.17.1 - the gate moved to
+    // the AMP view and doubler/env/octaver to the FXS view): the on-screen
+    // order of the pedal units, as a permutation of the pedal indices
+    // 0..4 (drive, comp, chorus, delay, reverb); pedalOrder[slot] = pedal
+    // shown in that slot. VISUAL ONLY - the audio chain order is fixed
+    // whatever order the pedals are displayed in. Persisted as the
+    // "pedalOrder" state property; older six- and nine-pedal orders are
+    // migrated by dropping the units that left the row, keeping the
+    // relative order of the five that remain. Message thread only.
+    std::array<int, 5> getPedalOrder() const { return pedalOrder; }
+    void setPedalOrder (const std::array<int, 5>& order);
+
+    // WINDOW SIZE (v0.17.3, Sam; default raised to 70% in v0.17.4):
+    // the editor opens at one of four fixed scales of the 1280x880
+    // design size - 30% / 50% / 70% / 100%, chosen in SETTINGS.
+    // Default 70% for fresh installs and old states with no
+    // saved size. Stored on the processor (like headLock) and written
+    // to the plugin state as "windowScale", so it survives DAW
+    // save/reopen; presets do NOT carry it (PresetManager strips it,
+    // loading a preset never resizes the window). Message thread only.
+    static constexpr double windowScales[4] = { 0.3, 0.5, 0.7, 1.0 };
+    double getWindowScale() const { return windowScale; }
+    void setWindowScale (double scale);   // snaps to the nearest step
 
     // Tuner: while on, the output is muted and the raw input is tapped into a ring buffer for the editor.
     static constexpr int tunerBufSize = 8192;
@@ -114,10 +313,17 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<float> outLevel { 0.0f };
+    std::atomic<float> inLevel { 0.0f };   // v0.17: input meter
+
+    // v0.13: compressor gain reduction in dB (smoothed estimate measured
+    // around the compressor in processBlock) for the pedal's LED meter row.
+    std::atomic<float> compGrDb { 0.0f };
+    std::atomic<float> compInDb { -60.0f };   // v0.14: comp input level (dB) for the pedal LED meter
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     void updateParameters();
+    void updateLatency();
     void captureTuner (const juce::AudioBuffer<float>& buffer);
     void processGate (float* x, int numSamples);
 
@@ -128,13 +334,23 @@ private:
 
     struct Ptrs
     {
-        Atom power, stereo, input, gain, voice, bass, mid, treble, presence, output,
+        Atom power, stereo, input, gain, voice, bass, mid, treble, presence, output, bright, eqHp, eqLp,
+             paraOn, paraFreq1, paraFreq2, paraFreq3, paraFreq4, paraGain1, paraGain2, paraGain3, paraGain4,
+             pultOn, pultLowBoost, pultLowAtten, pultLowFreq, pultHighBoost, pultBandwidth, pultHighFreq, pultHighAtten, pultAttenSel,
+             micAType, micAPos, micADist, micALevel, micBType, micBPos, micBDist, micBLevel, roomSend,
              gateOn, gateThresh, gateRelease, gateDepth,
              driveOn, drive, driveTone, driveLevel,
              compOn, comp, compAttack, compLevel,
              chorusOn, chorus, chorusRate, chorusDepth,
              delayOn, dtime, dmix, dfb,
-             reverbOn, reverb, rsize, rdamp;
+             reverbOn, reverb, rsize, rdamp,
+             tremOn, tremRate, tremDepth, springOn, springMix, tubeAmt, warmthAmt, rtnBlend,
+             doublerOn, doublerMix, doublerDetune, doublerWidth,
+             envOn, envSens, envFreq, envReso,
+             octOn, octMix, octTone, octLevel,
+             eq2On, eq2Out;
+        Atom eq2BandOn[8] {}, eq2Shape[8] {}, eq2Freq[8] {}, eq2Gain[8] {}, eq2Q[8] {},
+             eq2Slope[8] {}, eq2DynThr[8] {}, eq2DynRange[8] {}, eq2Mode[8] {};
     } p {};
 
     double sampleRate = 44100.0;
@@ -142,10 +358,20 @@ private:
 
     NamEngine nam;
     std::unique_ptr<PresetManager> presets;
-    juce::File lastNamFolder;
+    juce::File lastNamFolder, lastIrFolder;
+
+    // Cab IR (v0.5): stereo convolution, fed from the mono amp signal duplicated to
+    // both channels (see processBlock step 6). irStatus mirrors the NAM status text.
+    tlm17::CabConvolver cabConv;   // v0.17: FFTConvolver partitioned convolution (zero added latency)
+    juce::AudioFormatManager irFormats;
+    std::atomic<bool> irLoaded { false };
+    juce::String irName, irPath, irStatus;
+    int baseLatency = 0;   // oversampler latency; IR latency is added on top
 
     // Tuner tap
     std::atomic<bool> headLock { false };
+    std::array<int, 5> pedalOrder { 0, 1, 2, 3, 4 };   // v0.17.1 visual pedal order (drive..reverb)
+    double windowScale = 0.7;   // v0.17.4 editor size step (Sam's default: 70%)
     std::atomic<bool> tunerOn { false };
     std::array<std::atomic<float>, tunerBufSize> tunerBuf {};
     std::atomic<int> tunerWrite { 0 };
@@ -154,10 +380,55 @@ private:
     juce::dsp::Gain<float> inputGain, compMakeup, outputGain, namInGain, driveLevelGain;
     juce::dsp::Compressor<float> compressor;
     Duplicator driveHP, driveLP, inputHP, dcBlock, lowShelf, midPeak, highShelf, presenceShelf;
+    Duplicator brightShelf;   // v0.16.2: fixed bright-switch shelf (coefficients set in prepareToPlay)
     // built-in cab voicing network: HP -> body peak -> mid-dip -> presence peak -> 2 x LP (~24 dB/oct)
     Duplicator cabHP, cabBody, cabNotch, cabPres, cabLP, cabLP2;
-    juce::dsp::Oversampling<float> ampOS   { 2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };   // 4x (amp only)
-    juce::dsp::Oversampling<float> driveOS { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };
+    // v0.17.2 parametric EQ v2 (replaces the v0.13 four-band unit) +
+    // pre/post spectrum analysers for its display.
+    tlmeq::DynamicEq eq2;
+    tlmeq::Analyser eqAnalyserPre, eqAnalyserPost;
+    std::array<std::atomic<float>, 8> eqDynGainDb {};
+    juce::AudioBuffer<float> eqMonoScratch;   // mono-mix tap for the analysers
+    // v0.13 Pultec-style unit + cab section (all run on the stereo FX block)
+    Duplicator pultLowBoostF, pultLowAttenF, pultLowDipF,        // Pultec: boost shelf, atten shelf, atten dip peak
+               pultHighBoostF, pultHighAttenF;                   //         boost peak, atten shelf
+    Duplicator micAFilters[4], micBFilters[4];                   // per mic: peak, low shelf, high shelf, distance LP
+    juce::dsp::Reverb roomFx;                                    // CAB view room send
+    juce::AudioBuffer<float> micScratchA, micScratchB;           // mic blend work buffers
+    float compGrSmooth = 0.0f;
+    float compInSmoothDb = -60.0f;                                   // gain-reduction meter smoothing (audio thread)
+    // v0.17: Signalsmith FIR oversampling (amp 4x cascade, drive pedal 2x)
+    tlm17::Oversampler ampOS, driveOS;
+    int preparedMaxBlock = 512;
+    // v0.17 ADAA waveshapers (own implementation, see TlmDsp17.h)
+    tlm17::AdaaTanh adaaStage1, adaaStage2, adaaStage3, adaaDrive;
+    // v0.17 WDF tone stack + Airwindows warmth/tube/spring + amp FX
+    tlm17::ToneStack toneStack;
+    tlm17::AirTube airTube;
+    tlm17::AirWarm airWarm;
+    tlm17::Tremolo tremFx;
+    tlm17::AirVerbity springFx;
+    // v0.17.1 FXS section (after EQ): env filter -> octaver -> doubler.
+    // Env/octaver are mono algorithms, so the stereo block runs one
+    // instance per channel.
+    tlm17::Doubler doublerFx;
+    tlm17::EnvelopeFilter envFxL, envFxR;
+    tlm17::Octaver octFxL, octFxR;
+    juce::AudioBuffer<float> rtnScratch, springScratchL, springScratchR, monoScratchR;
+    float lastToneBass = 1e9f, lastToneMid = 1e9f, lastToneTreble = 1e9f;
+    // v0.17 RTNeural models A/B
+    RtNeuralEngine rtnA, rtnB;
+    juce::File lastRtnFolder;
+    // v0.17 MIDI Learn: cc number -> parameter id (message thread writes,
+    // audio thread reads under the spin lock try-lock)
+    mutable juce::SpinLock midiLock;
+    std::array<juce::String, 128> midiCcMap;
+    juce::String midiLearnTarget;
+    // v0.17 DI recorder (standalone only)
+    std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> diWriter;
+    juce::TimeSliceThread diThread { "TLM DI Recorder" };
+    std::atomic<bool> diRecording { false };
+    juce::String diStatus;
     ModChorus chorusFx;
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> delay { 4 };
     juce::dsp::Reverb reverbFx;
@@ -168,6 +439,11 @@ private:
 
     // per-block values derived from the knobs
     float driveBias = 0.f, ampStage2 = 0.f, ampSag = 0.f, voiceTrimDb = 0.f;
+
+    // Warm Blend (amp 1): blendMix is the driven path's share of the parallel
+    // clean/drive mix (0..1), derived per block from the Gain knob in updateParameters().
+    bool blendActive = false;
+    float blendMix = 0.0f;
 
     // 3-stage preamp state. All of it runs at the oversampled rate (4x host rate) inside the amp loop.
     float stage12HpState = 0.f, stage12LpState = 0.f, stage23HpState = 0.f, stage23LpState = 0.f;
@@ -183,6 +459,8 @@ private:
     float gateAtkCoef = 0.1f, gateRelCoef = 0.001f, gateEnvDecay = 0.999f;
 
     // Last-applied values so filter coefficients only update when something changes
+    float lastPult[8] = { 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f };   // lowBoost, lowAtten, lowFreq, highBoost, bw, highFreq, highAtten, attenSel
+    float lastMicA[3] = { 1e9f, 1e9f, 1e9f }, lastMicB[3] = { 1e9f, 1e9f, 1e9f };   // type, pos, dist per mic
     float lastBass = 1e9f, lastMid = 1e9f, lastTreble = 1e9f, lastPres = 1e9f, lastCab = 1e9f,
           lastDriveTone = 1e9f, lastHp = 1e9f, lastMidHz = 1e9f,
           lastCabBody = 1e9f, lastCabDip = 1e9f, lastCabPres = 1e9f;
