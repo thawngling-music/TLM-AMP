@@ -168,7 +168,8 @@ target_include_directories(TLMAmp SYSTEM PRIVATE
 # the factory-nam harness 2026-12-22; likely Sam's long-standing
 # LOAD NAM error). Force-load the whole archive.
 if(APPLE)
-    set(TLM_NAMCORE_LINK "-Wl,-force_load,$<TARGET_FILE:NAMCoreLib>")
+    set(TLM_NAMCORE_LINK NAMCoreLib)
+    target_link_options(TLMAmp PRIVATE "-Wl,-force_load,$<TARGET_FILE:NAMCoreLib>")
 else()
     set(TLM_NAMCORE_LINK "-Wl,--whole-archive" NAMCoreLib "-Wl,--no-whole-archive")
 endif()
