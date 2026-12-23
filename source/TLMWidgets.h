@@ -262,15 +262,22 @@ public:
             k.getProperties().set ("knob", s.colourful ? "fxsblack" : "teal");
             k.setPopupDisplayEnabled (true, true, popupParent);   // hover/drag value readout
             // v0.17: double-click returns the knob to its parameter default
-            if (auto* prm = apvts.getParameter (spec.ids[i]))
-                k.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
-            k.getProperties().set ("paramId", spec.ids[i]);       // v0.17 MIDI Learn (editor listens)
-            k.onValueChange = [this] { repaint(); };   // v0.17.9: HP/LP readouts follow the knob
+            // v0.17.10 LAUNCH-CRASH FIX: empty slots (tremolo third knob)
+            // have a nullptr id; getParameter(nullptr) null-derefs inside
+            // JUCE StringRef compare - deterministic crash on editor
+            // construction (Sam: standalone would not open, v0.17.9).
+            if (spec.ids[i] != nullptr)
+            {
+                if (auto* prm = apvts.getParameter (spec.ids[i]))
+                    k.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
+                k.getProperties().set ("paramId", spec.ids[i]);   // v0.17 MIDI Learn
+            }
             addAndMakeVisible (k);
             if (spec.ids[i] != nullptr)
                 attachments[i] = std::make_unique<SliderAttachment> (apvts, spec.ids[i], k);
             else
                 k.setVisible (false);   // tremolo's empty third slot
+            k.onValueChange = [this] { repaint(); };   // after attachment: no repaint mid-construction
         }
 
         footSwitch.metal = s.colourful;
@@ -375,8 +382,11 @@ public:
         // Sam (2026-12-23): the on/off footswitch sits dead centre on
         // every pedal (PEDALS + FXS). The effect name moved up to the
         // LED row at the bottom-left so long names clear it.
+        // v0.17.10: two-row FXS pedals are shorter; keep the centred
+        // switch fully on the body (identical position at old sizes).
+        const float switchY = std::min (0.905f * h, h - fs * 0.5f - 4.0f);
         footSwitch.setBounds (juce::Rectangle<int> ((int) std::lround (fs), (int) std::lround (fs))
-                                  .withCentre ({ (int) std::lround (0.50f * w), (int) std::lround (0.905f * h) }));
+                                  .withCentre ({ (int) std::lround (0.50f * w), (int) std::lround (switchY) }));
     }
 
     void paint (juce::Graphics& g) override
@@ -407,12 +417,14 @@ public:
                                               (int) std::lround (84.0f * wS), (int) std::lround (12.0f * wS)),
                         juce::Justification::centred, false);
             // v0.17.9 (Sam): spring HP/LP frequency readouts under the caption
-            if (spec.labels[i] == "HP" || spec.labels[i] == "LP")
+            if (spec.labels[i] == "HP" || spec.labels[i] == "LP" || spec.labels[i] == "SEMI")
             {
                 const double v = knobs[i].getValue();
                 const auto txt = spec.labels[i] == "HP"
                     ? juce::String (juce::roundToInt (v)) + " Hz"
-                    : juce::String (v / 1000.0, 1) + " kHz";
+                    : spec.labels[i] == "LP"
+                        ? juce::String (v / 1000.0, 1) + " kHz"
+                        : (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " st";
                 g.setColour (spec.colourful ? juce::Colours::white.withAlpha (0.88f)
                                             : juce::Colour (0xff6e5a3c));
                 g.setFont (TLMLookAndFeel::makeFont (9.5f * wS, true));
@@ -617,6 +629,108 @@ public:
                 g.strokePath (arc, juce::PathStrokeType (lw, juce::PathStrokeType::curved,
                                                          juce::PathStrokeType::rounded));
             }
+        }
+        else if (spec.name == "HALL" || spec.name == "PLATE")
+        {
+            // HALL: wide radiating arcs; PLATE: parallel plate lines
+            if (spec.name == "HALL")
+            {
+                const float ox = cx - 44.0f * wS;
+                g.fillEllipse (ox - 3.0f * wS, cy - 3.0f * wS, 6.0f * wS, 6.0f * wS);
+                for (int i = 1; i <= 4; ++i)
+                {
+                    const float r = (float) i * 13.0f * wS;
+                    juce::Path arc;
+                    arc.addCentredArc (ox, cy, r, r * 0.70f, 0.0f,
+                                       -juce::MathConstants<float>::halfPi * 0.80f,
+                                       juce::MathConstants<float>::halfPi * 0.80f, true);
+                    g.strokePath (arc, juce::PathStrokeType (lw, juce::PathStrokeType::curved,
+                                                             juce::PathStrokeType::rounded));
+                }
+            }
+            else
+            {
+                for (int i = 0; i < 4; ++i)
+                {
+                    const float y = cy + ((float) i - 1.5f) * 10.0f * wS;
+                    g.drawLine (cx - 46.0f * wS, y, cx + 46.0f * wS, y, lw);
+                }
+                g.drawLine (cx - 46.0f * wS, cy - 15.0f * wS, cx - 46.0f * wS, cy + 15.0f * wS, lw);
+                g.drawLine (cx + 46.0f * wS, cy - 15.0f * wS, cx + 46.0f * wS, cy + 15.0f * wS, lw);
+            }
+        }
+        else if (spec.name == "AUTOWAH")
+        {
+            // resonant sweep curve
+            juce::Path curve;
+            for (int i = 0; i <= 48; ++i)
+            {
+                const float t = (float) i / 48.0f;
+                const float x = cx + (t - 0.5f) * 92.0f * wS;
+                const float y = cy + 14.0f * wS - std::exp (-std::pow ((t - 0.55f) * 3.2f, 2.0f)) * 30.0f * wS;
+                if (i == 0) curve.startNewSubPath (x, y); else curve.lineTo (x, y);
+            }
+            g.strokePath (curve, juce::PathStrokeType (lw, juce::PathStrokeType::curved,
+                                                       juce::PathStrokeType::rounded));
+        }
+        else if (spec.name == "PHASER" || spec.name == "FLANGER")
+        {
+            // two phase-offset waves (phaser) / comb teeth (flanger)
+            if (spec.name == "PHASER")
+            {
+                for (int k = 0; k < 2; ++k)
+                {
+                    juce::Path wave;
+                    for (int i = 0; i <= 48; ++i)
+                    {
+                        const float t = (float) i / 48.0f;
+                        const float x = cx + (t - 0.5f) * 92.0f * wS;
+                        const float y = cy + std::sin (t * juce::MathConstants<float>::twoPi * 1.5f
+                                                       + (k == 0 ? 0.0f : 2.2f)) * 15.0f * wS;
+                        if (i == 0) wave.startNewSubPath (x, y); else wave.lineTo (x, y);
+                    }
+                    g.strokePath (wave, juce::PathStrokeType (lw, juce::PathStrokeType::curved,
+                                                              juce::PathStrokeType::rounded));
+                }
+            }
+            else
+            {
+                for (int i = 0; i < 6; ++i)
+                {
+                    const float x = cx - 45.0f * wS + (float) i * 18.0f * wS;
+                    g.drawLine (x, cy - 16.0f * wS, x, cy + 16.0f * wS, lw);
+                }
+                g.drawLine (cx - 45.0f * wS, cy, cx + 45.0f * wS, cy, lw * 0.8f);
+            }
+        }
+        else if (spec.name == "PITCH")
+        {
+            // staircase up = shifted voice
+            juce::Path steps;
+            steps.startNewSubPath (cx - 44.0f * wS, cy + 14.0f * wS);
+            for (int i = 0; i < 4; ++i)
+            {
+                const float x = cx - 44.0f * wS + (float) (i + 1) * 22.0f * wS;
+                const float y = cy + 14.0f * wS - (float) i * 9.0f * wS;
+                steps.lineTo (x, y);
+                steps.lineTo (x, y - 9.0f * wS);
+            }
+            g.strokePath (steps, juce::PathStrokeType (lw, juce::PathStrokeType::curved,
+                                                       juce::PathStrokeType::rounded));
+        }
+        else if (spec.name == "VELVET")
+        {
+            // smooth, barely-clipped sine = transparent boost
+            juce::Path wave;
+            for (int i = 0; i <= 64; ++i)
+            {
+                const float t = (float) i / 64.0f;
+                const float x = cx + (t - 0.5f) * 92.0f * wS;
+                const float y = cy - std::tanh (std::sin (t * juce::MathConstants<float>::twoPi * 1.5f) * 1.25f) * 19.0f * wS;
+                if (i == 0) wave.startNewSubPath (x, y); else wave.lineTo (x, y);
+            }
+            g.strokePath (wave, juce::PathStrokeType (lw, juce::PathStrokeType::curved,
+                                                      juce::PathStrokeType::rounded));
         }
         else   // SPRING: coil zigzag between two tank lines
         {

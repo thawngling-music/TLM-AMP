@@ -45,12 +45,15 @@ struct AmpLayout
     static constexpr int pedalJackOut = pedalW;            // v0.15: the output jack is the pedal's right edge
     static int pedalX (int i) { return (W - (numPedals * pedalW + (numPedals - 1) * pedalGap)) / 2 + i * (pedalW + pedalGap); }
 
-    // FXS view (v0.17.9, Sam): ENV FILTER + OCTAVER removed, leaving
-    // DOUBLER / TREMOLO / SPRING centred and larger per the approved
-    // preview (3 x 280 + 2 x 70 gaps = 980, centred; y 236..676,
-    // clear of the title above and the view pills below).
-    static constexpr int numFxs = 3, fxsW = 280, fxsH = 440, fxsGap = 70, fxsY = 236;
-    static int fxsX (int i) { return (W - (numFxs * fxsW + (numFxs - 1) * fxsGap)) / 2 + i * (fxsW + fxsGap); }
+    // FXS view (v0.17.10): ten units in two rows of five, colourful
+    // pedal language, centred footswitches, no TLM lettering.
+    // Row 1 (front of amp + amp FX): VELVET / AUTOWAH / DOUBLER /
+    // TREMOLO / SPRING. Row 2 (after EQ): PITCH / PHASER / FLANGER /
+    // HALL / PLATE. 5 x 196 + 4 x 48 = 1172 centred; rows
+    // y 208..460 and 470..722, clear of subtitle and view pills.
+    static constexpr int numFxs = 5, fxsW = 196, fxsH = 252, fxsGap = 48, fxsY = 208, fxsRow2Y = 470;
+    static int fxsX (int i) { return (W - (numFxs * fxsW + (numFxs - 1) * fxsGap)) / 2 + (i % numFxs) * (fxsW + fxsGap); }
+    static int fxsRowY (int i) { return i < numFxs ? fxsY : fxsRow2Y; }
 
     // v0.17.1 gate cluster on the AMP view (bottom-left, clear of the
     // head-names row and the view icon row).
@@ -1364,7 +1367,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.17.8", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.10", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -1899,15 +1902,17 @@ private:
                     juce::Justification::centred, false);
         g.setColour (juce::Colour (0xff6e5a3c));
         g.setFont (TLMLookAndFeel::makeFont (15.0f, true, 0.06f));
-        g.drawText ("after EQ   -   DOUBLER   -   TREMOLO   -   SPRING",
+        g.drawText ("VELVET - AUTOWAH - DOUBLER - TREMOLO - SPRING   /   PITCH - PHASER - FLANGER - HALL - PLATE",
                     juce::Rectangle<int> (0, 178, AmpLayout::W, 24),
                     juce::Justification::centred, false);
 
-        for (int i = 0; i < AmpLayout::numFxs; ++i)
+        for (int i = 0; i < AmpLayout::numFxs * 2; ++i)
             paintUnitShadow (g, (float) (AmpLayout::fxsX (i) + AmpLayout::fxsW / 2),
-                             (float) (AmpLayout::fxsY + AmpLayout::fxsH + 6), 264.0f, 20.0f, 0.30f);
+                             (float) (AmpLayout::fxsRowY (i) + AmpLayout::fxsH + 6), 190.0f, 16.0f, 0.30f);
 
-        const float jackY = (float) AmpLayout::fxsY + AmpLayout::fxsH * 0.30f;
+        for (int row = 0; row < 2; ++row)
+        {
+        const float jackY = (float) (row == 0 ? AmpLayout::fxsY : AmpLayout::fxsRow2Y) + AmpLayout::fxsH * 0.30f;
         for (int i = 0; i < AmpLayout::numFxs - 1; ++i)
         {
             const float outX = (float) (AmpLayout::fxsX (i)     + AmpLayout::fxsW);
@@ -1932,6 +1937,7 @@ private:
             g.setColour (juce::Colours::white.withAlpha (0.18f));
             g.strokePath (cable, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
                           juce::AffineTransform::translation (-1.0f, -1.2f));
+        }
         }
     }
 

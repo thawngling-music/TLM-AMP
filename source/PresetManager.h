@@ -89,6 +89,7 @@ public:
         state.removeProperty ("windowScale", nullptr);    // v0.17.3: window size is a session setting too
         state.removeProperty ("inputCalibDb", nullptr);   // v0.17.5: input calibration belongs to the interface/guitar, not a preset
         state.removeProperty ("crimsonLegacy", nullptr);  // v0.17.5: Crimson voicing A/B is a session setting too
+        state.removeProperty ("loudTrimDb", nullptr);     // v0.17.10: loudness trim is session-only, never baked into a preset
         for (auto* k : { "tunerLive", "tunerSpeaker", "tunerRef", "tunerShowHz" })
             state.removeProperty (k, nullptr);             // v0.17.9: tuner prefs are session settings
         // NOTE: "factoryNam" IS kept - a preset that uses the bundled
@@ -108,8 +109,18 @@ public:
         // HEAD LOCK: remember the chosen amp head and put it back after the preset has been applied
         const bool lock = proc.isHeadLocked();
         const float keepHead = proc.apvts.getRawParameterValue (TLMParams::voice)->load();
+        // v0.17.10: loudness match is a session setting - capture the
+        // playing reference BEFORE the load and restore the toggle
+        // after (factory reset / user preset must not flip it). The
+        // preset's own OUTPUT trim is untouched; compensation is a
+        // separate post-output trim on the processor.
+        const bool keepLoudMatch = proc.isLoudMatchOn();
+        proc.captureLoudnessReference();
 
         const bool ok = loadInternal (e);
+
+        if (ok)
+            setParam (TLMParams::loudMatch, keepLoudMatch ? 1.0f : 0.0f);
 
         if (ok && lock)
         {
@@ -150,6 +161,7 @@ public:
         proc.apvts.state.removeProperty ("crimsonLegacy", nullptr);
         proc.apvts.state.removeProperty ("windowScale", nullptr);
         proc.apvts.state.removeProperty ("headLock", nullptr);
+        proc.apvts.state.removeProperty ("loudTrimDb", nullptr);   // v0.17.10 session trim survives loads
         for (auto* k : { "tunerLive", "tunerSpeaker", "tunerRef", "tunerShowHz" })
             proc.apvts.state.removeProperty (k, nullptr);  // v0.17.9: tuner prefs survive preset loads
         proc.apvts.state.setProperty ("presetName", e.name, nullptr);
@@ -274,6 +286,8 @@ private:
                 { gateOn, 0 }, { driveOn, 0 }, { compOn, 0 }, { chorusOn, 0 },
                 { delayOn, 0 }, { reverbOn, 0 }, { tremOn, 0 }, { springOn, 0 },
                 { doublerOn, 0 }, { envOn, 0 }, { octOn, 0 },
+                { hallOn, 0 }, { plateOn, 0 }, { wahOn, 0 }, { phaserOn, 0 },
+                { flangerOn, 0 }, { pitchOn, 0 }, { velvetOn, 0 },
                 { eq2On, 0 }, { pultOn, 0 }, { paraOn, 0 },
                 { tubeAmt, 0.0f }, { warmthAmt, 0.0f },
                 { micAType, 0 }, { micAPos, 2.0f }, { micADist, 2.0f }, { micALevel, 8.0f },

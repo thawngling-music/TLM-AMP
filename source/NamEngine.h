@@ -8,6 +8,7 @@
 #include <memory>
 #include <vector>
 
+#include "vendor/r8brain/CDSPResampler.h"   // v0.17.10: MIT resampler (see NOTICES.md)
 #include "NAM/dsp.h"
 #include "NAM/get_dsp.h"
 
@@ -52,12 +53,19 @@ public:
         const juce::SpinLock::ScopedLockType sl (lock);
         if (model != nullptr)
         {
-            try { model->Reset (sr, maxBlockSize.load()); }
+            try { model->Reset (effectiveModelRate(), maxBlockSize.load()); }
             catch (...) {}
+            setupResamplersLocked();
         }
     }
 
     bool isLoaded() const noexcept { return loaded.load(); }
+
+    // v0.17.10: model training rate + resampler latency (host samples).
+    // 0 when host rate == model rate (bit-identical bypass path).
+    double getModelRate() const noexcept { return modelRate.load(); }
+    int getLatencySamples() const noexcept { return latencySamples.load(); }
+    bool isResampling() const noexcept { return latencySamples.load() > 0; }
 
     // Audio thread. Processes `mono` in place. Returns false if no model is available right now.
     bool process (float* mono, int numSamples)
@@ -65,6 +73,9 @@ public:
         const juce::SpinLock::ScopedTryLockType sl (lock);
         if (! sl.isLocked() || model == nullptr)
             return false;
+
+        if (resamplingActive)
+            return processResampled (mono, numSamples);
 
         const int cap = maxBlockSize.load();
         int done = 0;
@@ -98,6 +109,7 @@ public:
             std::unique_ptr<nam::DSP> fresh;
             juce::String error;
             juce::String warning;
+            double freshModelRate = 48000.0;   // NAM convention when sample_rate absent
             try
             {
                 // v0.17: specific, honest error messages. (Sam's original
@@ -125,11 +137,13 @@ public:
                             && arch != "WaveNet" && arch != "LSTM" && arch != "ConvNet" && arch != "Linear")
                             throw std::runtime_error (("unsupported NAM architecture '" + arch
                                                        + "' - this build loads WaveNet / LSTM / ConvNet / Linear").toStdString());
-                        const double modelRate = (double) obj->getProperty ("sample_rate");
-                        if (modelRate > 0.0 && std::abs (modelRate - sampleRate.load()) > 1.0)
-                            warning = "MODEL " + juce::String (juce::roundToInt (modelRate / 1000.0)) + "k"
+                        const double mr = (double) obj->getProperty ("sample_rate");
+                        if (mr > 0.0)
+                            freshModelRate = mr;
+                        if (std::abs (freshModelRate - sampleRate.load()) > 1.0)
+                            warning = "MODEL " + juce::String (juce::roundToInt (freshModelRate / 1000.0)) + "k"
                                     + " - SESSION " + juce::String (juce::roundToInt (sampleRate.load() / 1000.0))
-                                    + "k (no resampler yet, tone may shift)";
+                                    + "k (resampled)";
                         juce::ignoreUnused (version);
                     }
                     else
@@ -140,7 +154,7 @@ public:
 
                 fresh = nam::get_dsp (std::filesystem::path (file.getFullPathName().toStdString()));
                 if (fresh != nullptr)
-                    fresh->Reset (sampleRate.load(), maxBlockSize.load());
+                    fresh->Reset (freshModelRate, maxBlockSize.load());
                 else
                     error = "NAM core could not build this model (config may be from a newer NAM version than this build supports)";
             }
@@ -155,6 +169,8 @@ public:
                 {
                     const juce::SpinLock::ScopedLockType sl (lock);
                     std::swap (model, fresh);
+                    modelRate = freshModelRate;
+                    setupResamplersLocked();
                 }
                 loaded = true;
                 setInfo (warning, file.getFileNameWithoutExtension(), file.getFullPathName(), false);
@@ -190,6 +206,7 @@ public:
             std::unique_ptr<nam::DSP> fresh;
             juce::String error;
             juce::String warning;
+            double freshModelRate = 48000.0;   // NAM convention when sample_rate absent
             try
             {
                 // NOTE: do NOT use nam::get_dsp(nlohmann::json) here.
@@ -209,11 +226,13 @@ public:
                 if (arch.isNotEmpty()
                     && arch != "WaveNet" && arch != "LSTM" && arch != "ConvNet" && arch != "Linear")
                     throw std::runtime_error (("unsupported NAM architecture '" + arch + "'").toStdString());
-                const double modelRate = (double) obj->getProperty ("sample_rate");
-                if (modelRate > 0.0 && std::abs (modelRate - sampleRate.load()) > 1.0)
-                    warning = "MODEL " + juce::String (juce::roundToInt (modelRate / 1000.0)) + "k"
+                const double mr = (double) obj->getProperty ("sample_rate");
+                if (mr > 0.0)
+                    freshModelRate = mr;
+                if (std::abs (freshModelRate - sampleRate.load()) > 1.0)
+                    warning = "MODEL " + juce::String (juce::roundToInt (freshModelRate / 1000.0)) + "k"
                             + " - SESSION " + juce::String (juce::roundToInt (sampleRate.load() / 1000.0))
-                            + "k (no resampler yet, tone may shift)";
+                            + "k (resampled)";
 
                 auto tmp = juce::File::createTempFile (".nam");
                 if (! tmp.replaceWithData (bytes->data(), bytes->size()))
@@ -221,7 +240,7 @@ public:
                 fresh = nam::get_dsp (std::filesystem::path (tmp.getFullPathName().toStdString()));
                 tmp.deleteFile();
                 if (fresh != nullptr)
-                    fresh->Reset (sampleRate.load(), maxBlockSize.load());
+                    fresh->Reset (freshModelRate, maxBlockSize.load());
                 else
                     error = "NAM core could not build the factory model";
             }
@@ -236,6 +255,8 @@ public:
                 {
                     const juce::SpinLock::ScopedLockType sl (lock);
                     std::swap (model, fresh);
+                    modelRate = freshModelRate;
+                    setupResamplersLocked();
                 }
                 loaded = true;
                 setInfo (warning, displayName, {}, false);
@@ -258,6 +279,12 @@ public:
             old = std::move (model);
         }
         loaded = false;
+        {
+            const juce::SpinLock::ScopedLockType sl (lock);
+            resamplingActive = false;
+            resIn.reset(); resOut.reset();
+            latencySamples = 0;
+        }
         setInfo ({}, {}, {}, false);
         sendChangeMessage();
     }
@@ -305,6 +332,116 @@ private:
 
     juce::String statusText, modelName, modelPath;
     bool lastFailed = false;
+
+    // --- v0.17.10 resampling (host <-> model rate) -------------------
+    // Equal rates: resamplingActive stays false and process() runs the
+    // exact pre-v0.17.10 path (bit-identical). Otherwise r8brain
+    // (linear phase, 8% transition, 100 dB attenuation - ~9 ms
+    // measured; steeper settings measured 76 ms, unplayable) wraps the model with
+    // FIFOs on both sides; output is pulled sample-exact per block,
+    // zero-padded while the filters prime.
+    double effectiveModelRate() const
+    {
+        const double mr = modelRate.load();
+        return mr > 0.0 ? mr : 48000.0;
+    }
+    // Caller holds `lock` (or is the load thread before publication).
+    void setupResamplersLocked()
+    {
+        const double host = sampleRate.load();
+        const double mr = effectiveModelRate();
+        modelFifo.clear(); outFifo.clear();
+        modelFifoHead = outFifoHead = 0;
+        if (model == nullptr || std::abs (host - mr) <= 1.0)
+        {
+            resamplingActive = false;
+            resIn.reset(); resOut.reset();
+            latencySamples = 0;
+            return;
+        }
+        constexpr int chunk = 1024;
+        // 8% transition band / 100 dB: ~9 ms total latency (measured).
+        // Steeper settings (2%/145 dB) measured 76 ms - unplayable;
+        // 100 dB stopband is far below guitar-amp noise floors.
+        resIn  = std::make_unique<r8b::CDSPResampler> (host, mr, chunk, 8.0, 100.0);
+        resOut = std::make_unique<r8b::CDSPResampler> (mr, host, chunk, 8.0, 100.0);
+        resamplingActive = true;
+        // Effective latency = priming: input samples needed before
+        // the first output sample exists, both directions (host rate).
+        latencySamples = (int) std::ceil (resIn->getInLenBeforeOutPos (0)
+                                          + resOut->getInLenBeforeOutPos (0) * host / mr);
+    }
+    bool processResampled (float* mono, int numSamples)
+    {
+        constexpr int chunk = 1024;
+        // host -> model rate
+        int done = 0;
+        while (done < numSamples)
+        {
+            const int n = juce::jmin (chunk, numSamples - done);
+            inD.resize ((size_t) n);
+            for (int i = 0; i < n; ++i) inD[(size_t) i] = (double) mono[done + i];
+            double* op = nullptr;
+            const int produced = resIn->process (inD.data(), n, op);
+            for (int i = 0; i < produced; ++i)
+                modelFifo.push_back ((float) op[i]);
+            done += n;
+        }
+        // model -> host rate, in bounded chunks
+        while ((int) modelFifo.size() - modelFifoHead >= 1)   // process all: no extra FIFO delay beyond filter latency
+        {
+            // Never exceed the model's Reset() max block size.
+            const int n = juce::jmin (juce::jmin (chunk, maxBlockSize.load()),
+                                      (int) modelFifo.size() - modelFifoHead);
+            inBuf.assign ((size_t) n, (NAM_SAMPLE) 0);
+            outBuf.assign ((size_t) n, (NAM_SAMPLE) 0);
+            for (int i = 0; i < n; ++i)
+                inBuf[(size_t) i] = (NAM_SAMPLE) modelFifo[(size_t) (modelFifoHead + i)];
+            modelFifoHead += n;
+            tlm_detail::namProcess (*model, inBuf.data(), outBuf.data(), n, 0);
+            inD.resize ((size_t) n);
+            for (int i = 0; i < n; ++i)
+            {
+                const double v = (double) outBuf[(size_t) i];
+                inD[(size_t) i] = std::isfinite (v) ? v : 0.0;
+            }
+            double* op = nullptr;
+            const int produced = resOut->process (inD.data(), n, op);
+            for (int i = 0; i < produced; ++i)
+                outFifo.push_back ((float) op[i]);
+        }
+        // pull exactly numSamples (zeros while priming = the latency)
+        const int avail = (int) outFifo.size() - outFifoHead;
+        const int take = juce::jmin (avail, numSamples);
+        for (int i = 0; i < take; ++i)
+        {
+            const float v = outFifo[(size_t) (outFifoHead + i)];
+            mono[i] = std::isfinite (v) ? v : 0.0f;
+        }
+        for (int i = take; i < numSamples; ++i)
+            mono[i] = 0.0f;
+        outFifoHead += take;
+        // compact FIFOs occasionally (bounded, audio-thread safe sizes)
+        if (modelFifoHead > 8192)
+        {
+            modelFifo.erase (modelFifo.begin(), modelFifo.begin() + modelFifoHead);
+            modelFifoHead = 0;
+        }
+        if (outFifoHead > 8192)
+        {
+            outFifo.erase (outFifo.begin(), outFifo.begin() + outFifoHead);
+            outFifoHead = 0;
+        }
+        return true;
+    }
+
+    std::atomic<double> modelRate { 48000.0 };
+    std::atomic<int> latencySamples { 0 };
+    bool resamplingActive = false;   // guarded by `lock`
+    std::unique_ptr<r8b::CDSPResampler> resIn, resOut;
+    std::vector<double> inD;
+    std::vector<float> modelFifo, outFifo;
+    int modelFifoHead = 0, outFifoHead = 0;
 
     juce::ThreadPool pool;
 };

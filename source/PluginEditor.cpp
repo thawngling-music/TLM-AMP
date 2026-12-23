@@ -124,12 +124,18 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         addAndMakeVisible (*pedals.back());
     }
 
-    // ---- FXS view units (v0.17.9, Sam): ENV FILTER + OCTAVER removed;
-    // DOUBLER / TREMOLO / SPRING centred and larger. SPRING gains wet
-    // HP/LP knobs (defaults fully open = bit-identical spring).
+    // ---- FXS view units (v0.17.10): ten colourful units, two rows
+    // of five (see AmpLayout). Row 1: front-of-amp + amp FX. Row 2:
+    // after-EQ modulation + HALL/PLATE. All new units default off.
     // Code-drawn bodies, not draggable; tremolo has 2 knobs.
     const std::vector<Spec> fxsSpecs
     {
+        { "VELVET", juce::Colour (0xff7a1f3d), 4, juce::Colour (0xffffd23a),
+          TLMParams::velvetOn, { TLMParams::velvetGain, TLMParams::velvetTone, TLMParams::velvetLevel }, { "GAIN", "TONE", "LEVEL" }, false, true },
+
+        { "AUTOWAH", juce::Colour (0xffe08a00), 1, juce::Colour (0xff8ae8ff),
+          TLMParams::wahOn, { TLMParams::wahSens, TLMParams::wahRange, TLMParams::wahMix }, { "SENS", "RANGE", "MIX" }, false, true },
+
         { "DOUBLER", juce::Colour (0xff14919b), 3, juce::Colour (0xffffd23a),
           TLMParams::doublerOn, { TLMParams::doublerMix, TLMParams::doublerDetune, TLMParams::doublerWidth }, { "MIX", "DETUNE", "WIDTH" }, false, true },
 
@@ -137,7 +143,22 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
           TLMParams::tremOn, { TLMParams::tremRate, TLMParams::tremDepth, nullptr }, { "RATE", "DEPTH", "" }, false, true },
 
         { "SPRING", juce::Colour (0xff2e6fd8), 0, juce::Colour (0xffff8a5a),
-          TLMParams::springOn, { TLMParams::springMix, TLMParams::springHp, TLMParams::springLp }, { "MIX", "HP", "LP" }, false, true }
+          TLMParams::springOn, { TLMParams::springMix, TLMParams::springHp, TLMParams::springLp }, { "MIX", "HP", "LP" }, false, true },
+
+        { "PITCH", juce::Colour (0xff2e8a4f), 2, juce::Colour (0xffffe08a),
+          TLMParams::pitchOn, { TLMParams::pitchSemi, TLMParams::pitchMix, TLMParams::pitchTone }, { "SEMI", "MIX", "TONE" }, false, true },
+
+        { "PHASER", juce::Colour (0xff6a3fd0), 3, juce::Colour (0xff8ae8ff),
+          TLMParams::phaserOn, { TLMParams::phaserRate, TLMParams::phaserDepth, TLMParams::phaserFb }, { "RATE", "DEPTH", "FEEDBK" }, false, true },
+
+        { "FLANGER", juce::Colour (0xffc2185b), 5, juce::Colour (0xffa8ffd0),
+          TLMParams::flangerOn, { TLMParams::flangerRate, TLMParams::flangerDepth, TLMParams::flangerFb }, { "RATE", "DEPTH", "FEEDBK" }, false, true },
+
+        { "HALL", juce::Colour (0xff1f4e79), 0, juce::Colour (0xffffc4dd),
+          TLMParams::hallOn, { TLMParams::hallMix, TLMParams::hallSize, TLMParams::hallDamp }, { "MIX", "SIZE", "DAMP" }, false, true },
+
+        { "PLATE", juce::Colour (0xff8a6d1f), 4, juce::Colour (0xff8ae8ff),
+          TLMParams::plateOn, { TLMParams::plateMix, TLMParams::plateSize, TLMParams::plateDamp }, { "MIX", "SIZE", "DAMP" }, false, true }
     };
 
     for (size_t i = 0; i < fxsSpecs.size(); ++i)
@@ -362,7 +383,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     cabIrBox.setTooltip ("Factory cab IR - Darwin 2x12 is the default; Modelled is the built-in cab");
     cabIrBox.onChange = [this]
     {
-        processor.applyCabIrSelection (juce::jlimit (0, 5, cabIrBox.getSelectedItemIndex()));
+        processor.applyCabIrSelection (juce::jlimit (0, 19, cabIrBox.getSelectedItemIndex()));
     };
     setupUnitKnob (micAPos,      TLMParams::micAPos,   micAPosAtt);
     setupUnitKnob (micADist,     TLMParams::micADist,  micADistAtt);
@@ -669,12 +690,15 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // warmth stay here.
     setupUnitKnob (tubeKnob,       TLMParams::tubeAmt,    tubeAtt);
     setupUnitKnob (warmthKnob,     TLMParams::warmthAmt,  warmthAtt);
+    setupUnitKnob (sagKnob,        TLMParams::sagAmt,     sagAtt);   // v0.17.10 power-amp sag (0 = v0.17.9 exact)
     styleSettingsKnob (tubeKnob);
     styleSettingsKnob (warmthKnob);
+    styleSettingsKnob (sagKnob);
+    sagKnob.setTooltip ("Power-amp sag / bias / speaker load. 1 = subtle default, 0 = exact v0.17.9 sound");
     {
-        juce::Label* labels[2] = { &tubeLabel, &warmthLabel };
-        const char* texts[2] = { "TUBE", "WARMTH" };
-        for (int i = 0; i < 2; ++i)
+        juce::Label* labels[3] = { &tubeLabel, &warmthLabel, &sagLabel };
+        const char* texts[3] = { "TUBE", "WARMTH", "SAG" };
+        for (int i = 0; i < 3; ++i)
         {
             labels[i]->setText (texts[i], juce::dontSendNotification);
             labels[i]->setJustificationType (juce::Justification::centred);
@@ -695,6 +719,12 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         diRecordButton.setToggleState (processor.isDiRecording(), juce::dontSendNotification);
     };
     addChildComponent (diRecordButton);
+    // v0.17.10 preset loudness match toggle (default ON; session setting)
+    styleFlat (loudMatchButton);
+    loudMatchButton.setClickingTogglesState (true);
+    loudMatchButton.setTooltip ("Preset loudness match: switching presets keeps the level you were playing at (no volume jumps). Off = presets exactly as saved");
+    addChildComponent (loudMatchButton);
+    loudMatchAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::loudMatch, loudMatchButton);
     diLabel.setJustificationType (juce::Justification::centred);
     diLabel.setFont (TLMLookAndFeel::makeFont (10.5f, false));
     diLabel.setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda).withAlpha (0.8f));
@@ -896,11 +926,12 @@ void TLMAmpAudioProcessorEditor::applyView()
     }
     rtnBlendKnob.setVisible (settings);
     rtnBlendLabel.setVisible (settings);
-    for (auto* k : { &tubeKnob, &warmthKnob })
+    for (auto* k : { &tubeKnob, &warmthKnob, &sagKnob })
         k->setVisible (settings);
-    for (auto* l : { &tubeLabel, &warmthLabel, &diLabel, &fxNoteLabel })
+    for (auto* l : { &tubeLabel, &warmthLabel, &sagLabel, &diLabel, &fxNoteLabel })
         l->setVisible (settings);
     diRecordButton.setVisible (settings);
+    loudMatchButton.setVisible (settings);
     calibTitleLabel.setVisible (settings);
     calibTrimLabel.setVisible (settings);
     calibButton.setVisible (settings);
@@ -1155,7 +1186,7 @@ void TLMAmpAudioProcessorEditor::resized()
 
     // FXS view units (v0.17.1)
     for (int i = 0; i < (int) fxsPedals.size(); ++i)
-        fxsPedals[(size_t) i]->setBounds (sc ({ AmpLayout::fxsX (i), AmpLayout::fxsY,
+        fxsPedals[(size_t) i]->setBounds (sc ({ AmpLayout::fxsX (i), AmpLayout::fxsRowY (i),
                                                 AmpLayout::fxsW, AmpLayout::fxsH }));
 
     // Bottom bar left cluster (v0.17.3, Sam): GATE pill + small knob +
@@ -1268,11 +1299,15 @@ void TLMAmpAudioProcessorEditor::resized()
     // v0.17.3: right panel shrunk and aligned with the About panel
     // (215..625) now tremolo/spring live in FXS - no empty hole.
     fxPanel.setBounds (sc ({ 940, 215, 316, 410 }));
-    tubeKnob.setBounds (sc (juce::Rectangle<int> (84, 84).withCentre ({ 1035, 330 })));
-    warmthKnob.setBounds (sc (juce::Rectangle<int> (84, 84).withCentre ({ 1161, 330 })));
-    tubeLabel.setBounds (sc ({ 975, 378, 120, 18 }));
-    warmthLabel.setBounds (sc ({ 1101, 378, 120, 18 }));
-    diRecordButton.setBounds (sc ({ 1008, 446, 180, 34 }));
+    // v0.17.10: three AMP POLISH knobs (TUBE / WARMTH / SAG)
+    tubeKnob.setBounds (sc (juce::Rectangle<int> (76, 76).withCentre ({ 1000, 330 })));
+    warmthKnob.setBounds (sc (juce::Rectangle<int> (76, 76).withCentre ({ 1098, 330 })));
+    sagKnob.setBounds (sc (juce::Rectangle<int> (76, 76).withCentre ({ 1196, 330 })));
+    tubeLabel.setBounds (sc ({ 952, 378, 96, 18 }));
+    warmthLabel.setBounds (sc ({ 1050, 378, 96, 18 }));
+    sagLabel.setBounds (sc ({ 1148, 378, 96, 18 }));
+    diRecordButton.setBounds (sc ({ 968, 446, 150, 34 }));
+    loudMatchButton.setBounds (sc ({ 1128, 446, 116, 34 }));
     diLabel.setBounds (sc ({ 952, 488, 292, 36 }));
     // v0.17.5 INPUT CALIBRATION entry, AMP POLISH panel lower half
     // (panel 940,215,316,410 -> bottom 625; DI label ends 524)
@@ -1474,7 +1509,7 @@ void TLMAmpAudioProcessorEditor::timerCallback()
             cabSizeButtons[i].setToggleState ((int) i == cabSz, juce::dontSendNotification);
     }
     {
-        const int irSel = juce::jlimit (0, 5, (int) processor.apvts.getRawParameterValue (TLMParams::cabIr)->load());
+        const int irSel = juce::jlimit (0, 19, (int) processor.apvts.getRawParameterValue (TLMParams::cabIr)->load());
         if (irSel != processor.getFactoryIrIndex())
             processor.applyCabIrSelection (irSel);
     }

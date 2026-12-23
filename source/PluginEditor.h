@@ -720,7 +720,7 @@ private:
     // pedals: drive, compressor, chorus, delay, reverb (v0.17.1 - the
     // gate lives on the AMP view, doubler/env/octaver in the FXS view)
     std::vector<std::unique_ptr<PedalComponent>> pedals;
-    std::vector<std::unique_ptr<PedalComponent>> fxsPedals;   // doubler, tremolo, spring (v0.17.9)
+    std::vector<std::unique_ptr<PedalComponent>> fxsPedals;   // v0.17.10: ten units, two rows of five
 
     // v0.17.3 simple gate (Sam): a GATE on/off pill + small threshold
     // knob + dB readout in the BOTTOM BAR, left of TUNER/SETTINGS, same
@@ -854,10 +854,12 @@ private:
 
     // v0.17.3: tremolo/spring controls live in the FXS view now (Sam);
     // only tube/warmth stay in SETTINGS.
-    juce::Slider tubeKnob, warmthKnob;
-    std::unique_ptr<SliderAttachment> tubeAtt, warmthAtt;
-    juce::Label tubeLabel, warmthLabel;
+    juce::Slider tubeKnob, warmthKnob, sagKnob;   // v0.17.10 SAG joins AMP POLISH
+    std::unique_ptr<SliderAttachment> tubeAtt, warmthAtt, sagAtt;
+    juce::Label tubeLabel, warmthLabel, sagLabel;
     juce::TextButton diRecordButton { "RECORD DI" };
+    juce::TextButton loudMatchButton { "LOUD MATCH" };   // v0.17.10 preset loudness match
+    std::unique_ptr<ButtonAttachment> loudMatchAtt;
 
     // v0.17.5 INPUT CALIBRATION: SETTINGS entry (in the AMP POLISH
     // panel) + wizard overlay on the AMP view. Processor API is

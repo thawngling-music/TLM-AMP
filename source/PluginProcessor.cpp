@@ -360,6 +360,45 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
     knob (TLMParams::octTone,  "Octaver Tone", 5.0f);
     knob (TLMParams::octLevel, "Octaver Level", 5.0f);
 
+    // v0.17.10: HALL / PLATE / AUTOWAH / PHASER / FLANGER / PITCH /
+    // VELVET DRIVE - all default OFF, musical knob defaults so the
+    // first stomp sounds right. SAG defaults subtle (1.0; 0 = exact
+    // v0.17.9 A/B). Loudness match defaults ON: it does nothing until
+    // a preset is loaded after playing (no reference = no trim), so
+    // it can only remove volume jumps, never create one.
+    sw   (TLMParams::hallOn,   "Hall On",   false);
+    knob (TLMParams::hallMix,  "Hall Mix",  3.0f);
+    knob (TLMParams::hallSize, "Hall Size", 5.5f);
+    knob (TLMParams::hallDamp, "Hall Damp", 4.5f);
+    sw   (TLMParams::plateOn,   "Plate On",   false);
+    knob (TLMParams::plateMix,  "Plate Mix",  3.0f);
+    knob (TLMParams::plateSize, "Plate Size", 5.0f);
+    knob (TLMParams::plateDamp, "Plate Damp", 4.0f);
+    sw   (TLMParams::wahOn,    "Autowah On",   false);
+    knob (TLMParams::wahSens,  "Autowah Sens", 5.5f);
+    knob (TLMParams::wahRange, "Autowah Range", 6.0f);
+    knob (TLMParams::wahMix,   "Autowah Mix",  7.0f);
+    sw   (TLMParams::phaserOn,    "Phaser On",    false);
+    knob (TLMParams::phaserRate,  "Phaser Rate",  3.5f);
+    knob (TLMParams::phaserDepth, "Phaser Depth", 6.0f);
+    knob (TLMParams::phaserFb,    "Phaser Feedback", 4.0f);
+    sw   (TLMParams::flangerOn,    "Flanger On",    false);
+    knob (TLMParams::flangerRate,  "Flanger Rate",  3.0f);
+    knob (TLMParams::flangerDepth, "Flanger Depth", 5.5f);
+    knob (TLMParams::flangerFb,    "Flanger Feedback", 4.5f);
+    sw   (TLMParams::pitchOn,   "Pitch On",   false);
+    params.push_back (std::make_unique<AudioParameterFloat> (
+        ParameterID { TLMParams::pitchSemi, 1 }, "Pitch Semitones",
+        NormalisableRange<float> (-12.0f, 12.0f, 1.0f), 12.0f));
+    knob (TLMParams::pitchMix,  "Pitch Mix",  4.5f);
+    knob (TLMParams::pitchTone, "Pitch Tone", 5.0f);
+    sw   (TLMParams::velvetOn,    "Velvet Drive On",    false);
+    knob (TLMParams::velvetGain,  "Velvet Gain",  4.0f);
+    knob (TLMParams::velvetTone,  "Velvet Tone",  5.5f);
+    knob (TLMParams::velvetLevel, "Velvet Level", 5.0f);
+    knob (TLMParams::sagAmt,    "Sag", 1.0f);
+    sw   (TLMParams::loudMatch, "Preset Loudness Match", true);
+
     return { params.begin(), params.end() };
 }
 
@@ -427,6 +466,21 @@ TLMAmpAudioProcessor::TLMAmpAudioProcessor()
     p.envFreq = get (TLMParams::envFreq); p.envReso = get (TLMParams::envReso);
     p.octOn = get (TLMParams::octOn);     p.octMix = get (TLMParams::octMix);
     p.octTone = get (TLMParams::octTone); p.octLevel = get (TLMParams::octLevel);
+    p.hallOn = get (TLMParams::hallOn);   p.hallMix = get (TLMParams::hallMix);
+    p.hallSize = get (TLMParams::hallSize); p.hallDamp = get (TLMParams::hallDamp);
+    p.plateOn = get (TLMParams::plateOn); p.plateMix = get (TLMParams::plateMix);
+    p.plateSize = get (TLMParams::plateSize); p.plateDamp = get (TLMParams::plateDamp);
+    p.wahOn = get (TLMParams::wahOn);     p.wahSens = get (TLMParams::wahSens);
+    p.wahRange = get (TLMParams::wahRange); p.wahMix = get (TLMParams::wahMix);
+    p.phaserOn = get (TLMParams::phaserOn); p.phaserRate = get (TLMParams::phaserRate);
+    p.phaserDepth = get (TLMParams::phaserDepth); p.phaserFb = get (TLMParams::phaserFb);
+    p.flangerOn = get (TLMParams::flangerOn); p.flangerRate = get (TLMParams::flangerRate);
+    p.flangerDepth = get (TLMParams::flangerDepth); p.flangerFb = get (TLMParams::flangerFb);
+    p.pitchOn = get (TLMParams::pitchOn); p.pitchSemi = get (TLMParams::pitchSemi);
+    p.pitchMix = get (TLMParams::pitchMix); p.pitchTone = get (TLMParams::pitchTone);
+    p.velvetOn = get (TLMParams::velvetOn); p.velvetGain = get (TLMParams::velvetGain);
+    p.velvetTone = get (TLMParams::velvetTone); p.velvetLevel = get (TLMParams::velvetLevel);
+    p.sagAmt = get (TLMParams::sagAmt);   p.loudMatch = get (TLMParams::loudMatch);
     p.eq2On = get (TLMParams::eq2On);     p.eq2Out = get (TLMParams::eq2Out);
     for (int b = 0; b < 8; ++b)
     {
@@ -626,6 +680,21 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     lastBass = lastMid = lastTreble = lastPres = lastCab = lastDriveTone = lastHp = lastMidHz = 1e9f;   // force coefficient refresh
     lastCabBody = lastCabDip = lastCabPres = 1e9f;
 
+    // v0.17.10 units
+    hallFx.prepare (sr);
+    plateFx.prepare (sr);
+    wahFx.prepare (sr);
+    phaserFx.prepare (sr);
+    flangerFx.prepare (sr);
+    pitchFx.prepare (sr);
+    velvetFx.prepare (sr);
+    powerStage.prepare (sr);
+    loudMeter.prepare (sr);
+    fxScratchL.setSize (1, preparedMaxBlock);
+    fxScratchR.setSize (1, preparedMaxBlock);
+    loudTrimSmooth = loudTrimDb.load();
+    lastNamLatency = -1;
+
     nam.prepare (sr, samplesPerBlock);
     restoreNamFromState();
     restoreIrFromState();
@@ -635,8 +704,34 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
 void TLMAmpAudioProcessor::updateLatency()
 {
     // v0.17: the FFTConvolver cab adds zero latency; the oversamplers'
-    // FIR latency is the whole reported figure.
-    setLatencySamples (baseLatency + (irLoaded.load() ? cabConv.latencySamples() : 0));
+    // FIR latency is the whole reported figure. v0.17.10: + NAM
+    // resampler latency when host rate != model rate (0 at 48k/48k).
+    lastNamLatency = nam.getLatencySamples();
+    setLatencySamples (baseLatency + (irLoaded.load() ? cabConv.latencySamples() : 0)
+                       + lastNamLatency);
+}
+
+bool TLMAmpAudioProcessor::isLoudMatchOn() const
+{
+    return p.loudMatch != nullptr && p.loudMatch->load() > 0.5f;
+}
+
+void TLMAmpAudioProcessor::captureLoudnessReference()
+{
+    // Called by PresetManager just before a preset load. Only a real
+    // playing reference counts; otherwise adaptation stays off and
+    // the trim is left exactly where it is (0 on a fresh instance).
+    if (isLoudMatchOn() && loudMeter.hasReference())
+    {
+        loudRefDb = loudMeter.slowDb();
+        loudRefValid = true;
+        loudAdapting = true;
+    }
+    else
+    {
+        loudRefValid = false;
+        loudAdapting = false;
+    }
 }
 
 void TLMAmpAudioProcessor::updateParameters (int numSamples)
@@ -1094,8 +1189,10 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // so the wizard's suggestion is absolute), while the IN meter
     // shows the calibrated level the chain actually receives. At the
     // default 0 dB trim both are exactly as v0.17.4.
+    float loudInputPeak = 0.0f;   // v0.17.10 loudness playing gate
     {
         const float rawPeak = buffer.getMagnitude (0, numSamples);
+        loudInputPeak = rawPeak;
         float prevPeak = calibPeakLinear.load (std::memory_order_relaxed);
         while (rawPeak > prevPeak
                && ! calibPeakLinear.compare_exchange_weak (prevPeak, rawPeak,
@@ -1130,6 +1227,8 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     }
 
     updateParameters (numSamples);
+    if (nam.getLatencySamples() != lastNamLatency)
+        updateLatency();   // v0.17.10: model loaded/cleared since last block
 
     // The guitar is a mono source: everything up to the effects runs on ONE channel (half the CPU).
     // Both channels summed at -3 dB, so a guitar plugged into input 1 only still comes out centred.
@@ -1162,6 +1261,15 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     else
     {
         gateGain = 1.0f; gateOpen = true; gateEnv = 0.0f;
+    }
+
+    // 1.5) v0.17.10 AUTOWAH (mono, before drive/amp like a real wah)
+    if (p.wahOn->load() > 0.5f)
+    {
+        wahFx.setParams (p.wahSens->load() / 10.0f, p.wahRange->load() / 10.0f,
+                         p.wahMix->load() / 10.0f);
+        wahFx.process (mono, numSamples);
+        sanitizeBlock (mono, numSamples, 8.0f);
     }
 
     // 2) Drive pedal (tube-screamer style: bass stays clean, upper band is
@@ -1229,6 +1337,15 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             compGrSmooth *= 0.92f;
             compGrDb.store (compGrSmooth);
         }
+    }
+
+    // 3.5) v0.17.10 VELVET DRIVE transparent boost (mono, pushes the
+    // amp head / capture like a boost pedal in front of the amp)
+    if (p.velvetOn->load() > 0.5f)
+    {
+        velvetFx.process (mono, numSamples, p.velvetGain->load() / 10.0f,
+                          p.velvetTone->load() / 10.0f, p.velvetLevel->load() / 10.0f);
+        sanitizeBlock (mono, numSamples, 8.0f);
     }
 
     // 4) Amp head: NAM model if one is loaded, else RTNeural capture(s)
@@ -1418,6 +1535,18 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             mono[i] = airTube.processSample (mono[i]);
     if (p.bright->load() > 0.5f)   // v0.16.2: bright switch - skipped entirely while off
         brightShelf.process (mctx);
+    // v0.17.10 power-amp sag/bias/speaker-load (own DSP, built-in
+    // heads only - captures already contain their power amp).
+    // Per-head scaling keeps Clean Glass cleanest and Crimson stiff;
+    // SAG knob 0 bypasses entirely = exact v0.17.9 (A/B recoverable).
+    if (! useNam && ! useRtn && p.sagAmt->load() > 0.01f)
+    {
+        static constexpr float headScale[3] = { 0.55f, 1.0f, 0.35f };
+        const int v = juce::jlimit (0, TLMParams::numAmpModels - 1, (int) p.voice->load());
+        powerStage.process (mono, numSamples,
+                            (p.sagAmt->load() / 10.0f) * headScale[v]);
+        sanitizeBlock (mono, numSamples, 16.0f);
+    }
     if (! useNam && ! useRtn && ! irLoaded.load())   // a loaded IR replaces the built-in cab voicing
     {
         cabHP.process (mctx);
@@ -1714,6 +1843,54 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 right[i] += sR[i] * mix;
         }
     }
+    // 6.35) v0.17.10 HALL + PLATE (send-style wet, like SPRING).
+    // Both default off; wet sends are soft-limited like the spring
+    // send so a hot high-gain signal cannot blow up either tank.
+    if ((p.hallOn->load() > 0.5f || p.plateOn->load() > 0.5f)
+        && numSamples <= fxScratchL.getNumSamples())
+    {
+        auto sendLimit = [] (float x)
+        {
+            x = sanitizeSample (x, 16.0f);
+            const float a = std::abs (x);
+            return a <= 0.8f ? x
+                 : std::copysign (0.8f + 0.18f * std::tanh ((a - 0.8f) / 0.18f), x);
+        };
+        float* wL = fxScratchL.getWritePointer (0);
+        float* wR = fxScratchR.getWritePointer (0);
+        if (p.hallOn->load() > 0.5f)
+        {
+            for (int i = 0; i < numSamples; ++i)
+            {
+                wL[i] = sendLimit (left[i]);
+                wR[i] = sendLimit (right != nullptr ? right[i] : left[i]);
+            }
+            hallFx.setSizeDamp (p.hallSize->load() / 10.0f, p.hallDamp->load() / 10.0f);
+            hallFx.process (wL, wR, numSamples);
+            const float mix = (p.hallMix->load() / 10.0f) * 0.85f;
+            for (int i = 0; i < numSamples; ++i)
+            {
+                left[i] += wL[i] * mix;
+                if (right != nullptr) right[i] += wR[i] * mix;
+            }
+        }
+        if (p.plateOn->load() > 0.5f)
+        {
+            for (int i = 0; i < numSamples; ++i)
+                wL[i] = sendLimit (right != nullptr ? 0.5f * (left[i] + right[i]) : left[i]);
+            plateFx.size01 = p.plateSize->load() / 10.0f;
+            plateFx.damp01 = p.plateDamp->load() / 10.0f;
+            plateFx.process (wL, wL, wR, numSamples);   // in-place L is safe: read before write per sample
+            const float mix = (p.plateMix->load() / 10.0f) * 0.8f;
+            for (int i = 0; i < numSamples; ++i)
+            {
+                left[i] += wL[i] * mix;
+                if (right != nullptr) right[i] += wR[i] * mix;
+            }
+        }
+        sanitizeBlock (left, numSamples, 32.0f);
+        if (right != nullptr) sanitizeBlock (right, numSamples, 32.0f);
+    }
     // Chorus
     if (p.chorusOn->load() > 0.5f && chorusAmt > 0.001f)
         chorusFx.process (left, right, numSamples);
@@ -1836,6 +2013,29 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
+    // 6.75) v0.17.10 PHASER / FLANGER / PITCH (FXS, after doubler).
+    // Fixed musical order: pitch -> phaser -> flanger. All default off.
+    if (p.pitchOn->load() > 0.5f)
+    {
+        pitchFx.setSemitones (std::round (p.pitchSemi->load()));
+        pitchFx.process (left, right, numSamples,
+                         p.pitchMix->load() / 10.0f, p.pitchTone->load() / 10.0f);
+    }
+    if (p.phaserOn->load() > 0.5f)
+    {
+        phaserFx.setParams (p.phaserRate->load() / 10.0f, p.phaserDepth->load() / 10.0f,
+                            p.phaserFb->load() / 10.0f);
+        phaserFx.process (left, right, numSamples, 0.75f);
+    }
+    if (p.flangerOn->load() > 0.5f)
+    {
+        flangerFx.setParams (p.flangerRate->load() / 10.0f, p.flangerDepth->load() / 10.0f,
+                             p.flangerFb->load() / 10.0f);
+        flangerFx.process (left, right, numSamples, 0.7f);
+    }
+    sanitizeBlock (left, numSamples, 32.0f);
+    if (right != nullptr) sanitizeBlock (right, numSamples, 32.0f);
+
     // v0.17 Airwindows warmth on the stereo bus (bypassed at 0)
     if (p.warmthAmt->load() > 0.05f)
     {
@@ -1857,6 +2057,41 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // output. (Power-off passthrough and the tuner mute return
     // earlier and are deliberately not trimmed.)
     buffer.applyGain (0, numSamples, 1.2589254f);   // all channels
+
+    // v0.17.10 preset loudness match: post-output trim (separate from
+    // the preset's own OUTPUT knob, which is never touched). The trim
+    // slews at <= 2.5 dB/s and only adapts while playing, so preset
+    // switches never jump or pump; switching match off ramps it to 0.
+    {
+        const double blockSec = (double) numSamples / juce::jmax (8000.0, sampleRate);
+        const bool playing = loudInputPeak > 0.004f;   // ~-48 dBFS input gate
+        if (! isLoudMatchOn())
+        {
+            loudAdapting = false;
+            const float step = (float) (6.0 * blockSec);
+            loudTrimSmooth += juce::jlimit (-step, step, -loudTrimSmooth);
+            if (std::abs (loudTrimSmooth) < 0.001f) loudTrimSmooth = 0.0f;
+        }
+        else if (loudAdapting && loudRefValid && playing && loudMeter.slowDb() > -48.0)
+        {
+            const double err = loudRefDb - loudMeter.slowDb();
+            const double delta = juce::jlimit (-2.5, 2.5, err * 0.8) * blockSec;
+            loudTrimSmooth = juce::jlimit (-8.0f, 8.0f, loudTrimSmooth + (float) delta);
+            // deadband only: keep adapting slowly while playing so
+            // the slow estimate and trim converge together (harness
+            // showed a permanent stop overshoots by ~2 dB)
+        }
+        loudTrimDb.store (loudTrimSmooth);
+        if (std::abs (loudTrimSmooth) > 0.001f)
+            buffer.applyGain (0, numSamples,
+                              juce::Decibels::decibelsToGain (loudTrimSmooth));
+        // Measure AFTER the trim: the adaptation error is then the
+        // true remaining difference (closed loop, converges).
+        loudMeter.process (buffer.getReadPointer (0),
+                           numCh > 1 ? buffer.getReadPointer (1) : nullptr,
+                           numSamples, playing);
+        loudSlowDb.store (loudMeter.slowDb());
+    }
 
     // Final guard: never hand NaN/Inf to the host or the meters.
     for (int ch = 0; ch < numCh; ++ch)
@@ -2213,6 +2448,7 @@ void TLMAmpAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     apvts.state.setProperty ("tunerSpeaker", tunerSpeaker.load(), nullptr);
     apvts.state.setProperty ("tunerRef", (double) tunerRef.load(), nullptr);
     apvts.state.setProperty ("tunerShowHz", tunerShowHz.load(), nullptr);
+    apvts.state.setProperty ("loudTrimDb", (double) loudTrimDb.load(), nullptr);   // v0.17.10 (presets strip it)
     if (factoryNamActive.load())
         apvts.state.setProperty ("factoryNam", true, nullptr);                        // v0.17.5 bundled capture selection
     apvts.state.setProperty ("pedalOrder", pedalOrderToString (pedalOrder), nullptr);          // v0.8: visual pedal order
@@ -2252,6 +2488,9 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
             tunerLive = (bool) apvts.state.getProperty ("tunerLive", false);
             tunerSpeaker = (bool) apvts.state.getProperty ("tunerSpeaker", false);
             setTunerRef ((float) (double) apvts.state.getProperty ("tunerRef", 440.0));
+            loudTrimDb = juce::jlimit (-8.0f, 8.0f,
+                (float) (double) apvts.state.getProperty ("loudTrimDb", 0.0));
+            loudTrimSmooth = loudTrimDb.load();
             tunerShowHz = (bool) apvts.state.getProperty ("tunerShowHz", false);
             if (apvts.state.hasProperty ("pedalOrder"))                                        // v0.8: visual pedal order
                 pedalOrderFromString (apvts.state.getProperty ("pedalOrder").toString(), pedalOrder);

@@ -7,6 +7,9 @@
 #include "TlmDsp17.h"
 #include "RtNeuralEngine.h"
 #include "TlmEq.h"   // v0.17.2: 8-band dynamic parametric EQ + analyser (own DSP)
+#include "TlmFx10.h"   // v0.17.10: plate / velvet drive / power stage / loudness (own DSP)
+#include "HallVerb.h"  // v0.17.10: HALL (vendored MIT core)
+#include "DaisyFx.h"   // v0.17.10: autowah/phaser/flanger/pitch (vendored MIT core)
 
 namespace TLMParams
 {
@@ -169,6 +172,39 @@ namespace TLMParams
     inline constexpr const char* octTone  = "oct_tone";
     inline constexpr const char* octLevel = "oct_level";
 
+    // --- v0.17.10 additions. All default OFF / neutral (sag default is
+    // a subtle 1.0 - see PluginProcessor.cpp; knob 0 = exact v0.17.9).
+    inline constexpr const char* hallOn   = "hall_on";
+    inline constexpr const char* hallMix  = "hall_mix";
+    inline constexpr const char* hallSize = "hall_size";
+    inline constexpr const char* hallDamp = "hall_damp";
+    inline constexpr const char* plateOn   = "plate_on";
+    inline constexpr const char* plateMix  = "plate_mix";
+    inline constexpr const char* plateSize = "plate_size";
+    inline constexpr const char* plateDamp = "plate_damp";
+    inline constexpr const char* wahOn    = "wah_on";
+    inline constexpr const char* wahSens  = "wah_sens";
+    inline constexpr const char* wahRange = "wah_range";
+    inline constexpr const char* wahMix   = "wah_mix";
+    inline constexpr const char* phaserOn    = "phaser_on";
+    inline constexpr const char* phaserRate  = "phaser_rate";
+    inline constexpr const char* phaserDepth = "phaser_depth";
+    inline constexpr const char* phaserFb    = "phaser_fb";
+    inline constexpr const char* flangerOn    = "flanger_on";
+    inline constexpr const char* flangerRate  = "flanger_rate";
+    inline constexpr const char* flangerDepth = "flanger_depth";
+    inline constexpr const char* flangerFb    = "flanger_fb";
+    inline constexpr const char* pitchOn   = "pitch_on";
+    inline constexpr const char* pitchSemi = "pitch_semi";   // -12..+12 semitones, default +12
+    inline constexpr const char* pitchMix  = "pitch_mix";
+    inline constexpr const char* pitchTone = "pitch_tone";
+    inline constexpr const char* velvetOn    = "velvet_on";
+    inline constexpr const char* velvetGain  = "velvet_gain";
+    inline constexpr const char* velvetTone  = "velvet_tone";
+    inline constexpr const char* velvetLevel = "velvet_level";
+    inline constexpr const char* sagAmt    = "sag_amt";      // knob 0..10, default 1 (subtle), 0 = v0.17.9 exact
+    inline constexpr const char* loudMatch = "loud_match";   // preset loudness match, default ON (session setting)
+
     // The three amp heads (v0.6 redesign: Sam's minimal line-up).
     //   0 Clean Glass - Fender-inspired clean, high headroom
     //   1 Warm Blend  - clean + overdrive parallel blend (the Gain knob sweeps the mix)
@@ -177,7 +213,7 @@ namespace TLMParams
     // project version (JucePlugin_VersionString); this constant is the
     // processor-side copy so DSP code / tests can name the version too.
     // Parent: bump CMakeLists project(TLMAmp VERSION 0.17.5) to match.
-    inline constexpr const char* versionString = "0.17.9";
+    inline constexpr const char* versionString = "0.17.10";
 
     inline constexpr int numAmpModels = 3;
     inline constexpr const char* ampModelNames[numAmpModels] =
@@ -350,6 +386,19 @@ public:
         return (band >= 0 && band < 8) ? eqDynGainDb[(size_t) band].load() : 0.0f;
     }
 
+    // --- v0.17.10 preset loudness match. K-weighted measurement of the
+    // final output; on preset load the current slow loudness becomes
+    // the reference and a post-output trim (clamped +/-8 dB, slewed,
+    // only while playing) adapts the new preset toward it. No
+    // reference (fresh instance / silence) = trim stays 0, so the
+    // first preset always sounds exactly as saved. The trim is a
+    // session value (state property "loudTrimDb", stripped from
+    // presets); loud_match itself survives preset loads.
+    void captureLoudnessReference();
+    float getLoudTrimDb() const { return loudTrimDb.load(); }
+    double getMeasuredLoudnessDb() const { return loudSlowDb.load(); }
+    bool isLoudMatchOn() const;
+
     void setHeadLock (bool on) { headLock = on; }
     bool isHeadLocked() const { return headLock.load(); }
 
@@ -440,6 +489,14 @@ private:
              doublerOn, doublerMix, doublerDetune, doublerWidth,
              envOn, envSens, envFreq, envReso,
              octOn, octMix, octTone, octLevel,
+             hallOn, hallMix, hallSize, hallDamp,
+             plateOn, plateMix, plateSize, plateDamp,
+             wahOn, wahSens, wahRange, wahMix,
+             phaserOn, phaserRate, phaserDepth, phaserFb,
+             flangerOn, flangerRate, flangerDepth, flangerFb,
+             pitchOn, pitchSemi, pitchMix, pitchTone,
+             velvetOn, velvetGain, velvetTone, velvetLevel,
+             sagAmt, loudMatch,
              eq2On, eq2Out;
         Atom eq2BandOn[8] {}, eq2Shape[8] {}, eq2Freq[8] {}, eq2Gain[8] {}, eq2Q[8] {},
              eq2Slope[8] {}, eq2DynThr[8] {}, eq2DynRange[8] {}, eq2Mode[8] {};
@@ -604,6 +661,25 @@ private:
     float lastBass = 1e9f, lastMid = 1e9f, lastTreble = 1e9f, lastPres = 1e9f, lastCab = 1e9f,
           lastDriveTone = 1e9f, lastHp = 1e9f, lastMidHz = 1e9f,
           lastCabBody = 1e9f, lastCabDip = 1e9f, lastCabPres = 1e9f;
+
+    // v0.17.10 FX units + loudness match state
+    tlm10::HallVerb hallFx;
+    tlm10::PlateVerb plateFx;
+    tlm10::AutoWahFx wahFx;
+    tlm10::PhaserFx phaserFx;
+    tlm10::FlangerFx flangerFx;
+    tlm10::PitchFx pitchFx;
+    tlm10::VelvetDrive velvetFx;
+    tlm10::PowerStage powerStage;
+    tlm10::LoudnessMeter loudMeter;
+    juce::AudioBuffer<float> fxScratchL, fxScratchR;   // hall/plate wet sends
+    std::atomic<float> loudTrimDb { 0.0f };
+    std::atomic<double> loudSlowDb { -80.0 };
+    double loudRefDb = -80.0;
+    bool loudRefValid = false;
+    bool loudAdapting = false;
+    float loudTrimSmooth = 0.0f;      // audio-thread trim (dB), slewed
+    int lastNamLatency = -1;          // latency re-report on model load
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TLMAmpAudioProcessor)
 };
