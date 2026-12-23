@@ -128,12 +128,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
     sw   (TLMParams::power,    "Power",    true);
     sw   (TLMParams::stereo,   "Stereo",   true);
     knob (TLMParams::input,    "Input",    5.0f);
-    knob (TLMParams::gain,     "Gain",     3.5f);
-    knob (TLMParams::bass,     "Bass",     5.0f);
+    knob (TLMParams::gain,     "Gain",     3.0f);   // v0.17.8 signature-clean default
+    knob (TLMParams::bass,     "Bass",     6.0f);
     knob (TLMParams::mid,      "Mid",      5.0f);
-    knob (TLMParams::treble,   "Treble",   4.5f);
+    knob (TLMParams::treble,   "Treble",   4.0f);
     knob (TLMParams::presence, "Presence", 4.0f);
-    knob (TLMParams::output,   "Output",   5.0f);
+    knob (TLMParams::output,   "Output",   4.7f);
     sw   (TLMParams::bright,   "Bright",   false);   // v0.16.2: bright switch (off = bit-identical)
 
     // Master EQ filters (v0.11): frequency parameters with a log-style skew.
@@ -242,14 +242,30 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
     // cab_size and fall back to this default.
     params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::cabSize, 1 },
                       "Cab Size", StringArray { "1x12", "2x12", "4x12" }, 1));
+    // v0.17.7: default factory IR is Darwin 2x12 (index 2) - Sam's
+    // ear verdict 2026-12-23 (Darwin/Emerald beat Modelled). Fresh
+    // instances only: saved states/presets keep their stored choice,
+    // and pre-v0.17.6 states with no cab_ir are migrated back to
+    // Modelled in setStateInformation / PresetManager::loadInternal.
     params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::cabIr, 1 },
                       "Cab IR", StringArray { "Modelled", "Darwin 1x12", "Darwin 2x12",
-                                              "Darwin 4x12", "Emerald 4x12", "Brutal 4x12" }, 0));
+                                              "Darwin 4x12", "Emerald 4x12", "Brutal 4x12",
+                                              // v0.17.8 appended (indices 6-14); 0-5 unchanged
+                                              // so saved presets/states recall exactly.
+                                              "Darwin 1x10 Open", "Darwin 2x10 Open",
+                                              "Darwin 1x12 Open", "Darwin 2x12 Open",
+                                              "British 2x12", "British 2x12 Air",
+                                              "Emerald 4x12 e606", "Brutal 4x12 Blend",
+                                              "Brutal 4x12 Classic",
+                                              // v0.17.8 second wave (indices 15-19)
+                                              "Darwin 1x10 Shack", "Darwin 2x12 Slide",
+                                              "Emerald 4x12 Bright", "Adventure Cab",
+                                              "Vintage UK Cab" }, 2));
 
     StringArray models;
     for (auto* n : TLMParams::ampModelNames)
         models.add (n);
-    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::voice, 1 }, "Amp Head", models, 1));
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { TLMParams::voice, 1 }, "Amp Head", models, 0));   // v0.17.8: Clean Glass signature default
 
     // Gate pedal
     sw   (TLMParams::gateOn,      "Gate On",      false);
@@ -265,7 +281,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
 
     // Compressor pedal
     sw   (TLMParams::compOn,     "Comp On",     true);
-    knob (TLMParams::comp,       "Comp",        3.0f);
+    knob (TLMParams::comp,       "Comp",        3.5f);
     knob (TLMParams::compAttack, "Comp Attack", 3.0f);
     knob (TLMParams::compLevel,  "Comp Level",  5.0f);
 
@@ -273,20 +289,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
     sw   (TLMParams::chorusOn,    "Chorus On",    true);
     knob (TLMParams::chorus,      "Chorus",       2.0f);
     knob (TLMParams::chorusRate,  "Chorus Rate",  2.0f);
-    knob (TLMParams::chorusDepth, "Chorus Depth", 4.7f);
+    knob (TLMParams::chorusDepth, "Chorus Depth", 4.5f);
 
     // Delay pedal
     sw   (TLMParams::delayOn, "Delay On", true);
     params.push_back (std::make_unique<AudioParameterFloat> (
         ParameterID { TLMParams::dtime, 1 }, "Delay Time",
-        NormalisableRange<float> (80.0f, 800.0f, 1.0f), 360.0f));
-    knob (TLMParams::dmix, "Delay Mix",      1.5f);
-    knob (TLMParams::dfb,  "Delay Repeats",  4.5f);
+        NormalisableRange<float> (80.0f, 800.0f, 1.0f), 340.0f));
+    knob (TLMParams::dmix, "Delay Mix",      1.0f);
+    knob (TLMParams::dfb,  "Delay Repeats",  3.0f);
 
     // Reverb pedal
     sw   (TLMParams::reverbOn, "Reverb On",   true);
     knob (TLMParams::reverb,   "Reverb",      3.0f);
-    knob (TLMParams::rsize,    "Reverb Size", 3.4f);
+    knob (TLMParams::rsize,    "Reverb Size", 4.0f);
     knob (TLMParams::rdamp,    "Reverb Damp", 6.0f);
 
     // v0.17: amp tremolo + spring, tube/warmth polish, RTN blend.
@@ -1864,7 +1880,7 @@ void TLMAmpAudioProcessor::loadIrFile (const juce::File& file)
 }
 
 bool TLMAmpAudioProcessor::loadIrBuffer (juce::AudioBuffer<float>& irBuf, double irSampleRate,
-                                         const juce::String& name)
+                                         const juce::String& name, float trimDb)
 {
     const int len = irBuf.getNumSamples();
 
@@ -1913,8 +1929,12 @@ bool TLMAmpAudioProcessor::loadIrBuffer (juce::AudioBuffer<float>& irBuf, double
     const float normGain = energy > 0.0
         ? juce::jlimit (0.1f, 4.0f, (float) (1.0 / std::sqrt (energy)))
         : 1.0f;
-    for (auto& x : trimL) x *= normGain;
-    for (auto& x : trimR) x *= normGain;
+    // v0.17.8: per-IR level trim AFTER energy normalisation (a pre-gain
+    // would be cancelled by the normaliser), so appended factory IRs
+    // sit at a similar level. Original five IRs trim 0 - unchanged.
+    const float totalGain = normGain * std::pow (10.0f, trimDb / 20.0f);
+    for (auto& x : trimL) x *= totalGain;
+    for (auto& x : trimR) x *= totalGain;
 
     if (! cabConv.loadIr (trimL.data(), trimR.data(), trimLen, preparedMaxBlock))
     {
@@ -1930,13 +1950,14 @@ bool TLMAmpAudioProcessor::loadIrBuffer (juce::AudioBuffer<float>& irBuf, double
     return true;
 }
 
-// v0.17.6 factory cab IRs, embedded via BinaryData. Opt-in only:
-// index 0 (Modelled, the default) never touches the v0.17.5 sound.
+// v0.17.6 factory cab IRs, embedded via BinaryData. Index 0 is
+// Modelled (built-in cab); since v0.17.7 the fresh-instance default
+// is index 2 (Darwin 2x12), Sam's ear-test choice.
 // 1-3: Darwin's Cat modelled size set (CC BY 4.0, credit in
 // NOTICES.md + About). 4-5: Jester Dyne real 4x12 captures (CC0).
 void TLMAmpAudioProcessor::applyCabIrSelection (int index)
 {
-    index = juce::jlimit (0, 5, index);
+    index = juce::jlimit (0, 19, index);
     if (index == 0)
     {
         if (factoryIrIndex > 0)
@@ -1944,13 +1965,33 @@ void TLMAmpAudioProcessor::applyCabIrSelection (int index)
         factoryIrIndex = 0;
         return;
     }
-    struct FactoryIr { const char* data; int size; const char* name; };
-    static const FactoryIr factoryIrs[5] = {
+    struct FactoryIr { const char* data; int size; const char* name; float gainDb = 0.0f; };
+    static const FactoryIr factoryIrs[19] = {
         { BinaryData::cabirdarwin1x12_wav,        BinaryData::cabirdarwin1x12_wavSize,        "Darwin 1x12" },
         { BinaryData::cabirdarwin2x12_wav,        BinaryData::cabirdarwin2x12_wavSize,        "Darwin 2x12" },
         { BinaryData::cabirdarwin4x12_wav,        BinaryData::cabirdarwin4x12_wavSize,        "Darwin 4x12" },
         { BinaryData::cabirjesteremerald4x12_wav, BinaryData::cabirjesteremerald4x12_wavSize, "Emerald 4x12" },
         { BinaryData::cabirjesterbrutal4x12_wav,  BinaryData::cabirjesterbrutal4x12_wavSize,  "Brutal 4x12" },
+        // v0.17.8 appended IRs (Sam approved 2026-12-23). Darwin open-back
+        // size set + British 2x12 real capture mixes: Darwin's Cat CC BY 4.0.
+        // Emerald e606 / Brutal blend+classic: Jester Dyne CC0.
+        { BinaryData::cabirdarwin1x10open_wav,    BinaryData::cabirdarwin1x10open_wavSize,    "Darwin 1x10 Open", 2.0f },
+        { BinaryData::cabirdarwin2x10open_wav,    BinaryData::cabirdarwin2x10open_wavSize,    "Darwin 2x10 Open", 2.5f },
+        { BinaryData::cabirdarwin1x12open_wav,    BinaryData::cabirdarwin1x12open_wavSize,    "Darwin 1x12 Open", 1.5f },
+        { BinaryData::cabirdarwin2x12open_wav,    BinaryData::cabirdarwin2x12open_wavSize,    "Darwin 2x12 Open", 5.0f },
+        { BinaryData::cabirbritish2x12_wav,       BinaryData::cabirbritish2x12_wavSize,       "British 2x12" },
+        { BinaryData::cabirbritish2x12air_wav,    BinaryData::cabirbritish2x12air_wavSize,    "British 2x12 Air", 0.5f },
+        { BinaryData::cabirjesteremerald4x12e606_wav,    BinaryData::cabirjesteremerald4x12e606_wavSize,    "Emerald 4x12 e606", 1.0f },
+        { BinaryData::cabirjesterbrutal4x12blend_wav,    BinaryData::cabirjesterbrutal4x12blend_wavSize,    "Brutal 4x12 Blend" },
+        { BinaryData::cabirjesterbrutal4x12classic_wav,  BinaryData::cabirjesterbrutal4x12classic_wavSize,  "Brutal 4x12 Classic", 2.0f },
+        // Second wave: Darwin blues variants (CC BY), Emerald bright
+        // (Jester CC0), Adventure Kid recorded cabs (CC BY 4.0, 44.1k -
+        // loadIrBuffer resamples to host rate).
+        { BinaryData::cabirdarwin1x10shack_wav,   BinaryData::cabirdarwin1x10shack_wavSize,   "Darwin 1x10 Shack", 1.0f },
+        { BinaryData::cabirdarwin2x12slide_wav,   BinaryData::cabirdarwin2x12slide_wavSize,   "Darwin 2x12 Slide", 1.0f },
+        { BinaryData::cabirjesteremerald4x12bright_wav, BinaryData::cabirjesteremerald4x12bright_wavSize, "Emerald 4x12 Bright", 1.0f },
+        { BinaryData::cabiradventurecab_wav,      BinaryData::cabiradventurecab_wavSize,      "Adventure Cab", 0.0f },
+        { BinaryData::cabirvintageukcab_wav,      BinaryData::cabirvintageukcab_wavSize,      "Vintage UK Cab", -4.0f },
     };
     const auto& fir = factoryIrs[index - 1];
     auto stream = std::make_unique<juce::MemoryInputStream> (fir.data, (size_t) fir.size, false);
@@ -1968,7 +2009,7 @@ void TLMAmpAudioProcessor::applyCabIrSelection (int index)
 
     apvts.state.removeProperty ("irPath", nullptr);   // factory IRs recall via cab_ir
     irPath.clear();
-    if (loadIrBuffer (irBuf, irSampleRate, fir.name))
+    if (loadIrBuffer (irBuf, irSampleRate, fir.name, fir.gainDb))
     {
         factoryIrIndex = index;
         factoryIrLoadedAtRate = sampleRate > 0.0 ? sampleRate : 48000.0;
@@ -2075,7 +2116,17 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
         {
+            // v0.17.7: a state saved before cab_ir existed (pre-v0.17.6)
+            // was heard through the Modelled cab - keep it that way
+            // instead of inheriting the new Darwin 2x12 default.
+            bool stateHasCabIr = false;
+            for (auto* child : xml->getChildIterator())
+                if (child->getStringAttribute ("id") == TLMParams::cabIr)
+                    stateHasCabIr = true;
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            if (! stateHasCabIr)
+                if (auto* prm = apvts.getParameter (TLMParams::cabIr))
+                    prm->setValueNotifyingHost (prm->convertTo0to1 (0.0f));
             headLock = (bool) apvts.state.getProperty ("headLock", false);
             // v0.17.3: saved editor size; absent (old state) keeps the
             // 70% default (v0.17.4). Snapped to a step, so junk values

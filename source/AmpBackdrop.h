@@ -1364,7 +1364,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.17.6", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.8", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -1379,7 +1379,7 @@ private:
         g.setFont (F::makeFont (10.5f, false));
         g.drawText ("Built with JUCE " + juce::String (juce::CharPointer_UTF8 ("\xc2\xb7")) + " NAM engine: NeuralAmpModelerCore (MIT)",
                     juce::Rectangle<int> (p.getX() + 20, p.getY() + 232, p.getWidth() - 40, 18), juce::Justification::centred, false);
-        g.drawText ("Cab IRs: Darwin's Cat (CC BY 4.0) - Jester Dyne (CC0)",
+        g.drawText ("Cab IRs: Darwin's Cat + Adventure Kid (CC BY 4.0), Jester Dyne (CC0)",
                     juce::Rectangle<int> (p.getX() + 20, p.getY() + 248, p.getWidth() - 40, 16), juce::Justification::centred, false);
 
         // Sam's line, small, with a tiny hand-drawn Myanmar flag (drawn in

@@ -95,8 +95,8 @@ namespace TLMParams
     // v0.17.6: cabinet size (0 = 1x12, 1 = 2x12 default, 2 = 4x12).
     // Modelled cabinet-body voicing; 2x12 is exactly the v0.17.5 sound.
     inline constexpr const char* cabSize   = "cab_size";
-    // v0.17.6: factory cab IR choice (0 = Modelled, the default and
-    // the exact v0.17.5 sound; 1-3 Darwin's Cat CC BY size set,
+    // v0.17.6: factory cab IR choice (0 = Modelled; 1-3 Darwin's
+    // Cat CC BY size set, 2 = Darwin 2x12 is the v0.17.7 default,
     // 4-5 Jester Dyne CC0 4x12 captures). Opt-in only.
     inline constexpr const char* cabIr     = "cab_ir";
 
@@ -300,7 +300,7 @@ public:
     // network on the built-in path and is also applied on the NAM path (amp + IR cab).
     void loadIrFile (const juce::File& file);
     void clearIr();
-    // v0.17.6 factory cab IRs (embedded, opt-in via cab_ir param).
+    // v0.17.6 factory cab IRs (embedded, selected via cab_ir param).
     // Message thread only. Index 0 = Modelled (no factory IR).
     void applyCabIrSelection (int index);
     int getFactoryIrIndex() const { return factoryIrIndex; }
@@ -397,7 +397,7 @@ private:
     void updateLatency();
     void captureTuner (const juce::AudioBuffer<float>& buffer);
     bool loadIrBuffer (juce::AudioBuffer<float>& irBuf, double irSampleRate,
-                       const juce::String& name);   // shared IR conditioning
+                       const juce::String& name, float trimDb = 0.0f);   // shared IR conditioning
     void processGate (float* x, int numSamples);
 
     using Coeffs     = juce::dsp::IIR::Coefficients<float>;
