@@ -15,6 +15,20 @@ jobs:
           key: macos-deps-${{ hashFiles('CMakeLists.txt') }}
       - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release -j 4
+      # pluginval: external validation tool only (GPLv3, run as a separate
+      # process; no pluginval code is part of TLM Amp).
+      # Gate: strictness 5 must pass. Target: strictness 8 (documented in
+      # the log; failures at 8 are reported, not silently lowered).
+      - name: Validate with pluginval + auval
+        run: |
+          A=build/TLMAmp_artefacts/Release
+          curl -L -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
+          unzip -o pluginval.zip
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate "$A/VST3/TLM AMP.vst3" || exit 1
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate "$A/VST3/TLM AMP.vst3" || echo "pluginval strictness 8 reported issues (see log above) - gate is level 5"
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$A/AU/TLM AMP.component" ~/Library/Audio/Plug-Ins/Components/
+          auval -v aufx Tlma Tlmx || echo "auval reported issues (see log above)"
       - name: Package
         run: |
           mkdir -p dist
