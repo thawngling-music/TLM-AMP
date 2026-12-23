@@ -3,7 +3,7 @@
 TLM Amp includes the following open-source components. All are permissive (MIT / BSD-3-Clause / CC0 / CC BY 4.0); no GPL code is included.
 
 - JUCE 8.0.4 (AGPLv3 / commercial dual licence - a commercial JUCE licence is required before any closed-source public release; see juce.com)
-- NeuralAmpModelerCore v0.5.4 (MIT)
+- NeuralAmpModelerCore v0.6.2 (MIT)
 - Signalsmith DSP (MIT)
 - chowdsp_wdf (BSD-3-Clause)
 - FFTConvolver (MIT)
@@ -174,7 +174,7 @@ SOFTWARE.
 
 ## NeuralAmpModelerCore
 
-NeuralAmpModelerCore (github.com/sdatkinson/NeuralAmpModelerCore), pinned v0.5.4.
+NeuralAmpModelerCore (github.com/sdatkinson/NeuralAmpModelerCore), pinned v0.6.2 (commit c52bc01c510fefeb466b674a6f4441719f690177).
 
 MIT License
 

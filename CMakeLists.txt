@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.17.10)
+project(TLMAmp VERSION 0.17.11)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +22,7 @@ FetchContent_Declare(JUCE
 # so SOURCE_SUBDIR points to a folder that has no CMakeLists.txt.
 FetchContent_Declare(NAMCore
     GIT_REPOSITORY https://github.com/sdatkinson/NeuralAmpModelerCore.git
-    GIT_TAG v0.5.4
+    GIT_TAG v0.6.2
     GIT_SHALLOW ON
     SOURCE_SUBDIR tlm_no_cmake_here)
 
