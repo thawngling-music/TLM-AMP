@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.17.6)
+project(TLMAmp VERSION 0.17.8)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -144,7 +144,21 @@ juce_add_binary_data(TLMImages
         source/cab-ir-darwin-2x12.wav
         source/cab-ir-darwin-4x12.wav
         source/cab-ir-jester-emerald-4x12.wav
-        source/cab-ir-jester-brutal-4x12.wav)
+        source/cab-ir-jester-brutal-4x12.wav
+        source/cab-ir-darwin-1x10-open.wav
+        source/cab-ir-darwin-2x10-open.wav
+        source/cab-ir-darwin-1x12-open.wav
+        source/cab-ir-darwin-2x12-open.wav
+        source/cab-ir-british-2x12.wav
+        source/cab-ir-british-2x12-air.wav
+        source/cab-ir-jester-emerald-4x12-e606.wav
+        source/cab-ir-jester-brutal-4x12-blend.wav
+        source/cab-ir-jester-brutal-4x12-classic.wav
+        source/cab-ir-darwin-1x10-shack.wav
+        source/cab-ir-darwin-2x12-slide.wav
+        source/cab-ir-jester-emerald-4x12-bright.wav
+        source/cab-ir-adventure-cab.wav
+        source/cab-ir-vintage-uk-cab.wav)
 
 target_sources(TLMAmp PRIVATE
     source/PluginProcessor.cpp

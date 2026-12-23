@@ -231,7 +231,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Factory cab IRs (v0.17.6, opt-in)
+## Factory cab IRs (v0.17.6, expanded v0.17.8)
 
 IR: Darwin's Cat, darwinscat.com — the Darwin 1x12 / 2x12 / 4x12
 factory cab IRs (source files blues-02-1x12-soul.wav,
@@ -247,3 +247,32 @@ The Emerald 4x12 / Brutal 4x12 factory cab IRs (source files
 Karschewski, Jester Dyne Productions) are licensed under CC0 1.0
 (public domain dedication), https://creativecommons.org/publicdomain/zero/1.0/
 — renamed for bundling, audio unchanged.
+
+v0.17.8 additions, same licences and credit: Darwin 1x10 Open /
+2x10 Open / 1x12 Open / 2x12 Open (source files 1x10-open.wav,
+2x10-open.wav, 1x12-open.wav, 2x12-open.wav from the Darwin's Cat
+Guitar Cab Builder IR archives v1.1) and British 2x12 / British
+2x12 Air (source files 02-dark-matter.wav / 08-accretion-gap.wav
+from Darwin's Cat's own open-back 2x12 cabinet capture set,
+LICENSE.txt in that archive verified CC BY 4.0 on 2026-12-23) —
+Darwin's Cat, darwinscat.com, CC BY 4.0, renamed for bundling
+(no cabinet manufacturer name is used in the UI), audio unchanged.
+
+Emerald 4x12 e606 / Brutal 4x12 Blend / Brutal 4x12 Classic
+(source files 4_Pesto_Paladin_48.wav from Jester's Emerald Pack,
+4_Kaiju_Tamer.wav and 1_Cookie_Monster.wav from Jester's Brutal
+Pack, by Bastian Karschewski, Jester Dyne Productions) — CC0 1.0,
+renamed for bundling, audio unchanged.
+
+Second wave (v0.17.8): Darwin 1x10 Shack / 2x12 Slide (source
+files blues-09-1x10-shack.wav / blues-08-2x12-slide.wav, Darwin's
+Cat CC BY 4.0) and Emerald 4x12 Bright (1_Nacho_Guacamole_48.wav,
+Jester Dyne CC0), renamed, audio unchanged.
+
+Adventure Cab / Vintage UK Cab: impulse responses by Adventure
+Kid (Kristoffer Ekstrand), adventurekid.se, from the AK-SPKRS
+pack (source files AK-SPKRS_006.wav and
+VintageUk/AK-SPKRS_VinUk_002.wav), licensed under the Creative
+Commons Attribution 4.0 International licence (CC BY 4.0),
+https://creativecommons.org/licenses/by/4.0/ — renamed for
+bundling, audio unchanged (44.1 kHz, resampled at load).
