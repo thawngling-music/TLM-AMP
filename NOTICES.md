@@ -1,8 +1,8 @@
-# Third-party notices — TLM Amp v0.17
+# Third-party notices — TLM Amp v0.17.10
 
 TLM Amp includes the following open-source components. All are permissive (MIT / BSD-3-Clause / CC0 / CC BY 4.0); no GPL code is included.
 
-- JUCE 8.0.4 (ISC/GPLv3 dual - used under ISC terms for this build configuration; see juce.com)
+- JUCE 8.0.4 (AGPLv3 / commercial dual licence - a commercial JUCE licence is required before any closed-source public release; see juce.com)
 - NeuralAmpModelerCore v0.5.4 (MIT)
 - Signalsmith DSP (MIT)
 - chowdsp_wdf (BSD-3-Clause)
@@ -11,6 +11,10 @@ TLM Amp includes the following open-source components. All are permissive (MIT /
 - cycfi Q (MIT)
 - cycfi infra (MIT)
 - Airwindows Tube / PurestWarm2 / Verbity2 DSP cores (MIT)
+- r8brain-free-src (MIT) — NAM sample-rate conversion, vendored in source/vendor/r8brain/
+- CloudSeedCore (MIT, Ghost Note Audio) — HALL reverb core, vendored in source/vendor/cloudseed/
+- DaisySP MIT core (Electrosmith) — autowah/phaser/flanger/pitch modules only, vendored in source/vendor/daisysp/ (the LGPL submodule is NOT included)
+- Velvet Drive gain-stage model weights (BSD-3-Clause, jatinchowdhury18) — embedded in source/VelvetModels.h, running on RTNeural
 
 ## Signalsmith DSP
 
@@ -196,9 +200,18 @@ SOFTWARE.
 
 ## JUCE
 
-JUCE 8.0.4 (juce.com), dual-licensed ISC / GPLv3; TLM Amp uses it under the
-ISC terms for this build configuration. Full licence text ships with the
-JUCE distribution (LICENSE.md) fetched at build time.
+JUCE 8.0.4 (juce.com) is dual-licensed AGPLv3 / commercial (some modules
+ISC). TLM Amp is currently developed under the AGPLv3 terms; a commercial
+JUCE licence must be obtained before any closed-source public/commercial
+release. Full licence text ships with the JUCE distribution (LICENSE.md)
+fetched at build time.
+
+## Eigen (via NeuralAmpModelerCore)
+
+NeuralAmpModelerCore bundles Eigen (Dependencies/eigen), used header-only
+by the NAM engine. Eigen is licensed under the Mozilla Public License 2.0
+(MPL2); source is available from https://eigen.tuxfamily.org and in the
+NeuralAmpModelerCore repository. No Eigen files were modified.
 
 
 ## Factory High Gain capture
@@ -276,3 +289,142 @@ VintageUk/AK-SPKRS_VinUk_002.wav), licensed under the Creative
 Commons Attribution 4.0 International licence (CC BY 4.0),
 https://creativecommons.org/licenses/by/4.0/ — renamed for
 bundling, audio unchanged (44.1 kHz, resampled at load).
+
+## r8brain-free-src (v0.17.10)
+
+Used for NAM model sample-rate conversion (host rate <-> model
+training rate). Vendored headers in `source/vendor/r8brain/`
+(including `fft/fft4g.h`, Takuya OOURA's FFT, modified and used with
+permission granted by its licence, per the header notice).
+
+MIT License
+
+Copyright (c) 2013-2026 Aleksey Vaneev
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+## CloudSeedCore (v0.17.10, HALL reverb)
+
+The HALL reverb core is CloudSeedCore by Ghost Note Audio
+(https://github.com/GhostNoteAudio/CloudSeedCore), vendored in
+`source/vendor/cloudseed/`. TLM Amp's UI name for it is HALL; no
+endorsement by Ghost Note Audio is implied. Small portability
+patches were made to the vendored copy (strcpy_s -> snprintf,
+std::sinf/sqrtf/expf -> sinf/sqrtf/expf); the DSP is unchanged.
+
+MIT License
+
+Copyright (c) 2024 Ghost Note Audio
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+## DaisySP MIT core (v0.17.10, AUTOWAH / PHASER / FLANGER / PITCH)
+
+Individual MIT-core modules only (autowah, phaser, flanger,
+pitchshifter + phasor/delayline/dsp utilities), vendored in
+`source/vendor/daisysp/`. The DaisySP-LGPL submodule is NOT
+included, not initialised, and no LGPL code is used.
+
+DaisySP, copyright (c) 2020 Electrosmith, Corp.
+Published under the MIT license (full text in
+`source/vendor/daisysp/LICENSE`, which also carries the MIT notices
+for Plaits, copyright 2016 Emilie Gillet, and Soundpipe, copyright
+2015 Paul Batchelor, portions included in the DaisySP core).
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+## Velvet Drive model weights (v0.17.10)
+
+The VELVET DRIVE gain stage uses five small GRU model weight sets
+(gain steps 0/25/50/75/100) from a BSD-3-Clause licensed model
+training repository by jatinchowdhury18, converted from JSON and
+embedded in `source/VelvetModels.h`, running on RTNeural (above)
+with TLM's own input/tone/output stages. No chowdsp_utils (GPLv3)
+code is included. The original product names are not used in the
+UI or file names, and no endorsement is implied.
+
+BSD 3-Clause License
+
+Copyright (c) 2020, jatinchowdhury18
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## Own DSP (v0.17.10)
+
+PLATE (figure-of-eight tank plate in the topology published by
+J. Dattorro, JAES 45(9), 1997 — published delay lengths/gains,
+TLM's own code), power-amp sag/bias/speaker-load, and the
+K-weighted loudness meter are TLM's own implementations; no
+third-party code.
