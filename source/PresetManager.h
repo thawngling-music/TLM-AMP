@@ -89,6 +89,8 @@ public:
         state.removeProperty ("windowScale", nullptr);    // v0.17.3: window size is a session setting too
         state.removeProperty ("inputCalibDb", nullptr);   // v0.17.5: input calibration belongs to the interface/guitar, not a preset
         state.removeProperty ("crimsonLegacy", nullptr);  // v0.17.5: Crimson voicing A/B is a session setting too
+        for (auto* k : { "tunerLive", "tunerSpeaker", "tunerRef", "tunerShowHz" })
+            state.removeProperty (k, nullptr);             // v0.17.9: tuner prefs are session settings
         // NOTE: "factoryNam" IS kept - a preset that uses the bundled
         // Factory High Gain capture should recall it anywhere.
         state.setProperty (TLMParams::ampLayoutKey, TLMParams::currentAmpLayout, nullptr);   // v0.6: this file uses the 3-head layout
@@ -148,6 +150,8 @@ public:
         proc.apvts.state.removeProperty ("crimsonLegacy", nullptr);
         proc.apvts.state.removeProperty ("windowScale", nullptr);
         proc.apvts.state.removeProperty ("headLock", nullptr);
+        for (auto* k : { "tunerLive", "tunerSpeaker", "tunerRef", "tunerShowHz" })
+            proc.apvts.state.removeProperty (k, nullptr);  // v0.17.9: tuner prefs survive preset loads
         proc.apvts.state.setProperty ("presetName", e.name, nullptr);
         proc.migrateLegacyVoice();       // v0.6: pre-v0.6 preset files store a 6-head voice index
         proc.migrateLegacyEq();          // v0.17.2: old 4-band EQ + HP/LP -> 8-band EQ

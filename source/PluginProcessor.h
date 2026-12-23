@@ -145,6 +145,8 @@ namespace TLMParams
     inline constexpr const char* tremDepth = "trem_depth";   // knob 0..10
     inline constexpr const char* springOn  = "spring_on";
     inline constexpr const char* springMix = "spring_mix";   // knob 0..10
+    inline constexpr const char* springHp  = "spring_hp";    // Hz 40..400, default 40 = fully open (v0.17.9)
+    inline constexpr const char* springLp  = "spring_lp";    // Hz 2000..12000, default 12000 = fully open
     inline constexpr const char* tubeAmt   = "tube_amt";     // knob 0..10, default 0 = bypassed
     inline constexpr const char* warmthAmt = "warmth_amt";   // knob 0..10, default 0 = bypassed
     inline constexpr const char* rtnBlend  = "rtn_blend";    // knob 0..10, 0 = model A, 10 = model B
@@ -175,7 +177,7 @@ namespace TLMParams
     // project version (JucePlugin_VersionString); this constant is the
     // processor-side copy so DSP code / tests can name the version too.
     // Parent: bump CMakeLists project(TLMAmp VERSION 0.17.5) to match.
-    inline constexpr const char* versionString = "0.17.5";
+    inline constexpr const char* versionString = "0.17.9";
 
     inline constexpr int numAmpModels = 3;
     inline constexpr const char* ampModelNames[numAmpModels] =
@@ -375,16 +377,33 @@ public:
     double getWindowScale() const { return windowScale; }
     void setWindowScale (double scale);   // snaps to the nearest step
 
-    // Tuner: while on, the output is muted and the raw input is tapped into a ring buffer for the editor.
+    // Tuner (v0.17.9 Variant C): while capture is on, the raw input is
+    // tapped into a ring buffer for the editor. Output mute is separate:
+    // the editor mutes only while the tuner card is open with the speaker
+    // toggle off and Live Tuner off. Live Tuner keeps capture running
+    // (bottom-bar indicator) with sound passing.
     static constexpr int tunerBufSize = 8192;
     void setTunerOn (bool on) { tunerOn = on; }
     bool isTunerOn() const { return tunerOn.load(); }
+    void setTunerMuted (bool m) { tunerMuted = m; }
+    bool isTunerMuted() const { return tunerMuted.load(); }
+    void setTunerLive (bool on) { tunerLive = on; }
+    bool isTunerLive() const { return tunerLive.load(); }
+    void setTunerSpeaker (bool on) { tunerSpeaker = on; }
+    bool isTunerSpeaker() const { return tunerSpeaker.load(); }
+    void setTunerRef (float r) { tunerRef = juce::jlimit (432.0f, 445.0f, r); }
+    float getTunerRef() const { return tunerRef.load(); }
+    void setTunerShowHz (bool h) { tunerShowHz = h; }
+    bool isTunerShowHz() const { return tunerShowHz.load(); }
     double getCurrentSampleRate() const { return currentSR.load(); }
     void copyTunerSamples (float* dest, int n) const;
 
     juce::AudioProcessorValueTreeState apvts;
+    // Combined (max-of-channels) levels for the slim monochrome
+    // indicators beside the corner INPUT/OUTPUT knobs (Sam: no
+    // L/R split). inLevel is calibrated, outLevel post-trim true.
     std::atomic<float> outLevel { 0.0f };
-    std::atomic<float> inLevel { 0.0f };   // v0.17: input meter
+    std::atomic<float> inLevel { 0.0f };
 
     // v0.13: compressor gain reduction in dB (smoothed estimate measured
     // around the compressor in processBlock) for the pedal's LED meter row.
@@ -417,7 +436,7 @@ private:
              chorusOn, chorus, chorusRate, chorusDepth,
              delayOn, dtime, dmix, dfb,
              reverbOn, reverb, rsize, rdamp,
-             tremOn, tremRate, tremDepth, springOn, springMix, tubeAmt, warmthAmt, rtnBlend,
+             tremOn, tremRate, tremDepth, springOn, springMix, springHp, springLp, tubeAmt, warmthAmt, rtnBlend,
              doublerOn, doublerMix, doublerDetune, doublerWidth,
              envOn, envSens, envFreq, envReso,
              octOn, octMix, octTone, octLevel,
@@ -448,6 +467,11 @@ private:
     std::array<int, 5> pedalOrder { 0, 1, 2, 3, 4 };   // v0.17.1 visual pedal order (drive..reverb)
     double windowScale = 0.7;   // v0.17.4 editor size step (Sam's default: 70%)
     std::atomic<bool> tunerOn { false };
+    std::atomic<bool> tunerMuted { false };    // v0.17.9: card open + speaker off + live off
+    std::atomic<bool> tunerLive { false };     // v0.17.9: bottom-bar live indicator
+    std::atomic<bool> tunerSpeaker { false };  // v0.17.9: speaker toggle on the tuner card
+    std::atomic<float> tunerRef { 440.0f };    // v0.17.9: A4 reference 432..445
+    std::atomic<bool> tunerShowHz { false };   // v0.17.9: Cents|Hz readout choice
     std::array<std::atomic<float>, tunerBufSize> tunerBuf {};
     std::atomic<int> tunerWrite { 0 };
 
@@ -522,8 +546,14 @@ private:
     // Env/octaver are mono algorithms, so the stereo block runs one
     // instance per channel.
     tlm17::Doubler doublerFx;
-    tlm17::EnvelopeFilter envFxL, envFxR;
-    tlm17::Octaver octFxL, octFxR;
+    // v0.17.9: ENV FILTER + OCTAVER removed (Sam) - their parameters stay
+    // in the APVTS (hidden) so old presets/projects load cleanly, but no
+    // audio runs through them any more.
+    // v0.17.9 spring wet-path EQ: one HP + one LP biquad per channel,
+    // bypassed individually at the fully-open defaults (bit-identical).
+    Filter springHpL, springHpR, springLpL, springLpR;
+    float lastSpringHp = 1e9f, lastSpringLp = 1e9f;
+    juce::SmoothedValue<float> springHpSmooth, springLpSmooth;   // log-Hz smoothing, no zipper
     juce::AudioBuffer<float> rtnScratch, springScratchL, springScratchR, monoScratchR;
     float lastToneBass = 1e9f, lastToneMid = 1e9f, lastToneTreble = 1e9f;
     // v0.17 RTNeural models A/B

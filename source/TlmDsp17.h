@@ -19,6 +19,8 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <vector>
 
 #include "rates.h"                    // Signalsmith DSP (MIT)
@@ -517,38 +519,75 @@ struct Oversampler
 // Stereo partitioned convolution for the cab IR, via FFTConvolver (MIT).
 // Zero added latency (the library buffers internally); arbitrary block
 // sizes. IR loading/resampling/normalising is the caller's job.
+//
+// THREAD SAFETY (v0.17.9 crash fix): preset loads run on the message
+// thread and every factory preset swaps the cab IR, while process()
+// runs on the audio thread. The old code re-initialised the SAME
+// FFTConvolver objects in loadIr() - reallocating their internal
+// buffers under the audio thread - so rapid preset switching in the
+// standalone could crash (use-after-free inside FFTConvolver).
+// Now each IR is built into a fresh Engine off to the side and
+// swapped in under a mutex; process() try-locks and passes the
+// signal dry for at most a block or two during a swap, and the old
+// engine is destroyed on the loading thread after the swap, never
+// while the audio thread can still reach it.
 struct CabConvolver
 {
-    fftconvolver::FFTConvolver convL, convR;
-    bool loaded = false;
-    std::vector<float> scratch;
-
     bool loadIr (const float* irL, const float* irR, int irLen, int blockSize)
     {
+        auto fresh = std::make_unique<Engine>();
         const size_t block = (size_t) std::max (64, std::min (1024, blockSize));
-        const bool okL = convL.init (block, irL, (size_t) irLen);
-        const bool okR = convR.init (block, irR != nullptr ? irR : irL, (size_t) irLen);
-        loaded = okL && okR;
-        return loaded;
+        const bool okL = fresh->convL.init (block, irL, (size_t) irLen);
+        const bool okR = fresh->convR.init (block, irR != nullptr ? irR : irL, (size_t) irLen);
+        if (! (okL && okR))
+            return false;
+        fresh->scratch.assign ((size_t) std::max (8192, blockSize), 0.0f);
+
+        std::unique_ptr<Engine> old;
+        {
+            const std::lock_guard<std::mutex> guard (swapMutex);
+            old = std::move (active);
+            active = std::move (fresh);
+        }
+        return true;   // old engine destroyed here, on the loading thread
     }
 
-    void clear() { convL.reset(); convR.reset(); loaded = false; }
+    void clear()
+    {
+        std::unique_ptr<Engine> old;
+        {
+            const std::lock_guard<std::mutex> guard (swapMutex);
+            old = std::move (active);
+        }
+    }
+
     int latencySamples() const { return 0; }
 
     void process (float* left, float* right, int n)
     {
-        if (! loaded)
-            return;
-        if ((int) scratch.size() < n)
-            scratch.assign ((size_t) n, 0.0f);
-        std::memcpy (scratch.data(), left, sizeof (float) * (size_t) n);
-        convL.process (scratch.data(), left, (size_t) n);
+        std::unique_lock<std::mutex> guard (swapMutex, std::try_to_lock);
+        if (! guard.owns_lock() || active == nullptr)
+            return;   // mid-swap: one dry block beats a crash
+        if ((int) active->scratch.size() < n)
+            active->scratch.assign ((size_t) n, 0.0f);
+        std::memcpy (active->scratch.data(), left, sizeof (float) * (size_t) n);
+        active->convL.process (active->scratch.data(), left, (size_t) n);
         if (right != nullptr)
         {
-            std::memcpy (scratch.data(), right, sizeof (float) * (size_t) n);
-            convR.process (scratch.data(), right, (size_t) n);
+            std::memcpy (active->scratch.data(), right, sizeof (float) * (size_t) n);
+            active->convR.process (active->scratch.data(), right, (size_t) n);
         }
     }
+
+private:
+    struct Engine
+    {
+        fftconvolver::FFTConvolver convL, convR;
+        std::vector<float> scratch;
+    };
+
+    std::mutex swapMutex;
+    std::unique_ptr<Engine> active;
 };
 
 } // namespace tlm17

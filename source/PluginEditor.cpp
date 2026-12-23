@@ -96,28 +96,26 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     using Spec = PedalComponent::Spec;
     const std::vector<Spec> specs
     {
-        // v0.15: code-drawn compact stompboxes in the Asato language -
-        // cream bodies, teal knobs, gold switches; each pedal's bottom
-        // plate carries its own pattern in its own colour (plate,
-        // plateKind). The printed name is the Spec name; the bypass LED
-        // colour is spec.band (orange on the Overdrive, blue elsewhere).
-        // bodyIndex (i + 1) keeps each pedal's rendered artwork: the
-        // artwork set was rendered gate-first, and the gate body (0) is
-        // simply unused now.
-        { "OVERDRIVE", juce::Colour (0xffa85c3a), 1, juce::Colour (0xffff8c3a),
-          TLMParams::driveOn, { TLMParams::drive, TLMParams::driveTone, TLMParams::driveLevel }, { "GAIN", "TONE", "VOLUME" }, false },
+        // v0.17.9 (Sam): the five pedals join the FXS colourful
+        // realistic language - saturated enamel body per effect
+        // (TLM's own shades), black knobs with white ticks/pointers,
+        // LED dot, white line-art, metal footswitch, name
+        // bottom-left. plate = enamel colour, band = LED colour.
+        // Drag-to-rearrange and all parameters unchanged.
+        { "OVERDRIVE", juce::Colour (0xffd96c1e), 1, juce::Colour (0xffffe08a),
+          TLMParams::driveOn, { TLMParams::drive, TLMParams::driveTone, TLMParams::driveLevel }, { "GAIN", "TONE", "VOLUME" }, false, true },
 
-        { "COMPRESSOR", juce::Colour (0xff7e946e), 2, juce::Colour (0xff5aa2ff),
-          TLMParams::compOn, { TLMParams::comp, TLMParams::compAttack, TLMParams::compLevel }, { "COMP", "ATTACK", "LEVEL" }, true },
+        { "COMPRESSOR", juce::Colour (0xff3f9e63), 2, juce::Colour (0xffa8ffd0),
+          TLMParams::compOn, { TLMParams::comp, TLMParams::compAttack, TLMParams::compLevel }, { "COMP", "ATTACK", "LEVEL" }, true, true },
 
-        { "CHORUS", juce::Colour (0xff607a9c), 3, juce::Colour (0xff5aa2ff),
-          TLMParams::chorusOn, { TLMParams::chorus, TLMParams::chorusRate, TLMParams::chorusDepth }, { "MIX", "RATE", "DEPTH" }, false },
+        { "CHORUS", juce::Colour (0xff5a4fd0), 3, juce::Colour (0xff8ae8ff),
+          TLMParams::chorusOn, { TLMParams::chorus, TLMParams::chorusRate, TLMParams::chorusDepth }, { "MIX", "RATE", "DEPTH" }, false, true },
 
-        { "DELAY", juce::Colour (0xff56704e), 4, juce::Colour (0xff5aa2ff),
-          TLMParams::delayOn, { TLMParams::dtime, TLMParams::dmix, TLMParams::dfb }, { "TIME", "MIX", "REPEATS" }, false },
+        { "DELAY", juce::Colour (0xff0e8a7a), 4, juce::Colour (0xffffd23a),
+          TLMParams::delayOn, { TLMParams::dtime, TLMParams::dmix, TLMParams::dfb }, { "TIME", "MIX", "REPEATS" }, false, true },
 
-        { "REVERB", juce::Colour (0xffb28e60), 5, juce::Colour (0xff5aa2ff),
-          TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" }, false }
+        { "REVERB", juce::Colour (0xffb03a6b), 5, juce::Colour (0xffffc4dd),
+          TLMParams::reverbOn, { TLMParams::reverb, TLMParams::rsize, TLMParams::rdamp }, { "MIX", "SIZE", "DAMP" }, false, true }
     };
 
     for (size_t i = 0; i < specs.size(); ++i)
@@ -126,33 +124,25 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
         addAndMakeVisible (*pedals.back());
     }
 
-    // ---- FXS view units: ENV FILTER -> OCTAVER -> DOUBLER, plus
-    // TREMOLO and SPRING since v0.17.3 (Sam moved them here from the
-    // SETTINGS side panel). UI MOVE ONLY: their audio position (after
-    // the cab, before chorus/delay/reverb) and parameters/defaults are
-    // unchanged, so presets sound identical. Code-drawn bodies, not
-    // draggable; tremolo has 2 knobs, spring 1 (nullptr = no knob).
+    // ---- FXS view units (v0.17.9, Sam): ENV FILTER + OCTAVER removed;
+    // DOUBLER / TREMOLO / SPRING centred and larger. SPRING gains wet
+    // HP/LP knobs (defaults fully open = bit-identical spring).
+    // Code-drawn bodies, not draggable; tremolo has 2 knobs.
     const std::vector<Spec> fxsSpecs
     {
-        { "ENV FILTER", juce::Colour (0xff8a5a8e), 1, juce::Colour (0xff5aa2ff),
-          TLMParams::envOn, { TLMParams::envSens, TLMParams::envFreq, TLMParams::envReso }, { "SENS", "FREQ", "RESO" }, false },
+        { "DOUBLER", juce::Colour (0xff14919b), 3, juce::Colour (0xffffd23a),
+          TLMParams::doublerOn, { TLMParams::doublerMix, TLMParams::doublerDetune, TLMParams::doublerWidth }, { "MIX", "DETUNE", "WIDTH" }, false, true },
 
-        { "OCTAVER", juce::Colour (0xff5a4e7a), 4, juce::Colour (0xff5aa2ff),
-          TLMParams::octOn, { TLMParams::octMix, TLMParams::octTone, TLMParams::octLevel }, { "MIX", "TONE", "LEVEL" }, false },
+        { "TREMOLO", juce::Colour (0xffd94f30), 5, juce::Colour (0xffffe08a),
+          TLMParams::tremOn, { TLMParams::tremRate, TLMParams::tremDepth, nullptr }, { "RATE", "DEPTH", "" }, false, true },
 
-        { "DOUBLER", juce::Colour (0xff4e7a7a), 3, juce::Colour (0xff5aa2ff),
-          TLMParams::doublerOn, { TLMParams::doublerMix, TLMParams::doublerDetune, TLMParams::doublerWidth }, { "MIX", "DETUNE", "WIDTH" }, false },
-
-        { "TREMOLO", juce::Colour (0xff4e7a6a), 5, juce::Colour (0xff5aa2ff),
-          TLMParams::tremOn, { TLMParams::tremRate, TLMParams::tremDepth, nullptr }, { "RATE", "DEPTH", "" }, false },
-
-        { "SPRING", juce::Colour (0xff6a7a9c), 0, juce::Colour (0xff5aa2ff),
-          TLMParams::springOn, { nullptr, nullptr, TLMParams::springMix }, { "", "", "MIX" }, false }
+        { "SPRING", juce::Colour (0xff2e6fd8), 0, juce::Colour (0xffff8a5a),
+          TLMParams::springOn, { TLMParams::springMix, TLMParams::springHp, TLMParams::springLp }, { "MIX", "HP", "LP" }, false, true }
     };
 
     for (size_t i = 0; i < fxsSpecs.size(); ++i)
     {
-        fxsPedals.push_back (std::make_unique<PedalComponent> (processor.apvts, fxsSpecs[i], this, nullptr, 6 + (int) i));
+        fxsPedals.push_back (std::make_unique<PedalComponent> (processor.apvts, fxsSpecs[i], this, nullptr, 8 + (int) i));
         addChildComponent (*fxsPedals.back());   // applyView() reveals them on the FXS view
     }
 
@@ -161,6 +151,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // and height as those pills, visible in every view. Release/depth
     // stay in state for compatibility, not shown.
     setupAmpKnob (gateThreshKnob, TLMParams::gateThresh, gateThreshAtt);
+    gateThreshKnob.getProperties().set ("knob", "clean");   // v0.17.9 reference-style knob
     gateThreshKnob.onValueChange = [this] { refreshGateReadout(); };
     gateOnButton.getProperties().set ("flatBar", 1);   // same pill family as TUNER/SETTINGS
     gateOnButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfff5eeda));
@@ -188,7 +179,12 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // parameters as the head knobs, so both controls stay in sync.
     setupAmpKnob (cornerInputKnob,  TLMParams::input,  cornerInputAtt);
     setupAmpKnob (cornerOutputKnob, TLMParams::output, cornerOutputAtt);
-    for (auto* l : { &cornerInputLabel, &cornerOutputLabel })
+    // v0.17.9 (Sam's reference): clean cream knobs + dB readout under each
+    cornerInputKnob.getProperties().set ("knob", "clean");
+    cornerOutputKnob.getProperties().set ("knob", "clean");
+    cornerInputKnob.onValueChange = [this] { refreshCornerReadouts(); };
+    cornerOutputKnob.onValueChange = [this] { refreshCornerReadouts(); };
+    for (auto* l : { &cornerInputLabel, &cornerOutputLabel, &cornerInputValue, &cornerOutputValue })
     {
         l->setJustificationType (juce::Justification::centred);
         l->setFont (TLMLookAndFeel::makeFont (9.5f, true, 0.18f));
@@ -200,6 +196,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     }
     cornerInputLabel.setText ("INPUT", juce::dontSendNotification);
     cornerOutputLabel.setText ("OUTPUT", juce::dontSendNotification);
+    refreshCornerReadouts();
 
     pedalOrder = processor.getPedalOrder();   // v0.8: restore the saved visual pedal order
     for (auto& ped : pedals)
@@ -360,9 +357,9 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     // ---- v0.13 CAB view: mic columns + room send -------------------------
     setupChoice (micATypeBox, TLMParams::micAType, micATypeAtt);
     setupChoice (micBTypeBox, TLMParams::micBType, micBTypeAtt);
-    // v0.17.6 factory cab IR selector (default Modelled = v0.17.5 sound)
+    // v0.17.6 factory cab IR selector (v0.17.7 default: Darwin 2x12)
     setupChoice (cabIrBox, TLMParams::cabIr, cabIrAtt);
-    cabIrBox.setTooltip ("Factory cab IR - Modelled is the built-in cab; Darwin/Jester IRs are opt-in");
+    cabIrBox.setTooltip ("Factory cab IR - Darwin 2x12 is the default; Modelled is the built-in cab");
     cabIrBox.onChange = [this]
     {
         processor.applyCabIrSelection (juce::jlimit (0, 5, cabIrBox.getSelectedItemIndex()));
@@ -511,18 +508,34 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     irClearButton.onClick = [this] { processor.clearIr(); updateIrDisplay(); };
     irClearButton.setTooltip ("Clear IR - back to the built-in cab");
 
-    // tuner (output is muted while it is on) and stereo/mono switch
+    // tuner (v0.17.9 Variant C card; mute only while the card is open
+    // with speaker + Live both off) and stereo/mono switch
     tunerButton.setClickingTogglesState (true);
-    tunerButton.onClick = [this]
-    {
-        const bool on = tunerButton.getToggleState();
-        processor.setTunerOn (on);
-        tunerDisplay.setVisible (on);
-        haveNote = false;
-        silentFrames = 0;
-        tunerDisplay.setReading (false, 69, 0.0f, 0.0f);
-    };
+    tunerButton.onClick = [this] { refreshTunerState(); };
     addChildComponent (tunerDisplay);
+    addChildComponent (liveIndicator);
+    tunerDisplay.setLive (processor.isTunerLive());
+    tunerDisplay.setSpeaker (processor.isTunerSpeaker());
+    tunerDisplay.setRef (processor.getTunerRef());
+    tunerDisplay.setShowHz (processor.isTunerShowHz(), false);
+    tunerDisplay.onClose = [this]
+    {
+        tunerButton.setToggleState (false, juce::dontSendNotification);
+        refreshTunerState();
+    };
+    tunerDisplay.onLiveChanged = [this] (bool on)
+    {
+        processor.setTunerLive (on);
+        refreshTunerState();
+    };
+    tunerDisplay.onSpeakerChanged = [this] (bool on)
+    {
+        processor.setTunerSpeaker (on);
+        refreshTunerState();
+    };
+    tunerDisplay.onRefChanged = [this] (float r) { processor.setTunerRef (r); };
+    tunerDisplay.onShowHzChanged = [this] (bool h) { processor.setTunerShowHz (h); };
+    refreshTunerState();
 
     modeButton.setClickingTogglesState (true);
     modeAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::stereo, modeButton);
@@ -532,7 +545,8 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     processor.getRtn (1).addChangeListener (this);
 
     // ---- v0.17: meters, A/B compare, preset browser ----------------------
-    addAndMakeVisible (meters);
+    addAndMakeVisible (inIndicator);
+    addAndMakeVisible (outIndicator);
     for (auto* b : { &abButtonA, &abButtonB, &browseButton })
     {
         b->getProperties().set ("flatBar", 1);
@@ -795,7 +809,7 @@ void TLMAmpAudioProcessorEditor::applyView()
         k->setVisible (amp || cab);
     ampNameLabel.setVisible (false);   // v0.16.2: the head names row under the stack carries the name now
     powerSwitch.setVisible (amp || cab);
-    lamp.setVisible (amp || cab);
+    lamp.setVisible (false);   // v0.17.9: LED dot is part of the power button now
     brightSwitch.setVisible (amp || cab);
     layoutAmpControls();
     for (auto& b : headButtons)
@@ -979,6 +993,7 @@ TLMAmpAudioProcessorEditor::~TLMAmpAudioProcessorEditor()
 {
     stopTimer();
     processor.setTunerOn (false);
+    processor.setTunerMuted (false);
     processor.getNam().removeChangeListener (this);
     processor.getRtn (0).removeChangeListener (this);
     processor.getRtn (1).removeChangeListener (this);
@@ -1044,13 +1059,13 @@ void TLMAmpAudioProcessorEditor::layoutAmpControls()
     }
     if (stacked)
     {
-        powerSwitch.setBounds (sc (juce::Rectangle<int> (20, 32).withCentre (AmpLayout::cabPowerCentre())));
+        powerSwitch.setBounds (sc (juce::Rectangle<int> (28, 46).withCentre ({ AmpLayout::cabPowerCentre().x, 136 })));   // v0.17.9 LED + round button
         lamp.setBounds (sc (juce::Rectangle<int> (20, 20).withCentre (AmpLayout::cabLampCentre())));
         brightSwitch.setBounds (sc (juce::Rectangle<int> (16, 28).withCentre (AmpLayout::cabBrightCentre())));
     }
     else
     {
-        powerSwitch.setBounds (sc (juce::Rectangle<int> (30, 44).withCentre (AmpLayout::powerCentre())));
+        powerSwitch.setBounds (sc (juce::Rectangle<int> (36, 54).withCentre ({ AmpLayout::powerCentre().x, 198 })));   // v0.17.9 LED + round button
         lamp.setBounds (sc (juce::Rectangle<int> (28, 28).withCentre (AmpLayout::lampCentre())));
         brightSwitch.setBounds (sc (juce::Rectangle<int> (24, 40).withCentre (AmpLayout::brightCentre())));
     }
@@ -1068,6 +1083,9 @@ void TLMAmpAudioProcessorEditor::resized()
     ampNameLabel.setBounds (sc (juce::Rectangle<int> (102, 16).withCentre ({ AmpLayout::panelKnobCentre (7).x, 308 })));
 
     tunerDisplay.setBounds (sc (layout.tunerRect));
+    // v0.17.9 Live Tuner mini indicator on the bottom black bar (right
+    // side, clear of GATE/TUNER/SETTINGS/LOCK HEAD and A/B centre)
+    liveIndicator.setBounds (sc ({ 1064, layout.bottomBar.getY() + 7, 188, 26 }));
 
     for (size_t i = 0; i < headButtons.size(); ++i)
         headButtons[i].setBounds (sc (AmpLayout::headButton ((int) i)));
@@ -1086,15 +1104,21 @@ void TLMAmpAudioProcessorEditor::resized()
     const int y = 26, h = 30;
     // v0.17.4 (Sam): corner knobs a touch bigger, 34 -> 36 px
     // (centres unchanged; labels nudged down clear of the knob).
-    cornerInputKnob.setBounds  (sc (juce::Rectangle<int> (36, 36).withCentre ({ 42, 37 })));
-    cornerInputLabel.setBounds (sc ({ 10, 56, 64, 13 }));
-    cornerOutputKnob.setBounds  (sc (juce::Rectangle<int> (36, 36).withCentre ({ 1238, 37 })));
-    cornerOutputLabel.setBounds (sc ({ 1206, 56, 64, 13 }));
+    // v0.17.9: clean knobs, enlarged again at Sam's request to 54px
+    // (centres unchanged), dB readout under each, name under readout
+    cornerInputKnob.setBounds  (sc (juce::Rectangle<int> (54, 54).withCentre ({ 42, 31 })));
+    cornerInputValue.setBounds (sc ({ 6, 58, 72, 13 }));
+    cornerInputLabel.setBounds (sc ({ 6, 71, 72, 13 }));
+    cornerOutputKnob.setBounds  (sc (juce::Rectangle<int> (54, 54).withCentre ({ 1238, 31 })));
+    cornerOutputValue.setBounds (sc ({ 1202, 58, 72, 13 }));
+    cornerOutputLabel.setBounds (sc ({ 1202, 71, 72, 13 }));
     {
         const auto cornerFont = TLMLookAndFeel::makeFont (
             juce::jlimit (6.5f, 9.5f, 9.5f * uiScale), true, 0.18f);
         cornerInputLabel.setFont (cornerFont);
         cornerOutputLabel.setFont (cornerFont);
+        cornerInputValue.setFont (cornerFont);
+        cornerOutputValue.setFont (cornerFont);
     }
 
     prevButton.setBounds (sc ({ 140, y, 24, h }));
@@ -1105,14 +1129,20 @@ void TLMAmpAudioProcessorEditor::resized()
     deleteButton.setBounds (sc ({ 510, y, 56, h }));
     browseButton.setBounds (sc ({ 570, y, 66, h }));   // v0.17 preset browser
 
-    namLoadButton.setBounds (sc ({ 668, y, 92, h }));
-    namClearButton.setBounds (sc ({ 764, y, 26, h }));
+    // v0.17.9 (Sam): horizontal IN/OUT meters removed; one slim
+    // monochrome double-line indicator sits beside each corner knob.
+    namLoadButton.setBounds (sc ({ 692, y, 100, h }));
+    namClearButton.setBounds (sc ({ 796, y, 26, h }));
 
-    irLoadButton.setBounds (sc ({ 822, y, 84, h }));
-    irClearButton.setBounds (sc ({ 910, y, 26, h }));
+    irLoadButton.setBounds (sc ({ 842, y, 92, h }));
+    irClearButton.setBounds (sc ({ 938, y, 26, h }));
 
-    meters.setBounds (sc ({ 968, y - 2, 92, h + 4 }));   // v0.17.4 segmented IN/OUT meters (labels beside the bars; ends 1060, clear of STEREO at 1064)
-    modeButton.setBounds (sc ({ 1064, y, 76, h }));
+    modeButton.setBounds (sc ({ 984, y, 84, h }));
+    // indicators: IN right of the INPUT knob (ends x=69), OUT left
+    // of the OUTPUT knob (starts x=1211); clear of the preset row
+    // (140..) and STEREO (ends 1068) at every size.
+    inIndicator.setBounds  (sc ({ 76, 10, 10, 58 }));
+    outIndicator.setBounds (sc ({ 1192, 10, 10, 58 }));
 
     // view switcher (v0.16.2): the icon row under the head names, which
     // sit under the amp stack (order follows the signal chain:
@@ -1134,11 +1164,11 @@ void TLMAmpAudioProcessorEditor::resized()
     {
         const int by = layout.bottomBar.getY() + 7;
         gateOnButton.setBounds   (sc ({ 36, by, 64, 26 }));
-        // v0.17.4 (Sam): gate knob a touch bigger too, 30 -> 32 px
-        // (centre unchanged; still clear of the GATE pill and readout).
-        gateThreshKnob.setBounds (sc (juce::Rectangle<int> (32, 32)
+        // v0.17.9 (Sam): gate knob enlarged with the corner knobs,
+        // 34 -> 38 px (fits the 40px bottom bar; readout nudged right).
+        gateThreshKnob.setBounds (sc (juce::Rectangle<int> (38, 38)
                                           .withCentre ({ 121, layout.bottomBar.getCentreY() })));
-        gateValueLabel.setBounds (sc ({ 140, by + 3, 66, 20 }));
+        gateValueLabel.setBounds (sc ({ 143, by + 3, 63, 20 }));
         tunerButton.setBounds    (sc ({ 214, by, 64, 26 }));
         settingsButton.setBounds (sc ({ 286, by, 108, 26 }));
         lockButton.setBounds     (sc ({ 402, by, 108, 26 }));
@@ -1426,8 +1456,11 @@ void TLMAmpAudioProcessorEditor::timerCallback()
     const float meter = juce::jlimit (0.0f, 1.0f, processor.outLevel.load() * 1.6f);
     lamp.setLevel (on ? 0.4f + 0.6f * meter : 0.03f);
 
-    meters.setLevels (juce::Decibels::gainToDecibels (processor.inLevel.load(), -60.0f),
-                      juce::Decibels::gainToDecibels (processor.outLevel.load(), -60.0f));
+    refreshCornerReadouts();
+    // one combined level each: inLevel/outLevel already hold the
+    // max magnitude across channels (no L/R split, Sam).
+    inIndicator.setLevel  (juce::Decibels::gainToDecibels (processor.inLevel.load(),  -60.0f));
+    outIndicator.setLevel (juce::Decibels::gainToDecibels (processor.outLevel.load(), -60.0f));
 
     // v0.17.4 CAB view: the drawn mics slide with POSITION (cheap -
     // the backdrop repaints only when a value actually moved).
@@ -1486,6 +1519,44 @@ void TLMAmpAudioProcessorEditor::applyAmpHead (int voice)
     ampNameLabel.setText (juce::String (TLMParams::ampModelNames[voice]).toUpperCase(), juce::dontSendNotification);
 }
 
+// v0.17.9: corner INPUT/OUTPUT dB readouts. Mapping matches the
+// processor: knobToDb(v, 2.4) = (v - 5) * 2.4 dB, so knob 5 = 0.0 dB.
+void TLMAmpAudioProcessorEditor::refreshCornerReadouts()
+{
+    auto fmt = [] (double knob)
+    {
+        const double dbv = (knob - 5.0) * 2.4;
+        return (dbv > 0.05 ? "+" : "") + juce::String (dbv, 1) + " dB";
+    };
+    cornerInputValue.setText (fmt (cornerInputKnob.getValue()), juce::dontSendNotification);
+    cornerOutputValue.setText (fmt (cornerOutputKnob.getValue()), juce::dontSendNotification);
+}
+
+// v0.17.9 tuner state machine: capture runs while the card is open OR
+// Live Tuner is on; output mutes only while the card is open with the
+// speaker toggle off AND Live off (speaker = sound while tuning on the
+// card; Live = bottom-bar indicator + sound). Indicator shows only
+// while Live is on and the card is closed.
+void TLMAmpAudioProcessorEditor::refreshTunerState()
+{
+    const bool cardOpen = tunerButton.getToggleState();
+    const bool live = processor.isTunerLive();
+    const bool speaker = processor.isTunerSpeaker();
+    processor.setTunerOn (cardOpen || live);
+    processor.setTunerMuted (cardOpen && ! speaker && ! live);
+    tunerDisplay.setVisible (cardOpen);
+    if (cardOpen)
+        tunerDisplay.toFront (false);
+    liveIndicator.setVisible (live && ! cardOpen);
+    if (! cardOpen && ! live)
+    {
+        haveNote = false;
+        silentFrames = 0;
+        tunerDisplay.setReading (false, 69, 0.0f, 0.0f);
+        liveIndicator.setReading (false, 69, 0.0f);
+    }
+}
+
 void TLMAmpAudioProcessorEditor::updateTuner()
 {
     const double sr = processor.getCurrentSampleRate();
@@ -1533,12 +1604,15 @@ void TLMAmpAudioProcessorEditor::updateTuner()
         haveNote = true;
 
         const int note = juce::roundToInt (smoothedNote);
-        tunerDisplay.setReading (true, note, (smoothedNote - (float) note) * 100.0f, freq);
+        const float cents = (smoothedNote - (float) note) * 100.0f;
+        tunerDisplay.setReading (true, note, cents, freq);
+        liveIndicator.setReading (true, note, cents);
     }
-    else if (++silentFrames > 8)                                 // ~0.7 s without a pitch -> blank
+    else if (++silentFrames > 16)                                // ~1.3 s note hold, then blank
     {
         haveNote = false;
         tunerDisplay.setReading (false, 69, 0.0f, 0.0f);
+        liveIndicator.setReading (false, 69, 0.0f);
     }
 }
 

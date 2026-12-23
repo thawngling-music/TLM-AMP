@@ -46,98 +46,72 @@ public:
     }
 };
 
-// v0.17: IN/OUT level meters for the top bar. v0.17.4 (Sam: the
-// meters looked dark/empty): segmented bars, bright green -> amber
-// -> red, peak-hold segment, labels BESIDE the bars (the old paint
-// drew an 8px dark label over the whole 64x17px bar, on a muted
-// green fill over a 45%-black track - at the 50% window size that
-// read as an empty dark slot even while playing; nothing was
-// covering the component). Ballistics: instant attack, ~19 dB/s
-// decay, peak hold ~0.75 s - setLevels is called at the editor's
-// 24 Hz timer rate.
-class LevelMeters : public juce::Component
+// v0.17.9 (Sam, corrected): one slim monochrome level indicator
+// beside each corner INPUT/OUTPUT knob, like his reference photo:
+// two black vertical lines on the light background that fill from
+// the bottom with the combined (max-of-channels) level. No L/R
+// split and no colours. Instant attack, ~19 dB/s decay and a
+// ~0.75 s peak hold (small black tick) at the 24 Hz editor timer.
+class LevelIndicator : public juce::Component
 {
 public:
-    static constexpr int numSegments = 12;
-    // Segment i lights when the level passes -48 + i*4 dB, so the
-    // top (red) segment means hotter than -4 dBFS, amber starts
-    // above -12 dB, and a -18 dB guitar peak lights 8 of 12.
-    static int segmentsLit (float db)
+    // -60 dBFS -> empty, 0 dBFS -> full (linear in dB).
+    static float levelToUnit (float db)
     {
-        int n = 0;
-        for (int i = 0; i < numSegments; ++i)
-            if (db > -48.0f + (float) i * 4.0f)
-                ++n;
-        return n;
-    }
-    static float fracForDb (float db)
-    {
-        return juce::jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f);
+        return juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
     }
 
-    void setLevels (float inDb, float outDb)
+    void setLevel (float db)
     {
-        const float prevIn = in, prevOut = out, prevPeakIn = peakIn, prevPeakOut = peakOut;
-        in  = ballistics (in,  inDb,  peakIn,  peakHoldIn);
-        out = ballistics (out, outDb, peakOut, peakHoldOut);
-        if (std::abs (in - prevIn) > 0.1f || std::abs (out - prevOut) > 0.1f
-            || std::abs (peakIn - prevPeakIn) > 0.1f || std::abs (peakOut - prevPeakOut) > 0.1f)
+        const float prevShown = shown, prevPeak = peak;
+        shown = ballistics (shown, db, peak, holdTicks);
+        if (std::abs (shown - prevShown) > 0.1f
+            || std::abs (peak - prevPeak) > 0.1f)
             repaint();
     }
 
     void paint (juce::Graphics& g) override
     {
-        auto area = getLocalBounds().toFloat();
-        auto drawBar = [&g] (juce::Rectangle<float> r, float db, float peakDb, const char* label)
+        const auto area = getLocalBounds().toFloat();
+        const float lineW = juce::jmax (1.6f, area.getWidth() * 0.22f);
+        const float gap = juce::jmax (1.6f, area.getWidth() * 0.20f);
+        const float totalW = lineW * 2.0f + gap;
+        const float x0 = area.getCentreX() - totalW * 0.5f;
+        const float fillH = area.getHeight() * levelToUnit (shown);
+
+        for (int i = 0; i < 2; ++i)
         {
-            // label in its own slot left of the segments, never over them
-            auto labelArea = r.removeFromLeft (24.0f);
-            g.setColour (juce::Colour (0xff43301d));
-            g.setFont (TLMLookAndFeel::makeFont (9.5f, true, 0.08f));
-            g.drawText (label, labelArea.toNearestInt(), juce::Justification::centredRight, false);
-            r.removeFromLeft (4.0f);
+            const float x = x0 + (float) i * (lineW + gap);
+            // faint full-height track, then the solid black fill
+            g.setColour (juce::Colours::black.withAlpha (0.18f));
+            g.fillRect (x, area.getY(), lineW, area.getHeight());
+            g.setColour (juce::Colours::black);
+            g.fillRect (x, area.getBottom() - fillH, lineW, fillH);
+        }
 
-            // dark housing so lit segments pop on the pale room
-            g.setColour (juce::Colour (0xff1c1a17));
-            g.fillRoundedRectangle (r.expanded (2.0f, 1.5f), 3.0f);
-
-            const int lit = segmentsLit (db);
-            const int peakSeg = segmentsLit (peakDb) - 1;
-            const float gap = 1.5f;
-            const float segW = (r.getWidth() - gap * (float) (numSegments - 1)) / (float) numSegments;
-            for (int i = 0; i < numSegments; ++i)
-            {
-                const auto seg = juce::Rectangle<float> (r.getX() + (float) i * (segW + gap),
-                                                         r.getY(), segW, r.getHeight());
-                const auto on = i >= 11 ? juce::Colour (0xffff4030)      // red: hotter than -4 dB
-                              : i >= 9  ? juce::Colour (0xffffb02e)      // amber: -12..-4 dB
-                                        : juce::Colour (0xff35d653);     // bright green
-                if (i < lit)
-                    g.setColour (on);
-                else if (i == peakSeg)
-                    g.setColour (on.withAlpha (0.85f));   // peak-hold tick
-                else
-                    g.setColour (on.withAlpha (0.16f));   // unlit segment, still readable
-                g.fillRoundedRectangle (seg, 1.5f);
-            }
-        };
-        drawBar (area.removeFromTop (area.getHeight() * 0.5f).reduced (1.0f, 2.5f), in, peakIn, "IN");
-        drawBar (area.reduced (1.0f, 2.5f), out, peakOut, "OUT");
+        // peak-hold tick across both lines (still monochrome)
+        if (peak > -59.0f)
+        {
+            const float py = area.getBottom()
+                           - area.getHeight() * levelToUnit (peak);
+            g.setColour (juce::Colours::black);
+            g.fillRect (x0, juce::jlimit (area.getY(), area.getBottom() - 1.6f, py),
+                        totalW, 1.6f);
+        }
     }
 
 private:
-    static float ballistics (float shown, float db, float& peak, int& holdTicks)
+    static float ballistics (float shownDb, float db, float& peakDb, int& hold)
     {
         db = juce::jlimit (-60.0f, 6.0f, db);
-        if (db >= peak) { peak = db; holdTicks = 18; }          // ~0.75 s at 24 Hz
-        else if (holdTicks > 0) --holdTicks;
-        else peak = juce::jmax (db, peak - 0.8f);
-        return juce::jmax (db, shown - 0.8f);                   // fast attack, smooth fall
+        if (db >= peakDb) { peakDb = db; hold = 18; }
+        else if (hold > 0) --hold;
+        else peakDb = juce::jmax (db, peakDb - 0.8f);
+        return juce::jmax (db, shownDb - 0.8f);
     }
 
-    float in = -60.0f, out = -60.0f;
-    float peakIn = -60.0f, peakOut = -60.0f;
-    int peakHoldIn = 0, peakHoldOut = 0;
+    float shown = -60.0f, peak = -60.0f;
+    int holdTicks = 0;
 };
 
 // v0.17: translucent panel behind the SETTINGS side sections.
@@ -730,9 +704,13 @@ private:
     juce::Slider cornerInputKnob, cornerOutputKnob;
     std::unique_ptr<SliderAttachment> cornerInputAtt, cornerOutputAtt;
     juce::Label cornerInputLabel, cornerOutputLabel;
+    juce::Label cornerInputValue, cornerOutputValue;   // v0.17.9 dB readouts under corner knobs
+    void refreshCornerReadouts();
 
-    // tuner
+    // tuner (v0.17.9 Variant C card + Live bottom-bar indicator)
     TunerDisplay tunerDisplay;
+    LiveTunerIndicator liveIndicator;
+    void refreshTunerState();   // capture/mute/indicator from card+live+speaker
     PitchDetector pitchDetector;
     std::vector<float> tunerSamples;
     float smoothedNote = 0.0f;
@@ -742,7 +720,7 @@ private:
     // pedals: drive, compressor, chorus, delay, reverb (v0.17.1 - the
     // gate lives on the AMP view, doubler/env/octaver in the FXS view)
     std::vector<std::unique_ptr<PedalComponent>> pedals;
-    std::vector<std::unique_ptr<PedalComponent>> fxsPedals;   // env, octaver, doubler, tremolo, spring (v0.17.3)
+    std::vector<std::unique_ptr<PedalComponent>> fxsPedals;   // doubler, tremolo, spring (v0.17.9)
 
     // v0.17.3 simple gate (Sam): a GATE on/off pill + small threshold
     // knob + dB readout in the BOTTOM BAR, left of TUNER/SETTINGS, same
@@ -838,7 +816,7 @@ private:
     void refreshSizeButtons();
 
     // --- v0.17 additions ---------------------------------------------------
-    LevelMeters meters;
+    LevelIndicator inIndicator, outIndicator;   // v0.17.9 beside corner INPUT/OUTPUT knobs
     juce::TextButton abButtonA { "A" }, abButtonB { "B" };
     std::vector<float> abSlot[2];
     int abActive = 0;

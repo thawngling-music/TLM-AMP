@@ -40,17 +40,17 @@ struct AmpLayout
 
     // on the pedals view, a channel above the enclosures (y 308..330) carries
     // the patch cables between pedals
-    static constexpr int numPedals = 5, pedalW = 176, pedalH = 252, pedalGap = 24, pedalY = 336;   // v0.17.2: shorter pedals (Sam)   // v0.17.1: five pedals (gate -> AMP view, doubler/env/octaver -> FXS)
+    static constexpr int numPedals = 5, pedalW = 204, pedalH = 336, pedalGap = 18, pedalY = 292;   // v0.17.9 (Sam): colourful pedals, a bit bigger (5 x 204 + 4 x 18 = 1092, centred; y 292..628)
     static constexpr int pedalJackIn = 0;                  // v0.15: the input jack is the pedal's left edge (side jacks now)
     static constexpr int pedalJackOut = pedalW;            // v0.15: the output jack is the pedal's right edge
     static int pedalX (int i) { return (W - (numPedals * pedalW + (numPedals - 1) * pedalGap)) / 2 + i * (pedalW + pedalGap); }
 
-    // FXS view: five units since v0.17.3 (ENV FILTER / OCTAVER /
-    // DOUBLER / TREMOLO / SPRING - Sam moved tremolo+spring here from
-    // SETTINGS), same size and row as the pedal row so all five fit
-    // tidily at every window size.
-    static constexpr int numFxs = 5, fxsW = pedalW, fxsH = pedalH, fxsGap = pedalGap, fxsY = pedalY;
-    static int fxsX (int i) { return pedalX (i); }
+    // FXS view (v0.17.9, Sam): ENV FILTER + OCTAVER removed, leaving
+    // DOUBLER / TREMOLO / SPRING centred and larger per the approved
+    // preview (3 x 280 + 2 x 70 gaps = 980, centred; y 236..676,
+    // clear of the title above and the view pills below).
+    static constexpr int numFxs = 3, fxsW = 280, fxsH = 440, fxsGap = 70, fxsY = 236;
+    static int fxsX (int i) { return (W - (numFxs * fxsW + (numFxs - 1) * fxsGap)) / 2 + i * (fxsW + fxsGap); }
 
     // v0.17.1 gate cluster on the AMP view (bottom-left, clear of the
     // head-names row and the view icon row).
@@ -125,7 +125,7 @@ struct AmpLayout
     // the strip's right end, purely decorative). Lamp + power + the new
     // BRIGHT toggle sit at the strip's left end.
     juce::Rectangle<int> ampScene { -42, 62, 1364, 624 };
-    juce::Rectangle<int> tunerRect { 199, 300, 882, 210 };   // over the artwork's grille + cab top
+    juce::Rectangle<int> tunerRect { 190, 196, 900, 500 };   // v0.17.9 Variant C overlay card (Sam-approved)
     static juce::Point<int> panelKnobCentre (int i)
     {
         static const int xs[8] = { 262, 371, 480, 588, 697, 806, 914, 1023 };
@@ -1884,7 +1884,7 @@ private:
     {
         for (int i = 0; i < AmpLayout::numPedals; ++i)
             paintUnitShadow (g, (float) (AmpLayout::pedalX (i) + AmpLayout::pedalW / 2),
-                             (float) (AmpLayout::pedalY + AmpLayout::pedalH + 6), 172.0f, 17.0f, 0.30f);
+                             (float) (AmpLayout::pedalY + AmpLayout::pedalH + 6), 196.0f, 18.0f, 0.30f);
         paintPatchCables (g);
     }
 
@@ -1899,13 +1899,13 @@ private:
                     juce::Justification::centred, false);
         g.setColour (juce::Colour (0xff6e5a3c));
         g.setFont (TLMLookAndFeel::makeFont (15.0f, true, 0.06f));
-        g.drawText ("after EQ   -   ENV FILTER  >  OCTAVER  >  DOUBLER   -   TREMOLO   -   SPRING",
+        g.drawText ("after EQ   -   DOUBLER   -   TREMOLO   -   SPRING",
                     juce::Rectangle<int> (0, 178, AmpLayout::W, 24),
                     juce::Justification::centred, false);
 
         for (int i = 0; i < AmpLayout::numFxs; ++i)
             paintUnitShadow (g, (float) (AmpLayout::fxsX (i) + AmpLayout::fxsW / 2),
-                             (float) (AmpLayout::fxsY + AmpLayout::fxsH + 6), 172.0f, 17.0f, 0.30f);
+                             (float) (AmpLayout::fxsY + AmpLayout::fxsH + 6), 264.0f, 20.0f, 0.30f);
 
         const float jackY = (float) AmpLayout::fxsY + AmpLayout::fxsH * 0.30f;
         for (int i = 0; i < AmpLayout::numFxs - 1; ++i)

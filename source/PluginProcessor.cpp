@@ -33,6 +33,23 @@ namespace
     // knob 0..10 (5 = flat) -> dB
     inline float knobToDb (float v, float dbPerStep) { return (v - 5.0f) * dbPerStep; }
 
+    // v0.17.9 high-gain crash fix (Sam, 2026-12-23): a NaN/Inf must
+    // never reach a feedback state (delay/reverb/spring) or the
+    // editor meters - once in, it never leaves and the sound breaks
+    // for good. sanitize() is identity for every finite sample in
+    // range, so normal settings are bit-identical.
+    inline float sanitizeSample (float x, float limit)
+    {
+        if (! std::isfinite (x))
+            return 0.0f;
+        return juce::jlimit (-limit, limit, x);
+    }
+    inline void sanitizeBlock (float* x, int n, float limit)
+    {
+        for (int i = 0; i < n; ++i)
+            x[i] = sanitizeSample (x[i], limit);
+    }
+
     // --- visual pedal order (v0.8; five pedals since v0.17.1) ----------
     // Current indices: 0 drive, 1 comp, 2 chorus, 3 delay, 4 reverb.
     // Older state stored six pedals (0 gate, 1 drive .. 5 reverb) or nine
@@ -312,6 +329,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
     knob (TLMParams::tremDepth, "Tremolo Depth", 5.0f);
     sw   (TLMParams::springOn,  "Spring On",     false);
     knob (TLMParams::springMix, "Spring Mix",    3.0f);
+    // v0.17.9 (Sam): spring wet-path HP/LP. Defaults fully open
+    // (40 Hz / 12 kHz) and bypassed there, so the existing spring
+    // sound is bit-identical until the knobs move.
+    {
+        auto hpR = NormalisableRange<float> (40.0f, 400.0f, 1.0f);
+        hpR.setSkewForCentre (120.0f);
+        params.push_back (std::make_unique<AudioParameterFloat> (
+            ParameterID { TLMParams::springHp, 1 }, "Spring HP", hpR, 40.0f));
+        auto lpR = NormalisableRange<float> (2000.0f, 12000.0f, 10.0f);
+        lpR.setSkewForCentre (6000.0f);
+        params.push_back (std::make_unique<AudioParameterFloat> (
+            ParameterID { TLMParams::springLp, 1 }, "Spring LP", lpR, 12000.0f));
+    }
     knob (TLMParams::tubeAmt,   "Tube",          0.0f);
     knob (TLMParams::warmthAmt, "Warmth",        0.0f);
     knob (TLMParams::rtnBlend,  "Capture Blend", 5.0f);
@@ -388,6 +418,7 @@ TLMAmpAudioProcessor::TLMAmpAudioProcessor()
     p.tremOn = get (TLMParams::tremOn);     p.tremRate = get (TLMParams::tremRate);
     p.tremDepth = get (TLMParams::tremDepth);
     p.springOn = get (TLMParams::springOn); p.springMix = get (TLMParams::springMix);
+    p.springHp = get (TLMParams::springHp); p.springLp = get (TLMParams::springLp);
     p.tubeAmt = get (TLMParams::tubeAmt);   p.warmthAmt = get (TLMParams::warmthAmt);
     p.rtnBlend = get (TLMParams::rtnBlend);
     p.doublerOn = get (TLMParams::doublerOn); p.doublerMix = get (TLMParams::doublerMix);
@@ -523,8 +554,20 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     springFx.prepare (sr);
     springFx.setParams (0.45f, 0.55f, 0.35f, 1.0f);   // D=1: core returns wet only
     doublerFx.prepare (sr);
-    envFxL.prepare (sr); envFxR.prepare (sr);
-    octFxL.prepare (sr); octFxR.prepare (sr);
+    // v0.17.9 spring wet EQ filters + log-frequency smoothing
+    {
+        juce::dsp::ProcessSpec spec { sr, (juce::uint32) samplesPerBlock, 1 };
+        for (auto* f : { &springHpL, &springHpR, &springLpL, &springLpR })
+        {
+            f->prepare (spec);
+            f->reset();
+        }
+        springHpSmooth.reset (sr, 0.05);
+        springLpSmooth.reset (sr, 0.05);
+        springHpSmooth.setCurrentAndTargetValue (std::log (juce::jlimit (40.0f, 400.0f, p.springHp->load())));
+        springLpSmooth.setCurrentAndTargetValue (std::log (juce::jlimit (2000.0f, 12000.0f, p.springLp->load())));
+        lastSpringHp = lastSpringLp = 1e9f;
+    }
     adaaStage1.reset(); adaaStage2.reset(); adaaStage3.reset(); adaaDrive.reset();
     rtnScratch.setSize (1, preparedMaxBlock);
     springScratchL.setSize (1, preparedMaxBlock);
@@ -729,17 +772,10 @@ void TLMAmpAudioProcessor::updateParameters (int numSamples)
     doublerFx.mix    = juce::jlimit (0.0f, 1.0f, p.doublerMix->load() / 10.0f);
     doublerFx.detune = juce::jlimit (0.0f, 1.0f, p.doublerDetune->load() / 10.0f);
     doublerFx.width  = juce::jlimit (0.0f, 1.0f, p.doublerWidth->load() / 10.0f);
-    for (auto* e : { &envFxL, &envFxR })
-    {
-        e->sens = juce::jlimit (0.0f, 1.0f, p.envSens->load() / 10.0f);
-        e->freq = juce::jlimit (0.0f, 1.0f, p.envFreq->load() / 10.0f);
-        e->reso = juce::jlimit (0.0f, 1.0f, p.envReso->load() / 10.0f);
-    }
-    for (auto* o : { &octFxL, &octFxR })
-    {
-        o->mix  = juce::jlimit (0.0f, 1.0f, p.octMix->load() / 10.0f);
-        o->tone = juce::jlimit (0.0f, 1.0f, p.octTone->load() / 10.0f);
-    }
+    // v0.17.9 spring wet EQ targets (log-Hz, smoothed per block below)
+    springHpSmooth.setTargetValue (std::log (juce::jlimit (40.0f, 400.0f, p.springHp->load())));
+    springLpSmooth.setTargetValue (std::log (juce::jlimit (2000.0f, 12000.0f, p.springLp->load())));
+    // (env/oct parameters remain for old-state compatibility only)
 
     // Cab voicing network (built-in amp only). cabHP is fixed (set in prepareToPlay).
     {
@@ -1073,12 +1109,18 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         diWriter->write (chans, numSamples);
     }
 
-    if (tunerOn.load())                       // tuner: tap the raw input, mute the output
+    if (tunerOn.load())                       // tuner: tap the raw input
     {
         captureTuner (buffer);
-        buffer.clear();
-        outLevel.store (0.0f);
-        return;
+        // v0.17.9: mute only while the card is open with speaker + live
+        // both off (editor drives tunerMuted); Live Tuner / speaker on
+        // lets the sound pass while tuning.
+        if (tunerMuted.load())
+        {
+            buffer.clear();
+            outLevel.store (0.0f);
+            return;
+        }
     }
 
     if (p.power->load() < 0.5f)               // amp switched off: pass the signal straight through
@@ -1359,6 +1401,10 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         ampOS.down (mono, numSamples);
     }
 
+    // Guard the amp/NAM/RTN output before it can poison filter or
+    // feedback state downstream (identity at normal levels).
+    sanitizeBlock (mono, numSamples, 16.0f);
+
     // 5) Tone stack (+ cab-style filter for the built-in amp only; NAM/RTN
     // captures bring their own cab voicing). v0.17: WDF passive stack.
     dcBlock.process (mctx);
@@ -1585,12 +1631,81 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         // the core); mix it send-style by the SPRING MIX knob.
         float* sL = springScratchL.getWritePointer (0);
         float* sR = springScratchR.getWritePointer (0);
+        // v0.17.9 crash fix: the Verbity2 Householder network gains
+        // the common-mode signal ~3125x into its feedback term
+        // fb*regen*(1-|fb*regen|), which flips sign and grows
+        // quadratically once |fb*regen| > 1 - i.e. a sustained
+        // high-gain lead hotter than ~1.1 at the spring send blew
+        // the spring up to Inf/NaN (sound breaks, then the NaN
+        // reaches meters/analyser and the standalone dies). The
+        // core is designed for nominal <=1.0 input, so soft-limit
+        // ONLY the send above 0.7 (asymptote 0.85): identity below
+        // 0.7, so normal spring sound is bit-identical.
+        auto springSend = [] (float x)
+        {
+            x = sanitizeSample (x, 16.0f);
+            const float a = std::abs (x);
+            if (a <= 0.7f)
+                return x;
+            return std::copysign (0.7f + 0.15f * std::tanh ((a - 0.7f) / 0.15f), x);
+        };
         for (int i = 0; i < numSamples; ++i)
         {
-            sL[i] = left[i];
-            sR[i] = right != nullptr ? right[i] : left[i];
+            sL[i] = springSend (left[i]);
+            sR[i] = springSend (right != nullptr ? right[i] : left[i]);
         }
         springFx.process (sL, sR, sL, sR, numSamples);
+        // Belt and braces: if the wet ever comes back non-finite or
+        // absurd, reset the core and drop this block's wet instead
+        // of letting NaN into delay/reverb feedback downstream.
+        {
+            bool bad = false;
+            for (int i = 0; i < numSamples; ++i)
+                if (! std::isfinite (sL[i]) || ! std::isfinite (sR[i])
+                    || std::abs (sL[i]) > 8.0f || std::abs (sR[i]) > 8.0f)
+                    bad = true;
+            if (bad)
+            {
+                springFx.reset();
+                springFx.setParams (0.45f, 0.55f, 0.35f, 1.0f);
+                for (int i = 0; i < numSamples; ++i)
+                    sL[i] = sR[i] = 0.0f;
+            }
+        }
+        // v0.17.9 wet-path HP/LP (Sam). Each filter is bypassed at its
+        // fully-open default, so default spring is bit-identical.
+        {
+            springHpSmooth.skip (numSamples);
+            springLpSmooth.skip (numSamples);
+            const float hpHz = std::exp (springHpSmooth.getCurrentValue());
+            const float lpHz = std::exp (springLpSmooth.getCurrentValue());
+            if (std::abs (hpHz - lastSpringHp) > 0.5f)
+            {
+                lastSpringHp = hpHz;
+                auto c = Coeffs::makeHighPass (sampleRate, hpHz, 0.707f);
+                *springHpL.coefficients = *c;
+                *springHpR.coefficients = *c;
+            }
+            if (std::abs (lpHz - lastSpringLp) > 5.0f)
+            {
+                lastSpringLp = lpHz;
+                auto c = Coeffs::makeLowPass (sampleRate, juce::jmin (lpHz, (float) (sampleRate * 0.45)), 0.707f);
+                *springLpL.coefficients = *c;
+                *springLpR.coefficients = *c;
+            }
+            if (hpHz > 40.5f)
+                for (int i = 0; i < numSamples; ++i)
+                {
+                    sL[i] = springHpL.processSample (sL[i]);
+                    sR[i] = springHpR.processSample (sR[i]);
+                }
+            if (lpHz < 11950.0f)
+                for (int i = 0; i < numSamples; ++i)
+                {
+                    sL[i] = springLpL.processSample (sL[i]);
+                    sR[i] = springLpR.processSample (sR[i]);
+                }
+        }
         const float mix = (p.springMix->load() / 10.0f) * 0.9f;
         for (int i = 0; i < numSamples; ++i)
         {
@@ -1602,6 +1717,12 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // Chorus
     if (p.chorusOn->load() > 0.5f && chorusAmt > 0.001f)
         chorusFx.process (left, right, numSamples);
+
+    // Keep NaN out of the delay/reverb feedback states (identity
+    // for finite in-range samples).
+    sanitizeBlock (left, numSamples, 32.0f);
+    if (right != nullptr)
+        sanitizeBlock (right, numSamples, 32.0f);
 
     // Delay (mono: single line. stereo: left = T, right = 3/4 T with a little cross-feed)
     if (p.delayOn->load() > 0.5f && delayMix > 0.001f)
@@ -1695,26 +1816,9 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
-    // 6.7) FXS section (v0.17.1, Sam): ENV FILTER -> OCTAVER -> DOUBLER,
-    // after the EQ, before warmth/output. All default off; while off the
-    // signal is untouched. Env/octaver run one instance per channel.
-    if (p.envOn->load() > 0.5f)
-    {
-        for (int i = 0; i < numSamples; ++i)
-            left[i] = envFxL.processSample (left[i]) * 1.1f;
-        if (right != nullptr)
-            for (int i = 0; i < numSamples; ++i)
-                right[i] = envFxR.processSample (right[i]) * 1.1f;
-    }
-    if (p.octOn->load() > 0.5f)
-    {
-        const float lvl = 0.4f + (p.octLevel->load() / 10.0f) * 1.2f;
-        for (int i = 0; i < numSamples; ++i)
-            left[i] = octFxL.processSample (left[i]) * lvl;
-        if (right != nullptr)
-            for (int i = 0; i < numSamples; ++i)
-                right[i] = octFxR.processSample (right[i]) * lvl;
-    }
+    // 6.7) FXS section: DOUBLER after the EQ, before warmth/output
+    // (ENV FILTER + OCTAVER removed in v0.17.9, Sam; their parameters
+    // stay hidden for old preset/project compatibility).
     if (p.doublerOn->load() > 0.5f)
     {
         if (right != nullptr)
@@ -1753,6 +1857,10 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // output. (Power-off passthrough and the tuner mute return
     // earlier and are deliberately not trimmed.)
     buffer.applyGain (0, numSamples, 1.2589254f);   // all channels
+
+    // Final guard: never hand NaN/Inf to the host or the meters.
+    for (int ch = 0; ch < numCh; ++ch)
+        sanitizeBlock (buffer.getWritePointer (ch), numSamples, 64.0f);
 
     if (! stereoOut)
         for (int ch = 1; ch < numCh; ++ch)
@@ -2101,6 +2209,10 @@ void TLMAmpAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     apvts.state.setProperty ("windowScale", windowScale, nullptr);   // v0.17.3 editor size step
     apvts.state.setProperty ("inputCalibDb", (double) inputCalibDb.load(), nullptr);   // v0.17.5 calibration (presets strip it)
     apvts.state.setProperty ("crimsonLegacy", crimsonLegacy.load(), nullptr);          // v0.17.5 Crimson A/B (presets strip it)
+    apvts.state.setProperty ("tunerLive", tunerLive.load(), nullptr);                  // v0.17.9 tuner session prefs (presets strip)
+    apvts.state.setProperty ("tunerSpeaker", tunerSpeaker.load(), nullptr);
+    apvts.state.setProperty ("tunerRef", (double) tunerRef.load(), nullptr);
+    apvts.state.setProperty ("tunerShowHz", tunerShowHz.load(), nullptr);
     if (factoryNamActive.load())
         apvts.state.setProperty ("factoryNam", true, nullptr);                        // v0.17.5 bundled capture selection
     apvts.state.setProperty ("pedalOrder", pedalOrderToString (pedalOrder), nullptr);          // v0.8: visual pedal order
@@ -2137,6 +2249,10 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
             // sound) and the new Crimson voicing.
             setInputCalibDb ((float) (double) apvts.state.getProperty ("inputCalibDb", 0.0));
             crimsonLegacy = (bool) apvts.state.getProperty ("crimsonLegacy", false);
+            tunerLive = (bool) apvts.state.getProperty ("tunerLive", false);
+            tunerSpeaker = (bool) apvts.state.getProperty ("tunerSpeaker", false);
+            setTunerRef ((float) (double) apvts.state.getProperty ("tunerRef", 440.0));
+            tunerShowHz = (bool) apvts.state.getProperty ("tunerShowHz", false);
             if (apvts.state.hasProperty ("pedalOrder"))                                        // v0.8: visual pedal order
                 pedalOrderFromString (apvts.state.getProperty ("pedalOrder").toString(), pedalOrder);
             migrateLegacyVoice();

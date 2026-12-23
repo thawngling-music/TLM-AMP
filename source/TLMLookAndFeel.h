@@ -78,7 +78,11 @@ public:
         const float angle = startAngle + pos * (endAngle - startAngle);
         const bool hot = s.isMouseOverOrDragging();
 
-        if (s.getProperties()["knob"].toString() == "teal")
+        if (s.getProperties()["knob"].toString() == "clean")
+            drawCleanKnob (g, c, r, angle, hot);
+        else if (s.getProperties()["knob"].toString() == "fxsblack")
+            drawFxsBlackKnob (g, (float) x, (float) y, (float) w, (float) h, angle, hot);
+        else if (s.getProperties()["knob"].toString() == "teal")
             drawTealKnob (g, (float) x, (float) y, (float) w, (float) h, angle, hot);
         else if (s.getProperties()["knob"].toString() == "mic")
             drawMicKnob (g, c, r, angle, hot);
@@ -157,6 +161,32 @@ public:
         }
     }
 
+    // v0.17.9 (Sam's reference): clean white/cream round knob, thin
+    // gold rim, dark pointer line - medium, minimal, TLM identity.
+    // Used on the corner INPUT/OUTPUT knobs and the GATE knob, each
+    // with a value readout under it in the editor.
+    static void drawCleanKnob (juce::Graphics& g, juce::Point<float> c, float r, float angle, bool hot)
+    {
+        drawContactShadow (g, c, r, 0.35f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffffffff), c.x - r * 0.5f, c.y - r * 0.6f,
+                                                 juce::Colour (0xffe9e0cc), c.x + r * 0.6f, c.y + r * 0.8f, true));
+        g.fillEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f);
+        g.setColour (juce::Colour (0xffc9a24d));
+        g.drawEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f, juce::jmax (1.2f, r * 0.07f));
+        g.setColour (juce::Colours::white.withAlpha (0.5f));
+        g.fillEllipse (c.x - r * 0.55f, c.y - r * 0.72f, r * 0.72f, r * 0.42f);
+        const float ex = c.x + std::sin (angle) * r * 0.78f;
+        const float ey = c.y - std::cos (angle) * r * 0.78f;
+        g.setColour (juce::Colour (0xff2e2a24));
+        g.drawLine (c.x, c.y, ex, ey, juce::jmax (2.0f, r * 0.11f));
+        g.fillEllipse (c.x - r * 0.09f, c.y - r * 0.09f, r * 0.18f, r * 0.18f);
+        if (hot)
+        {
+            g.setColour (juce::Colour (0xffc9a24d).withAlpha (0.55f));
+            g.drawEllipse (c.x - r * 1.12f, c.y - r * 1.12f, r * 2.24f, r * 2.24f, 1.4f);
+        }
+    }
+
     // v0.15 pedal knob: a knurled TEAL knob in the Mateus Asato pedal
     // language Sam chose - tick ring and shading stay fixed, only the
     // white pointer turns. Drawn in the slider's box (64 design px:
@@ -196,6 +226,38 @@ public:
         const float ey = c.y - std::cos (angle) * kr * 0.62f;
         g.setColour ((hot ? juce::Colours::white : Colour (0xfff0f6f2)).withAlpha (0.97f));
         g.drawLine (c.x, c.y, ex, ey, juce::jmax (1.8f, box * 0.045f));
+    }
+
+    // v0.17.9 FXS pedals (Sam's colourful-pedal reference): black
+    // knob, white tick ring + white pointer, on a coloured body.
+    static void drawFxsBlackKnob (juce::Graphics& g, float x, float y, float w, float h, float angle, bool hot)
+    {
+        using juce::Colour;
+        using juce::ColourGradient;
+        const auto c = juce::Point<float> (x + w * 0.5f, y + h * 0.5f);
+        const float box = juce::jmin (w, h);
+        g.setColour (juce::Colours::white.withAlpha (0.92f));
+        for (int i = 0; i < 11; ++i)
+        {
+            const float a = juce::degreesToRadians (-135.0f + (float) i * 27.0f);
+            const float sn = std::sin (a), cs = -std::cos (a);
+            g.drawLine (c.x + sn * box * 0.425f, c.y + cs * box * 0.425f,
+                        c.x + sn * box * 0.485f, c.y + cs * box * 0.485f,
+                        juce::jmax (1.2f, box * 0.026f));
+        }
+        g.setColour (juce::Colours::black.withAlpha (0.30f));
+        g.fillEllipse (c.x - box * 0.34f, c.y + box * 0.20f, box * 0.68f, box * 0.20f);
+        const float kr = box * 0.36f;
+        g.setGradientFill (ColourGradient (Colour (0xff4a4a52), c.x - kr * 0.5f, c.y - kr * 0.6f,
+                                           Colour (0xff0c0c0f), c.x + kr * 0.6f, c.y + kr * 0.7f, true));
+        g.fillEllipse (c.x - kr, c.y - kr, kr * 2.0f, kr * 2.0f);
+        drawKnurl (g, c, kr * 0.84f, kr * 0.99f, 40, 0.55f, 0.20f);
+        g.setColour (juce::Colours::white.withAlpha (0.18f));
+        g.fillEllipse (c.x - kr * 0.52f, c.y - kr * 0.68f, kr * 0.62f, kr * 0.40f);
+        const float ex = c.x + std::sin (angle) * kr * 0.66f;
+        const float ey = c.y - std::cos (angle) * kr * 0.66f;
+        g.setColour (juce::Colours::white.withAlpha (hot ? 1.0f : 0.96f));
+        g.drawLine (c.x, c.y, ex, ey, juce::jmax (2.0f, box * 0.05f));
     }
 
     // v0.15 CAB mic knob: a chunky black knurled studio knob (the tick
@@ -366,21 +428,6 @@ public:
             return;
         }
 
-        // v0.17.2: the simple GATE on/off switch (Sam's reference: a
-        // small pill toggle beside the GATE label).
-        if ((int) b.getProperties().getWithDefault ("gateToggle", juce::var (0)) == 1)
-        {
-            auto r = b.getLocalBounds().toFloat().reduced (1.0f);
-            const bool on = b.getToggleState();
-            g.setColour (on ? juce::Colour (0xff2e4a6b) : juce::Colour (0xff8a8a8a));
-            g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
-            const float d = r.getHeight() - 6.0f;
-            const float cx = on ? r.getRight() - 3.0f - d * 0.5f : r.getX() + 3.0f + d * 0.5f;
-            g.setColour (juce::Colours::white);
-            g.fillEllipse (cx - d * 0.5f, r.getCentreY() - d * 0.5f, d, d);
-            return;
-        }
-
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
 
         if (isFlatBarButton (b))
@@ -431,9 +478,7 @@ public:
 
         if (isFlatBarButton (b))   // plain simple font, one flat colour, no shadow/emboss
         {
-            // v0.17.3: shrink with the button at the 50%/30% window
-            // sizes so labels stay inside their pills (11px at 100%).
-            g.setFont (makeFont (juce::jlimit (7.0f, 11.0f, (float) b.getHeight() * 0.42f), true));
+            g.setFont (makeFont (11.0f, true));
             // v0.9: a toggled flat button (the selected view pill) uses its "on" colour (gold)
             const auto col = b.getToggleState() ? b.findColour (juce::TextButton::textColourOnId)
                                                 : b.findColour (juce::TextButton::textColourOffId);
