@@ -87,6 +87,10 @@ public:
         auto state = proc.apvts.copyState();
         state.removeProperty ("headLock", nullptr);       // the lock is a session setting, not part of a preset
         state.removeProperty ("windowScale", nullptr);    // v0.17.3: window size is a session setting too
+        state.removeProperty ("inputCalibDb", nullptr);   // v0.17.5: input calibration belongs to the interface/guitar, not a preset
+        state.removeProperty ("crimsonLegacy", nullptr);  // v0.17.5: Crimson voicing A/B is a session setting too
+        // NOTE: "factoryNam" IS kept - a preset that uses the bundled
+        // Factory High Gain capture should recall it anywhere.
         state.setProperty (TLMParams::ampLayoutKey, TLMParams::currentAmpLayout, nullptr);   // v0.6: this file uses the 3-head layout
         state.setProperty ("eqLayout", 2, nullptr);   // v0.17.2: 8-band EQ layout
 
@@ -128,6 +132,13 @@ public:
 
         resetAllToDefaults();
         proc.apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        // Session settings survive preset loads (their live values are
+        // on the processor, not in this tree); drop any copies a
+        // hand-edited / future preset file might carry.
+        proc.apvts.state.removeProperty ("inputCalibDb", nullptr);
+        proc.apvts.state.removeProperty ("crimsonLegacy", nullptr);
+        proc.apvts.state.removeProperty ("windowScale", nullptr);
+        proc.apvts.state.removeProperty ("headLock", nullptr);
         proc.apvts.state.setProperty ("presetName", e.name, nullptr);
         proc.migrateLegacyVoice();       // v0.6: pre-v0.6 preset files store a 6-head voice index
         proc.migrateLegacyEq();          // v0.17.2: old 4-band EQ + HP/LP -> 8-band EQ
@@ -208,6 +219,10 @@ private:
             proc.clearNam();
             proc.clearRtn (0);
             proc.clearRtn (1);
+            // v0.17.5: the Factory High Gain factory preset selects
+            // the bundled capture instead of the built-in head.
+            if (name == "Factory High Gain")
+                proc.loadFactoryHighGain();
             return;
         }
     }
@@ -293,6 +308,17 @@ private:
                 { chorusOn, 0 },
                 { delayOn, 1 }, { dtime, 350 }, { dmix, 1.2f }, { dfb, 3.0f },
                 { reverbOn, 1 }, { reverb, 2.5f }, { rsize, 4.0f } } },
+
+            // ---------------- High gain (v0.17.5) ----------------
+            { "Crimson Rhythm", "Drive", {   // Crimson Gain re-voice: tight rhythm, gate on (part of the feel)
+                { voice, 2 }, { gain, 6.0f }, { bass, 5.0f }, { mid, 4.5f }, { treble, 5.5f }, { presence, 5.0f },
+                { gateOn, 1 }, { gateThresh, 5.0f }, { gateRelease, 3.0f }, { gateDepth, 7.0f },
+                { compOn, 0 }, { chorusOn, 0 }, { delayOn, 0 }, { reverbOn, 1 }, { reverb, 1.5f }, { rsize, 3.0f } } },
+
+            { "Factory High Gain", "Drive", {   // bundled factory capture (applyFactory selects it); gain = input trim into the snapshot
+                { voice, 2 }, { gain, 3.5f }, { bass, 5.0f }, { mid, 5.0f }, { treble, 5.0f }, { presence, 4.0f },
+                { gateOn, 1 }, { gateThresh, 5.0f }, { gateRelease, 3.0f }, { gateDepth, 7.0f },
+                { compOn, 0 }, { chorusOn, 0 }, { delayOn, 0 }, { reverbOn, 1 }, { reverb, 1.5f }, { rsize, 3.0f } } },
         };
         return presets;
     }

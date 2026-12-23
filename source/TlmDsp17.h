@@ -114,6 +114,33 @@ public:
         cap3.prepare (sampleRate);
     }
 
+    // v0.17.5: per-head component values. The classic values (the
+    // defaults below) are the v0.17 Fender/Bassman-style stack used
+    // by Clean Glass / Warm Blend / legacy Crimson; the Crimson
+    // re-voice switches in a high-gain-style set (bigger treble cap,
+    // lower slope resistor, wider mid pot) so the knobs interact
+    // like a modern high-gain head instead of a clean amp. Call only
+    // when the head/voicing actually changes; setting the classic
+    // values back restores the exact v0.17.4 network (capacitor
+    // setters are no-ops when the value is unchanged).
+    void setComponentValues (double trebleCapF, double bassCapF, double midCapF,
+                             double slopeOhms, double treblePotOhms,
+                             double bassPotOhms, double midPotOhms)
+    {
+        cap1.setCapacitanceValue (trebleCapF);
+        cap2.setCapacitanceValue (bassCapF);
+        cap3.setCapacitanceValue (midCapF);
+        res4.setResistanceValue (slopeOhms);
+        R1 = treblePotOhms;
+        R2 = bassPotOhms;
+        R3 = midPotOhms;
+    }
+
+    void setClassicValues()
+    {
+        setComponentValues (250e-12, 20e-9, 20e-9, 56e3, 250e3, 1e6, 25e3);
+    }
+
     // knob positions 0..1 (audio taper applied by the caller)
     void setParams (float treble01, float bass01, float mid01)
     {
@@ -163,9 +190,9 @@ private:
     chowdsp::wdft::WDFSeriesT<double, decltype (res1p), decltype (res1m)> s4 { res1p, res1m };
     chowdsp::wdft::WDFSeriesT<double, decltype (cap1), decltype (s4)>   s2 { cap1, s4 };
 
-    static constexpr double R1 = 250e3;   // treble pot
-    static constexpr double R2 = 1e6;     // bass pot
-    static constexpr double R3 = 25e3;    // mid pot
+    double R1 = 250e3;   // treble pot (v0.17.5: per-head, see setComponentValues)
+    double R2 = 1e6;     // bass pot
+    double R3 = 25e3;    // mid pot
 
     struct ImpedanceCalc
     {
