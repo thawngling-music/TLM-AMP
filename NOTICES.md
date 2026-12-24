@@ -1,8 +1,9 @@
-# Third-party notices — TLM Amp v0.17.10
+# Third-party notices — TLM Amp v0.17.12
 
 TLM Amp includes the following open-source components. All are permissive (MIT / BSD-3-Clause / CC0 / CC BY 4.0); no GPL code is included.
 
-- JUCE 8.0.4 (AGPLv3 / commercial dual licence - a commercial JUCE licence is required before any closed-source public release; see juce.com)
+- JUCE 8.0.18-security (AGPLv3 / commercial dual licence - a commercial JUCE licence is required before any closed-source public release; see juce.com)
+- Steinberg VST3 SDK 3.8.0, bundled with JUCE (MIT License, Copyright (c) 2025 Steinberg Media Technologies GmbH)
 - NeuralAmpModelerCore v0.6.2 (MIT)
 - Signalsmith DSP (MIT)
 - chowdsp_wdf (BSD-3-Clause)
@@ -200,7 +201,7 @@ SOFTWARE.
 
 ## JUCE
 
-JUCE 8.0.4 (juce.com) is dual-licensed AGPLv3 / commercial (some modules
+JUCE 8.0.18-security (juce.com) is dual-licensed AGPLv3 / commercial (some modules
 ISC). TLM Amp is currently developed under the AGPLv3 terms; a commercial
 JUCE licence must be obtained before any closed-source public/commercial
 release. Full licence text ships with the JUCE distribution (LICENSE.md)
