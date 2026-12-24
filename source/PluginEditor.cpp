@@ -953,6 +953,11 @@ void TLMAmpAudioProcessorEditor::applyView()
     cabViewButton.setToggleState (cab, juce::dontSendNotification);
     fxsViewButton.setToggleState (fxs, juce::dontSendNotification);
     settingsButton.setToggleState (view == View::settings, juce::dontSendNotification);
+
+    // v0.17.13: Live Tuner indicator survives view switches on top of
+    // any view panel that was raised after it.
+    if (processor.isTunerLive())
+        liveIndicator.toFront (false);
 }
 
 // v0.8: place the pedals into their slots following pedalOrder[slot] = pedal.
@@ -967,6 +972,8 @@ void TLMAmpAudioProcessorEditor::layoutPedals()
         p->toFront (false);
     }
     tunerDisplay.toFront (false);
+    if (processor.isTunerLive())
+        liveIndicator.toFront (false);
 }
 
 // v0.8 drag-to-rearrange (visual order only - the audio chain never changes)
@@ -1116,7 +1123,7 @@ void TLMAmpAudioProcessorEditor::resized()
     tunerDisplay.setBounds (sc (layout.tunerRect));
     // v0.17.9 Live Tuner mini indicator on the bottom black bar (right
     // side, clear of GATE/TUNER/SETTINGS/LOCK HEAD and A/B centre)
-    liveIndicator.setBounds (sc ({ 1064, layout.bottomBar.getY() + 7, 188, 26 }));
+    liveIndicator.setBounds (sc ({ 1036, layout.bottomBar.getY() + 7, 216, 26 }));   // v0.17.13: a touch wider, plain note + dot
 
     for (size_t i = 0; i < headButtons.size(); ++i)
         headButtons[i].setBounds (sc (AmpLayout::headButton ((int) i)));
@@ -1570,8 +1577,8 @@ void TLMAmpAudioProcessorEditor::refreshCornerReadouts()
 // v0.17.9 tuner state machine: capture runs while the card is open OR
 // Live Tuner is on; output mutes only while the card is open with the
 // speaker toggle off AND Live off (speaker = sound while tuning on the
-// card; Live = bottom-bar indicator + sound). Indicator shows only
-// while Live is on and the card is closed.
+// card; Live = bottom-bar indicator + sound). v0.17.13: the indicator
+// shows whenever Live is on, card open or closed.
 void TLMAmpAudioProcessorEditor::refreshTunerState()
 {
     const bool cardOpen = tunerButton.getToggleState();
@@ -1582,7 +1589,13 @@ void TLMAmpAudioProcessorEditor::refreshTunerState()
     tunerDisplay.setVisible (cardOpen);
     if (cardOpen)
         tunerDisplay.toFront (false);
-    liveIndicator.setVisible (live && ! cardOpen);
+    // v0.17.13 (Sam): show the bottom-bar indicator as soon as Live
+    // Tuner is pressed, card open or closed. It used to be hidden
+    // while the card was open (live && !cardOpen), so pressing Live
+    // Tuner appeared to do nothing on the bottom bar.
+    liveIndicator.setVisible (live);
+    if (live)
+        liveIndicator.toFront (false);
     if (! cardOpen && ! live)
     {
         haveNote = false;
@@ -1707,16 +1720,29 @@ void TLMAmpAudioProcessorEditor::refreshPresetList()
     entries = processor.getPresets().list();
     presetBox.clear (juce::dontSendNotification);
 
-    bool separatorAdded = false;
+    // v0.17.13 (Sam): factory presets stay top level; Sam's own saved
+    // presets live in a "Mr Thawng" folder (submenu). Item IDs stay
+    // entries-index + 1, so prev/next, save, delete and browse are
+    // unchanged. User presets arrive alphabetical from PresetManager.
+    const auto current = processor.getPresets().getCurrentName();
+    juce::PopupMenu mrThawng;
+    bool currentIsUser = false;
     for (int i = 0; i < entries.size(); ++i)
     {
-        if (! entries[i].factory && ! separatorAdded)
+        if (entries[i].factory)
+            presetBox.addItem (entries[i].name, i + 1);
+        else
         {
-            presetBox.addSeparator();
-            separatorAdded = true;
+            mrThawng.addItem (i + 1, entries[i].name);
+            if (entries[i].name == current)
+                currentIsUser = true;
         }
-        presetBox.addItem (entries[i].name, i + 1);
     }
+    if (mrThawng.getNumItems() == 0)
+        mrThawng.addItem (0, "(no presets yet)", false, false);   // plain empty state
+    presetBox.addSeparator();
+    presetBox.getRootMenu()->addSubMenu ("Mr Thawng", mrThawng, true,
+                                         juce::Image(), currentIsUser);
     syncPresetSelection();
 }
 
@@ -1783,11 +1809,14 @@ void TLMAmpAudioProcessorEditor::commitSaveAs (const juce::String& name)
 {
     auto& pm = processor.getPresets();
 
-    if (pm.isUserPreset (name) && name != pm.getCurrentName())
+    // v0.17.13: a factory name saves as "<name> (mine)" - ask before
+    // overwriting that file too, not only a same-named user preset.
+    const auto effectiveName = pm.isFactoryName (name) ? name + " (mine)" : name;
+    if (pm.isUserPreset (effectiveName) && effectiveName != pm.getCurrentName())
     {
         juce::AlertWindow::showAsync (
             juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, "Overwrite preset?",
-                                                          "\"" + name + "\" already exists.", "Overwrite", "Cancel", this),
+                                                          "\"" + effectiveName + "\" already exists.", "Overwrite", "Cancel", this),
             [safe = juce::Component::SafePointer<TLMAmpAudioProcessorEditor> (this), name] (int r)
             {
                 if (r == 1 && safe != nullptr)

@@ -430,6 +430,19 @@ public:
 
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
 
+        // v0.17.13 (Sam): "plainButton" - simple dark grey pill, grey
+        // border, no gold gradient (tuner card controls). Toggle on
+        // is a lighter grey fill with a white border, nothing coloured.
+        if ((int) b.getProperties().getWithDefault ("plainButton", juce::var (0)) == 1)
+        {
+            const bool on = b.getToggleState();
+            g.setColour (juce::Colour (on ? 0xff4a4a52 : (down || highlighted ? 0xff33333a : 0xff26262b)));
+            g.fillRoundedRectangle (r, 6.0f);
+            g.setColour (on ? juce::Colours::white : juce::Colour (0xff8a8a92));
+            g.drawRoundedRectangle (r, 6.0f, on ? 1.4f : 1.0f);
+            return;
+        }
+
         if (isFlatBarButton (b))
         {
             const bool on = b.isEnabled();
@@ -473,6 +486,17 @@ public:
             const int icon = (int) b.getProperties().getWithDefault ("viewIcon", juce::var (-1));
             drawViewIcon (g, icon, b.getLocalBounds().toFloat(),
                           b.getToggleState() ? juce::Colour (0xfffff8e8) : juce::Colour (0xff43301d));
+            return;
+        }
+
+        if ((int) b.getProperties().getWithDefault ("plainButton", juce::var (0)) == 1)
+        {
+            g.setFont (makeFont (11.0f, true));
+            g.setColour ((b.getToggleState() ? juce::Colours::white
+                                              : juce::Colour (0xffd8d8dc))
+                             .withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.5f));
+            g.drawText (b.getButtonText(), b.getLocalBounds().translated (0, down ? 1 : 0),
+                        juce::Justification::centred, false);
             return;
         }
 

@@ -128,7 +128,7 @@ struct AmpLayout
     // the strip's right end, purely decorative). Lamp + power + the new
     // BRIGHT toggle sit at the strip's left end.
     juce::Rectangle<int> ampScene { -42, 62, 1364, 624 };
-    juce::Rectangle<int> tunerRect { 190, 196, 900, 500 };   // v0.17.9 Variant C overlay card (Sam-approved)
+    juce::Rectangle<int> tunerRect { 320, 235, 640, 360 };   // v0.17.13 (Sam): smaller tuner card, centred
     static juce::Point<int> panelKnobCentre (int i)
     {
         static const int xs[8] = { 262, 371, 480, 588, 697, 806, 914, 1023 };
@@ -1367,7 +1367,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.17.12", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.13", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);

@@ -602,6 +602,47 @@ private:
 };
 
 
+// v0.17.13 (Sam): preset dropdown opens DOWNWARD inside the plugin
+// window. JUCE's default ComboBox popup uses
+// withItemThatMustBeVisible(selectedId), which aligns the selected
+// item over the box - with a mid-list preset selected the menu grew
+// upward off the top of the window (Sam's photo). This override drops
+// that, prefers downwards, and parents the menu to the editor so it
+// is clipped/scrolled inside the window instead of the screen.
+class PresetComboBox : public juce::ComboBox
+{
+public:
+    void showPopup() override
+    {
+        auto menu = *getRootMenu();
+        const int selectedId = getSelectedId();
+        for (juce::PopupMenu::MenuItemIterator iterator (menu, true); iterator.next();)
+        {
+            auto& item = iterator.getItem();
+            if (item.itemID != 0)
+                item.isTicked = (item.itemID == selectedId);
+        }
+
+        auto& lf = getLookAndFeel();
+        menu.setLookAndFeel (&lf);
+        menu.showMenuAsync (juce::PopupMenu::Options()
+                                .withTargetComponent (this)
+                                .withParentComponent (getParentComponent())
+                                .withPreferredPopupDirection (juce::PopupMenu::Options::PopupDirection::downwards)
+                                .withMinimumWidth (getWidth())
+                                .withMaximumNumColumns (1)
+                                .withStandardItemHeight (juce::jmax (24, getHeight())),
+                            [safe = juce::Component::SafePointer<PresetComboBox> (this)] (int result)
+                            {
+                                if (safe == nullptr)
+                                    return;
+                                safe->hidePopup();   // Escape / outside click: result 0, selection unchanged
+                                if (result != 0)
+                                    safe->setSelectedId (result);
+                            });
+    }
+};
+
 class TLMAmpAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    public juce::FileDragAndDropTarget,
                                    public PedalDragHandler,
@@ -671,7 +712,7 @@ private:
 
     // top bar: presets, NAM, tuner, stereo/mono
     juce::TextButton prevButton { "<" }, nextButton { ">" }, saveButton { "SAVE" }, saveAsButton { "SAVE AS" }, deleteButton { "DELETE" };
-    juce::ComboBox presetBox;
+    PresetComboBox presetBox;   // v0.17.13: downward-inside-window popup
     juce::Array<PresetManager::Entry> entries;
 
     // v0.17.3 (Sam): no status text after LOAD NAM / LOAD IR any
