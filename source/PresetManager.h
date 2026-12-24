@@ -376,6 +376,36 @@ private:
                 { delayOn, 1 }, { dtime, 350 }, { dmix, 1.2f }, { dfb, 3.0f },
                 { reverbOn, 1 }, { reverb, 2.5f }, { rsize, 4.0f } } },
 
+            // ---------------- Signature (v0.17.14) ----------------
+            // Approximations of Sam's own recorded guitar colours,
+            // analysed from the full mixes (see README). Factory
+            // top-level so they ship with the plugin; Sam's own
+            // saved presets stay in the Mr Thawng submenu.
+            { "Healing Signature", "Signature,Clean", {   // Cry Of Hope: wide ambient clean, sparse verse (0:20-0:50)
+                { cabIr, 2 }, { cabSize, 1 }, { output, 4.8f },
+                { voice, 0 }, { gain, 3.0f }, { bass, 5.0f }, { mid, 5.5f }, { treble, 4.5f }, { presence, 4.0f },
+                { compOn, 1 }, { comp, 3.0f },
+                { chorusOn, 1 }, { chorus, 2.0f }, { chorusRate, 1.2f }, { chorusDepth, 4.5f },
+                { delayOn, 1 }, { dtime, 480 }, { dmix, 2.5f }, { dfb, 5.0f },
+                { tremOn, 1 }, { tremRate, 3.0f }, { tremDepth, 2.5f },   // Sam: strum vibrato/tremolo vibe, tasteful
+                { reverbOn, 1 }, { reverb, 5.5f }, { rsize, 7.0f }, { rdamp, 5.5f } } },
+
+            { "Thu Signature", "Signature,Clean", {   // X-Boxin & Rachel: bright clean arpeggio intro (0:15-0:45)
+                { cabIr, 1 }, { cabSize, 0 }, { output, 5.0f },
+                { voice, 0 }, { gain, 2.8f }, { bass, 5.0f }, { mid, 5.5f }, { treble, 5.5f }, { presence, 5.5f },
+                { compOn, 1 }, { comp, 3.5f }, { compAttack, 4.0f },
+                { chorusOn, 1 }, { chorus, 2.5f }, { chorusRate, 2.0f }, { chorusDepth, 4.5f },
+                { delayOn, 1 }, { dtime, 340 }, { dmix, 1.5f }, { dfb, 3.5f },
+                { reverbOn, 1 }, { reverb, 3.5f }, { rsize, 5.0f } } },
+
+            { "Suicide Love Signature", "Signature,Clean", {   // Yung Hugo: dark warm clean intro (0:00-0:15), narrow
+                { cabIr, 2 }, { cabSize, 1 }, { output, 4.5f },
+                { voice, 1 }, { gain, 3.8f }, { bass, 6.0f }, { mid, 5.0f }, { treble, 3.5f }, { presence, 3.0f },
+                { compOn, 1 }, { comp, 4.0f },
+                { chorusOn, 1 }, { chorus, 1.5f }, { chorusRate, 1.0f }, { chorusDepth, 4.0f },
+                { delayOn, 1 }, { dtime, 380 }, { dmix, 1.2f }, { dfb, 3.0f },
+                { reverbOn, 1 }, { reverb, 4.0f }, { rsize, 5.5f }, { rdamp, 7.0f } } },
+
             // ---------------- High gain (v0.17.5) ----------------
             { "Crimson Rhythm", "Drive", {   // Crimson Gain re-voice: tight rhythm, gate on (part of the feel)
                 { cabIr, 5 }, { cabSize, 2 }, { output, 5.2f },
