@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build architectures")
 endif()
 
-project(TLMAmp VERSION 0.17.5)
+project(TLMAmp VERSION 0.17.14)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,14 +15,14 @@ include(FetchContent)
 
 FetchContent_Declare(JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 8.0.4
+    GIT_TAG 8.0.18-security
     GIT_SHALLOW ON)
 
 # Neural Amp Modeler core (loads .nam files). We only need its sources, not its own CMake project,
 # so SOURCE_SUBDIR points to a folder that has no CMakeLists.txt.
 FetchContent_Declare(NAMCore
     GIT_REPOSITORY https://github.com/sdatkinson/NeuralAmpModelerCore.git
-    GIT_TAG v0.5.4
+    GIT_TAG v0.6.2
     GIT_SHALLOW ON
     SOURCE_SUBDIR tlm_no_cmake_here)
 
@@ -139,11 +139,51 @@ juce_add_binary_data(TLMImages
         source/pedal-chorus.png
         source/pedal-delay.png
         source/pedal-reverb.png
-        source/factory-high-gain.nam)
+        source/factory-high-gain.nam
+        source/cab-ir-darwin-1x12.wav
+        source/cab-ir-darwin-2x12.wav
+        source/cab-ir-darwin-4x12.wav
+        source/cab-ir-jester-emerald-4x12.wav
+        source/cab-ir-jester-brutal-4x12.wav
+        source/cab-ir-darwin-1x10-open.wav
+        source/cab-ir-darwin-2x10-open.wav
+        source/cab-ir-darwin-1x12-open.wav
+        source/cab-ir-darwin-2x12-open.wav
+        source/cab-ir-british-2x12.wav
+        source/cab-ir-british-2x12-air.wav
+        source/cab-ir-jester-emerald-4x12-e606.wav
+        source/cab-ir-jester-brutal-4x12-blend.wav
+        source/cab-ir-jester-brutal-4x12-classic.wav
+        source/cab-ir-darwin-1x10-shack.wav
+        source/cab-ir-darwin-2x12-slide.wav
+        source/cab-ir-jester-emerald-4x12-bright.wav
+        source/cab-ir-adventure-cab.wav
+        source/cab-ir-vintage-uk-cab.wav)
 
 target_sources(TLMAmp PRIVATE
     source/PluginProcessor.cpp
-    source/PluginEditor.cpp)
+    source/PluginEditor.cpp
+    # v0.17.10 vendored MIT cores (see NOTICES.md). r8brain and the
+    # pitch shifter are header-only; these are the compiled units.
+    source/vendor/cloudseed/Parameters.cpp
+    source/vendor/cloudseed/DSP/Biquad.cpp
+    source/vendor/cloudseed/DSP/RandomBuffer.cpp
+    source/vendor/daisysp/Effects/autowah.cpp
+    source/vendor/daisysp/Effects/phaser.cpp
+    source/vendor/daisysp/Effects/flanger.cpp
+    source/vendor/daisysp/Control/phasor.cpp)
+# Vendored code: silence its warnings, keep TLM warnings strict.
+if(NOT MSVC)
+    set_source_files_properties(
+        source/vendor/cloudseed/Parameters.cpp
+        source/vendor/cloudseed/DSP/Biquad.cpp
+        source/vendor/cloudseed/DSP/RandomBuffer.cpp
+        source/vendor/daisysp/Effects/autowah.cpp
+        source/vendor/daisysp/Effects/phaser.cpp
+        source/vendor/daisysp/Effects/flanger.cpp
+        source/vendor/daisysp/Control/phasor.cpp
+        PROPERTIES COMPILE_OPTIONS "-w" COMPILE_DEFINITIONS "BUFFER_SIZE=512;MAX_STR_SIZE=32")
+endif()
 
 target_compile_definitions(TLMAmp PUBLIC
     JUCE_WEB_BROWSER=0
@@ -151,6 +191,10 @@ target_compile_definitions(TLMAmp PUBLIC
     JUCE_VST3_CAN_REPLACE_VST2=0)
 
 target_include_directories(TLMAmp SYSTEM PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/vendor/daisysp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/vendor/daisysp/Utility"
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/vendor/daisysp/Effects"
+    "${CMAKE_CURRENT_SOURCE_DIR}/source/vendor/daisysp/Control"
     "${signalsmithdsp_SOURCE_DIR}"
     "${chowdspwdf_SOURCE_DIR}/include"
     "${cycfiq_SOURCE_DIR}/q_lib/include"
@@ -163,7 +207,8 @@ target_include_directories(TLMAmp SYSTEM PRIVATE
 # the factory-nam harness 2026-12-22; likely Sam's long-standing
 # LOAD NAM error). Force-load the whole archive.
 if(APPLE)
-    set(TLM_NAMCORE_LINK "-Wl,-force_load,$<TARGET_FILE:NAMCoreLib>")
+    set(TLM_NAMCORE_LINK NAMCoreLib)
+    target_link_options(TLMAmp INTERFACE "-Wl,-force_load,$<TARGET_FILE:NAMCoreLib>")
 else()
     set(TLM_NAMCORE_LINK "-Wl,--whole-archive" NAMCoreLib "-Wl,--no-whole-archive")
 endif()
