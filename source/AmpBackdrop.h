@@ -1367,7 +1367,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.17.11", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.12", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -1391,7 +1391,7 @@ private:
         {
             const juce::String made = "This plugin is made in Myanmar";
             const auto madeFont = F::makeFont (11.0f, false);
-            const int tw = madeFont.getStringWidth (made);
+            const int tw = (int) juce::GlyphArrangement::getStringWidth (madeFont, made);
             const int fy = p.getY() + 262;
             g.setColour (cream.withAlpha (0.80f));
             g.setFont (madeFont);

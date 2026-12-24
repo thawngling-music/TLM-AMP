@@ -523,7 +523,7 @@ public:
             float namePt = 11.0f * wS;
             const float avail = (w < 240.0f ? 0.36f : 0.34f) * w;
             while (namePt > 8.0f
-                   && TLMLookAndFeel::makeFont (namePt, true, 0.06f).getStringWidthFloat (spec.name) > avail)
+                   && juce::GlyphArrangement::getStringWidth (TLMLookAndFeel::makeFont (namePt, true, 0.06f), spec.name) > avail)
                 namePt -= 0.5f;
             g.setFont (TLMLookAndFeel::makeFont (namePt, true, 0.06f));
             g.drawText (spec.name, juce::Rectangle<int> ((int) (14.0f * wS), (int) (0.815f * h - 10.0f * wS),
