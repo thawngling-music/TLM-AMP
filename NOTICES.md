@@ -1,4 +1,4 @@
-# Third-party notices — TLM Amp v0.17.12
+# Third-party notices — TLM Amp v0.17.13
 
 TLM Amp includes the following open-source components. All are permissive (MIT / BSD-3-Clause / CC0 / CC BY 4.0); no GPL code is included.
 
