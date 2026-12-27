@@ -151,6 +151,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout TLMAmpAudioProcessor::create
     knob (TLMParams::treble,   "Treble",   4.0f);
     knob (TLMParams::presence, "Presence", 4.0f);
     knob (TLMParams::output,   "Output",   4.7f);
+    // v0.17.15 corner trims (dB, 0 = unity, double-click resets to 0)
+    params.push_back (std::make_unique<AudioParameterFloat> (
+        ParameterID { TLMParams::pluginInput, 1 }, "Plugin Input",
+        NormalisableRange<float> (-24.0f, 24.0f, 0.1f), 0.0f));
+    params.push_back (std::make_unique<AudioParameterFloat> (
+        ParameterID { TLMParams::pluginOutput, 1 }, "Plugin Output",
+        NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f));
     sw   (TLMParams::bright,   "Bright",   false);   // v0.16.2: bright switch (off = bit-identical)
 
     // Master EQ filters (v0.11): frequency parameters with a log-style skew.
@@ -415,6 +422,7 @@ TLMAmpAudioProcessor::TLMAmpAudioProcessor()
     p.voice    = get (TLMParams::voice);    p.bass     = get (TLMParams::bass);
     p.mid      = get (TLMParams::mid);      p.treble   = get (TLMParams::treble);
     p.presence = get (TLMParams::presence); p.output   = get (TLMParams::output);
+    p.pluginInput = get (TLMParams::pluginInput); p.pluginOutput = get (TLMParams::pluginOutput);
     p.bright   = get (TLMParams::bright);
     p.eqHp     = get (TLMParams::eqHp);     p.eqLp     = get (TLMParams::eqLp);
 
@@ -518,7 +526,7 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     const auto numCh = (juce::uint32) juce::jmax (1, getTotalNumOutputChannels());
     juce::dsp::ProcessSpec spec { sr, (juce::uint32) samplesPerBlock, numCh };
 
-    for (auto* g : { &inputGain, &compMakeup, &outputGain, &namInGain, &driveLevelGain })
+    for (auto* g : { &inputGain, &compMakeup, &outputGain, &namInGain, &driveLevelGain, &pluginOutputGain })
     {
         g->prepare (spec);
         g->setRampDurationSeconds (0.05);
@@ -571,7 +579,8 @@ void TLMAmpAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     lastToneStackMode = -1;
     for (auto* sm : { &micDirectGainA, &micDirectGainB, &micRoomGainA, &micRoomGainB, &calibGainSmooth })
         sm->reset (sr, 0.08);   // 80 ms ramps: no zipper, still feels immediate
-    calibGainSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputCalibDb.load()));
+    calibGainSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (
+        p.pluginInput->load() + inputCalibDb.load()));   // v0.17.15 corner INPUT (+ legacy calib, normally 0)
     {
         // Start the distance gains AT the current knob positions.
         auto initDist = [] (float dist, float neutral,
@@ -1185,19 +1194,21 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     // v0.17: input meter + standalone DI recorder tap the raw input,
     // before the tuner mute / power bypass / mono sum.
-    // v0.17.5: the calibration peak also taps the RAW input (pre-trim,
-    // so the wizard's suggestion is absolute), while the IN meter
-    // shows the calibrated level the chain actually receives. At the
-    // default 0 dB trim both are exactly as v0.17.4.
+    // v0.17.15: IN meter and calibration peak both read AFTER the
+    // corner INPUT trim (what the amp actually receives); the DI
+    // recorder below still taps the raw interface signal. At the
+    // default 0 dB trim this is exactly as before.
     float loudInputPeak = 0.0f;   // v0.17.10 loudness playing gate
     {
         const float rawPeak = buffer.getMagnitude (0, numSamples);
         loudInputPeak = rawPeak;
+        const float postTrimPeak = rawPeak * juce::Decibels::decibelsToGain (
+            p.pluginInput->load() + inputCalibDb.load());
         float prevPeak = calibPeakLinear.load (std::memory_order_relaxed);
-        while (rawPeak > prevPeak
-               && ! calibPeakLinear.compare_exchange_weak (prevPeak, rawPeak,
+        while (postTrimPeak > prevPeak
+               && ! calibPeakLinear.compare_exchange_weak (prevPeak, postTrimPeak,
                                                            std::memory_order_relaxed)) {}
-        inLevel.store (rawPeak * calibGainSmooth.getCurrentValue());
+        inLevel.store (postTrimPeak);
     }
     if (diRecording.load() && diWriter != nullptr)
     {
@@ -1206,7 +1217,28 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         diWriter->write (chans, numSamples);
     }
 
-    if (tunerOn.load())                       // tuner: tap the raw input
+    // v0.17.15: corner INPUT trim applied here, at the very start,
+    // so the tuner tap, gate, pedals, head and NAM all see the
+    // trimmed interface level. Smoothed (no zipper), unity at 0 dB.
+    // (DI recorder above deliberately tapped the raw signal.)
+    calibGainSmooth.setTargetValue (juce::Decibels::decibelsToGain (
+        p.pluginInput->load() + inputCalibDb.load()));
+    if (calibGainSmooth.isSmoothing()
+        || std::abs (calibGainSmooth.getCurrentValue() - 1.0f) > 1.0e-7f)
+    {
+        for (int ch = 0; ch < numCh; ++ch)
+        {
+            float* d = buffer.getWritePointer (ch);
+            juce::SmoothedValue<float> sm = calibGainSmooth;
+            for (int i = 0; i < numSamples; ++i)
+                d[i] *= sm.getNextValue();
+        }
+        calibGainSmooth.skip (numSamples);
+    }
+    else
+        calibGainSmooth.skip (numSamples);
+
+    if (tunerOn.load())                       // tuner: tap after corner INPUT
     {
         captureTuner (buffer);
         // v0.17.9: mute only while the card is open with speaker + live
@@ -1220,8 +1252,12 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
-    if (p.power->load() < 0.5f)               // amp switched off: pass the signal straight through
+    if (p.power->load() < 0.5f)               // amp off: bypass head/FX, corner trims still apply
     {
+        pluginOutputGain.setGainDecibels (p.pluginOutput->load());
+        juce::dsp::AudioBlock<float> outBlock (buffer);
+        juce::dsp::ProcessContextReplacing<float> octx (outBlock);
+        pluginOutputGain.process (octx);
         outLevel.store (buffer.getMagnitude (0, numSamples));
         return;
     }
@@ -1243,17 +1279,8 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     juce::dsp::AudioBlock<float> monoBlock (buffer.getArrayOfWritePointers(), 1, (size_t) numSamples);
     juce::dsp::ProcessContextReplacing<float> mctx (monoBlock);
 
-    // 0) v0.17.5 input calibration trim: first thing in the chain
-    // (before gate/drive/comp/amp/NAM), smoothed, exactly unity at
-    // the default 0 dB.
-    calibGainSmooth.setTargetValue (juce::Decibels::decibelsToGain (inputCalibDb.load()));
-    if (calibGainSmooth.isSmoothing() || std::abs (calibGainSmooth.getCurrentValue() - 1.0f) > 1.0e-7f)
-        for (int i = 0; i < numSamples; ++i)
-            mono[i] *= calibGainSmooth.getNextValue();
-    else
-        calibGainSmooth.skip (numSamples);
-
-    // 1) Input gain, then noise gate
+    // 1) Head INPUT LVL gain, then noise gate (corner INPUT trim
+    // was already applied at the top of processBlock, v0.17.15)
     inputGain.process (mctx);
 
     if (p.gateOn->load() > 0.5f)
@@ -2093,6 +2120,18 @@ void TLMAmpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         loudSlowDb.store (loudMeter.slowDb());
     }
 
+    // v0.17.15 corner OUTPUT: final trim, after everything
+    // (cab/FX/EQ, head OUTPUT, loudness-match trim + measurement),
+    // so loudness matching is driven by the head OUTPUT only and
+    // never fights the corner knob. Ramped, unity at 0 dB. The
+    // OUT meter below reads after it (true output).
+    pluginOutputGain.setGainDecibels (p.pluginOutput->load());
+    {
+        juce::dsp::AudioBlock<float> outBlock (buffer);
+        juce::dsp::ProcessContextReplacing<float> octx (outBlock);
+        pluginOutputGain.process (octx);
+    }
+
     // Final guard: never hand NaN/Inf to the host or the meters.
     for (int ch = 0; ch < numCh; ++ch)
         sanitizeBlock (buffer.getWritePointer (ch), numSamples, 64.0f);
@@ -2112,6 +2151,22 @@ void TLMAmpAudioProcessor::setInputCalibDb (float db)
     inputCalibDb.store (juce::jlimit (-24.0f, 24.0f, db));
 }
 
+float TLMAmpAudioProcessor::getPluginInputDb() const
+{
+    return p.pluginInput != nullptr ? p.pluginInput->load() : 0.0f;
+}
+
+float TLMAmpAudioProcessor::getPluginOutputDb() const
+{
+    return p.pluginOutput != nullptr ? p.pluginOutput->load() : 0.0f;
+}
+
+void TLMAmpAudioProcessor::setPluginInputDb (float db)
+{
+    if (auto* prm = apvts.getParameter (TLMParams::pluginInput))
+        prm->setValueNotifyingHost (prm->convertTo0to1 (juce::jlimit (-24.0f, 24.0f, db)));
+}
+
 float TLMAmpAudioProcessor::getCalibPeakDb() const
 {
     return juce::Decibels::gainToDecibels (calibPeakLinear.load(), -120.0f);
@@ -2120,8 +2175,10 @@ float TLMAmpAudioProcessor::getCalibPeakDb() const
 float TLMAmpAudioProcessor::getSuggestedCalibDb (float targetPeakDb) const
 {
     if (calibPeakLinear.load() <= 1.0e-6f)
-        return getInputCalibDb();   // nothing measured yet: no suggestion
-    return juce::jlimit (-24.0f, 24.0f, targetPeakDb - getCalibPeakDb());
+        return getPluginInputDb();   // nothing measured yet: no suggestion
+    // v0.17.15: peak is post-corner-trim, so suggest current + delta
+    return juce::jlimit (-24.0f, 24.0f,
+                         getPluginInputDb() + (targetPeakDb - getCalibPeakDb()));
 }
 
 //==============================================================================
@@ -2468,9 +2525,14 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
             // was heard through the Modelled cab - keep it that way
             // instead of inheriting the new Darwin 2x12 default.
             bool stateHasCabIr = false;
+            bool stateHasPluginInput = false;
             for (auto* child : xml->getChildIterator())
+            {
                 if (child->getStringAttribute ("id") == TLMParams::cabIr)
                     stateHasCabIr = true;
+                if (child->getStringAttribute ("id") == TLMParams::pluginInput)
+                    stateHasPluginInput = true;
+            }
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
             if (! stateHasCabIr)
                 if (auto* prm = apvts.getParameter (TLMParams::cabIr))
@@ -2484,6 +2546,17 @@ void TLMAmpAudioProcessor::setStateInformation (const void* data, int sizeInByte
             // v0.17.5: absent in old states -> 0 dB trim (identical
             // sound) and the new Crimson voicing.
             setInputCalibDb ((float) (double) apvts.state.getProperty ("inputCalibDb", 0.0));
+            // v0.17.15 migration: a pre-v0.17.15 state has no
+            // plugin_input; fold the legacy calibration trim into
+            // the corner INPUT (same stage, same total gain) and
+            // zero the legacy value so they never stack. Head
+            // INPUT LVL / OUTPUT values are untouched, and a fresh
+            // instance defaults both corner trims to 0 dB.
+            if (! stateHasPluginInput && std::abs (inputCalibDb.load()) > 1.0e-6f)
+            {
+                setPluginInputDb (inputCalibDb.load());
+                setInputCalibDb (0.0f);
+            }
             crimsonLegacy = (bool) apvts.state.getProperty ("crimsonLegacy", false);
             tunerLive = (bool) apvts.state.getProperty ("tunerLive", false);
             tunerSpeaker = (bool) apvts.state.getProperty ("tunerSpeaker", false);

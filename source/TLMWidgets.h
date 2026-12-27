@@ -404,7 +404,21 @@ public:
         else if (bodyIndex >= 6)
             paintCodeBody (g, w, h, wS);
         else if (auto bodyImg = PedalArt::body (bodyIndex); bodyImg.isValid())
-            g.drawImage (bodyImg, 0.0f, 0.0f, w, h, 0, 0, bodyImg.getWidth(), bodyImg.getHeight());
+        {
+            // v0.17.16 clarity pass: pre-scale the 316x600 body once to
+            // 2x the displayed size (Retina) with high-quality
+            // resampling and cache it; rebuild only when size changes.
+            const int tw = juce::jlimit (1, bodyImg.getWidth(),  juce::roundToInt (w * 2.0f));
+            const int th = juce::jlimit (1, bodyImg.getHeight(), juce::roundToInt (h * 2.0f));
+            if (! cachedBody.isValid() || cachedBodyW != tw || cachedBodyH != th)
+            {
+                cachedBody = bodyImg.rescaled (tw, th, juce::Graphics::highResamplingQuality);
+                cachedBodyW = tw; cachedBodyH = th;
+            }
+            g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+            g.setColour (juce::Colours::white);
+            g.drawImage (cachedBody, 0.0f, 0.0f, w, h, 0, 0, cachedBody.getWidth(), cachedBody.getHeight());
+        }
 
         // knob captions UNDER each knob (white on the colourful FXS bodies)
         g.setColour (spec.colourful ? juce::Colours::white : juce::Colour (0xff3a3228));
@@ -425,7 +439,7 @@ public:
                     : spec.labels[i] == "LP"
                         ? juce::String (v / 1000.0, 1) + " kHz"
                         : (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v)) + " st";
-                g.setColour (spec.colourful ? juce::Colours::white.withAlpha (0.88f)
+                g.setColour (spec.colourful ? juce::Colours::white.withAlpha (0.95f)   /* v0.17.16: firmer readout */
                                             : juce::Colour (0xff6e5a3c));
                 g.setFont (TLMLookAndFeel::makeFont (9.5f * wS, true));
                 g.drawText (txt,
@@ -793,6 +807,7 @@ public:
     }
 
     Spec spec;
+    juce::Image cachedBody; int cachedBodyW = 0, cachedBodyH = 0;   // v0.17.16 clarity cache
     int bodyIndex = 0;   // v0.15: which rendered body this pedal wears (6+ = code-drawn, v0.17)
     float signalDb = -60.0f;   // v0.14: compressor input level for the LED meter row
     std::array<juce::Slider, 3> knobs;

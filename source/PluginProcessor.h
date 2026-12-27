@@ -25,6 +25,19 @@ namespace TLMParams
     inline constexpr const char* presence = "presence";
     inline constexpr const char* output   = "output";
 
+    // v0.17.15 (Sam, Neural-style): corner INPUT/OUTPUT are the
+    // PLUGIN's own trims, fully separate from the amp head's
+    // INPUT LVL / OUTPUT above. plugin_input (dB, -24..+24) trims
+    // the interface signal at the very start of the chain, before
+    // tuner tap / gate / pedals / head / NAM. plugin_output (dB,
+    // -12..+12) is the final trim after cab/FX/EQ and after the
+    // loudness-match measurement. Both default 0 dB, live in
+    // plugin/project state, and are stripped from presets (they
+    // belong to the setup, not the tone); head input/output stay
+    // preset-owned exactly as before.
+    inline constexpr const char* pluginInput  = "plugin_input";
+    inline constexpr const char* pluginOutput = "plugin_output";
+
     // Bright switch (v0.16.2, the Fender-style UI update): a fixed
     // high-shelf sparkle on the tone-stack path, like the bright switch
     // on a silverface amp. Defaults OFF, and processBlock skips the
@@ -323,6 +336,14 @@ public:
     // the amp models). Apply with setInputCalibDb().
     void setInputCalibDb (float db);
     float getInputCalibDb() const { return inputCalibDb.load(); }
+    // v0.17.15: corner trims. The calibration wizard now drives
+    // plugin_input directly (one interface trim, visible on the
+    // corner knob); inputCalibDb is legacy-only and migrated into
+    // plugin_input on state load, then zeroed, so the two never
+    // stack. getCalibPeakDb() is measured AFTER the corner trim.
+    float getPluginInputDb() const;
+    void setPluginInputDb (float db);
+    float getPluginOutputDb() const;
     void resetCalibPeak() { calibPeakLinear.store (0.0f); }
     float getCalibPeakLinear() const { return calibPeakLinear.load(); }
     float getCalibPeakDb() const;
@@ -476,6 +497,7 @@ private:
     struct Ptrs
     {
         Atom power, stereo, input, gain, voice, bass, mid, treble, presence, output, bright, eqHp, eqLp,
+             pluginInput, pluginOutput,
              paraOn, paraFreq1, paraFreq2, paraFreq3, paraFreq4, paraGain1, paraGain2, paraGain3, paraGain4,
              pultOn, pultLowBoost, pultLowAtten, pultLowFreq, pultHighBoost, pultBandwidth, pultHighFreq, pultHighAtten, pultAttenSel,
              micAType, micAPos, micADist, micALevel, micBType, micBPos, micBDist, micBLevel, roomSend, cabSize, cabIr,
@@ -534,6 +556,7 @@ private:
 
     // Signal chain
     juce::dsp::Gain<float> inputGain, compMakeup, outputGain, namInGain, driveLevelGain;
+    juce::dsp::Gain<float> pluginOutputGain;   // v0.17.15 corner OUTPUT final trim (ramped)
     juce::dsp::Compressor<float> compressor;
     Duplicator driveHP, driveLP, inputHP, dcBlock, lowShelf, midPeak, highShelf, presenceShelf;
     Duplicator brightShelf;   // v0.16.2: fixed bright-switch shelf (coefficients set in prepareToPlay)

@@ -254,6 +254,9 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.addTransform (juce::AffineTransform::scale (uiScale));
+        // v0.17.16 clarity pass: high-quality resampling for every
+        // artwork draw below (JUCE default softened the stack/sticker).
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
 
         paintWindow (g);
         if (viewMode == 0)
@@ -340,15 +343,50 @@ public:
     // current voice - head, cab, jack and cable are all in the image;
     // only the knobs / power / lamp / bright are real controls, overlaid
     // by the editor on the blank silver strip.
+    // v0.17.16 clarity pass: pre-scale static artwork once to the
+    // displayed physical size (design size x uiScale x 2 for Retina,
+    // never above the source size) with high-quality resampling and
+    // cache it, instead of letting every paint resample the full
+    // 2272px source through the uiScale transform. Cache is keyed by
+    // target size, so a window resize / scale change rebuilds it.
+    juce::Image prescaled (const juce::Image& src, float designW, float designH,
+                           juce::Image& cache, int& cacheW, int& cacheH)
+    {
+        if (! src.isValid())
+            return src;
+        const int tw = juce::jlimit (1, src.getWidth(),
+                                     juce::roundToInt (designW * uiScale * 2.0f));
+        const int th = juce::jlimit (1, src.getHeight(),
+                                     juce::roundToInt (designH * uiScale * 2.0f));
+        if (! cache.isValid() || cacheW != tw || cacheH != th)
+        {
+            cache = (tw == src.getWidth() && th == src.getHeight())
+                        ? src
+                        : src.rescaled (tw, th, juce::Graphics::highResamplingQuality);
+            cacheW = tw; cacheH = th;
+        }
+        return cache;
+    }
+
+    juce::Image stickerFor (float designW, float designH)
+    {
+        return prescaled (stickerImage, designW, designH,
+                          cachedSticker, cachedStickerW, cachedStickerH);
+    }
+
     void paintAmpArtwork (juce::Graphics& g)
     {
-        const auto& im = stackImages[juce::jlimit (0, 2, skinIndex)];
-        if (im.isValid())
+        const int v = juce::jlimit (0, 2, skinIndex);
+        const auto& src = stackImages[v];
+        if (src.isValid())
         {
             // v0.16.3: reset the fill colour first - on CoreGraphics a
             // drawImage picks up the alpha of the last setColour, and no
             // earlier painter may wash the artwork out (see paintCabView).
             g.setColour (juce::Colours::white);
+            const auto im = prescaled (src, (float) L.ampScene.getWidth(),
+                                       (float) L.ampScene.getHeight(),
+                                       cachedStack[v], cachedStackW[v], cachedStackH[v]);
             g.drawImage (im, L.ampScene.toFloat(), juce::RectanglePlacement::stretchToFit, false);
         }
     }
@@ -377,7 +415,7 @@ public:
         {
             const float sw = (float) stickerH * (float) stickerImage.getWidth() / (float) stickerImage.getHeight();
             const auto st = juce::Rectangle<float> (plate.getRight() - sw * 0.62f, (float) centre.y - (float) stickerH * 0.5f, sw, (float) stickerH);
-            g.drawImageWithin (stickerImage, (int) st.getX(), (int) st.getY(), (int) st.getWidth(), (int) st.getHeight(),
+            g.drawImageWithin (stickerFor (st.getWidth(), st.getHeight()), (int) st.getX(), (int) st.getY(), (int) st.getWidth(), (int) st.getHeight(),
                                juce::RectanglePlacement::centred, false);
         }
     }
@@ -1011,7 +1049,7 @@ public:
         for (int i = 0; i < 8; ++i)
         {
             const auto c = AmpLayout::panelKnobCentre (i);
-            g.setFont (F::makeFont (10.5f, true, 0.14f));
+            g.setFont (F::makeFont (11.0f, true, 0.14f));   // v0.17.16: +0.5 clarity
             g.drawText (names[i], juce::Rectangle<int> (c.x - 51, c.y - 48, 102, 14), juce::Justification::centred, false);
 
             for (int t = 0; t < 11; ++t)
@@ -1021,17 +1059,17 @@ public:
                 const bool major = (t % 5 == 0);
                 const float r0 = major ? 33.0f : 34.5f;
                 g.drawLine ((float) c.x + sn * r0, (float) c.y + cs * r0,
-                            (float) c.x + sn * 38.0f, (float) c.y + cs * 38.0f, major ? 1.8f : 1.2f);
+                            (float) c.x + sn * 38.0f, (float) c.y + cs * 38.0f, major ? 2.0f : 1.4f);
             }
 
-            g.setFont (F::makeFont (9.0f, true));
+            g.setFont (F::makeFont (9.5f, true));   // v0.17.16: +0.5 clarity
             const float na = juce::degreesToRadians (225.0f);
             const float sn0 = std::sin (na), cs0 = -std::cos (na);
             g.drawText ("0",  juce::Rectangle<int> ((int) ((float) c.x + sn0 * 45.0f) - 10, (int) ((float) c.y + cs0 * 45.0f) - 7, 20, 14), juce::Justification::centred, false);
             g.drawText ("10", juce::Rectangle<int> ((int) ((float) c.x - sn0 * 45.0f) - 10, (int) ((float) c.y + cs0 * 45.0f) - 7, 20, 14), juce::Justification::centred, false);
         }
 
-        g.setFont (F::makeFont (8.5f, true, 0.10f));
+        g.setFont (F::makeFont (9.0f, true, 0.10f));   // v0.17.16: +0.5 clarity
         g.drawText ("BRIGHT", juce::Rectangle<int> (AmpLayout::brightCentre().x - 30, AmpLayout::brightCentre().y + 19, 60, 12), juce::Justification::centred, false);
     }
 
@@ -1079,20 +1117,10 @@ private:
 
     void paintWindow (juce::Graphics& g)
     {
-        // v0.9: code-drawn pastel room in the confirmed design language - a
-        // soft periwinkle blue-grey wall melting into a pale warm floor, with
-        // a gentle pool of light behind the centre where the amp stands.
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffaebadd), 0.0f, 0.0f,
-                                                 juce::Colour (0xffdfe3f2), 0.0f, (float) AmpLayout::H * 0.62f, false));
+        // v0.17.18 (Sam): flat stronger Malta Blue theme, one colour only.
+        // No watermark, no waveform, no frame decoration.
+        g.setColour (juce::Colour (0xff448ad2));   // RGB 68,138,210
         g.fillRect (0.0f, 0.0f, (float) AmpLayout::W, (float) AmpLayout::H);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff2e9d8), 0.0f, (float) AmpLayout::H * 0.62f,
-                                                 juce::Colour (0xffe3d3b8), 0.0f, (float) AmpLayout::H, false));
-        g.fillRect (0.0f, (float) AmpLayout::H * 0.62f, (float) AmpLayout::W, (float) AmpLayout::H * 0.38f);
-
-        const float cx = (float) AmpLayout::W * 0.5f;
-        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.20f), cx, 330.0f,
-                                                 juce::Colours::transparentWhite, cx + 520.0f, 330.0f, true));
-        g.fillEllipse (cx - 520.0f, -40.0f, 1040.0f, 740.0f);
     }
 
     // v0.9: the gold script brand title, centred under the black top bar -
@@ -1188,7 +1216,7 @@ private:
         // faint separators between the row's control groups
         // (v0.17.3: moved with the re-spread top bar - preset group |
         // LOAD NAM group | LOAD IR group; no status text any more)
-        g.setColour (juce::Colour (0xff43301d).withAlpha (0.28f));
+        g.setColour (juce::Colours::white.withAlpha (0.45f));   // v0.17.16: firmer separator
         g.fillRect (652, L.bar.getY() + 10, 1, 34);
         g.fillRect (806, L.bar.getY() + 10, 1, 34);
     }
@@ -1367,7 +1395,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.17.14", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.18", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
@@ -1416,7 +1444,8 @@ private:
                                                      juce::Colours::transparentBlack, (float) st.getCentreX() + 34.0f, (float) st.getBottom(), true));
             g.fillEllipse ((float) st.getX() + 3.0f, (float) st.getBottom() - 5.0f, (float) st.getWidth() - 6.0f, 9.0f);
             g.setColour (juce::Colours::white);   // v0.16.3: image draws must not inherit the shadow gradient's alpha (CoreGraphics)
-            g.drawImageWithin (stickerImage, st.getX(), st.getY(), st.getWidth(), st.getHeight(),
+            g.drawImageWithin (stickerFor ((float) st.getWidth(), (float) st.getHeight()),
+                               st.getX(), st.getY(), st.getWidth(), st.getHeight(),
                                juce::RectanglePlacement::centred, false);
         }
     }
@@ -1754,7 +1783,7 @@ private:
         {
             const int sh = L.goldPlate.getHeight() - 10;
             const int sw = (int) ((float) sh * (float) stickerImage.getWidth() / (float) stickerImage.getHeight());
-            g.drawImageWithin (stickerImage,
+            g.drawImageWithin (stickerFor ((float) sw, (float) sh),
                                L.goldPlate.getRight() - sw - 8, L.goldPlate.getY() + 5, sw, sh,
                                juce::RectanglePlacement::centred, false);
         }
@@ -1986,6 +2015,9 @@ private:
     // (0 amp, 1 pedals, 2 settings, 3 EQ)
     juce::Image stickerImage;
     juce::Image stackImages[3];   // v0.16.2: one rendered head-on-cab stack artwork per voice
+    // v0.17.16 clarity-pass pre-scaled caches (keyed by target size)
+    juce::Image cachedStack[3];   int cachedStackW[3] = {}, cachedStackH[3] = {};
+    juce::Image cachedSticker;    int cachedStickerW = 0, cachedStickerH = 0;
     float uiScale = 1.0f;       // v0.10: editor resize scale (design space is 1280x880)
     int viewMode = 0;           // 0 amp, 1 pedals, 2 settings, 3 EQ, 4 cab, 5 FXS
     int eqUnit = 0;             // v0.13 EQ view: 0 = parametric, 1 = Pultec

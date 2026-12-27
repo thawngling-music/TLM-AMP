@@ -192,14 +192,15 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     addAndMakeVisible (gateValueLabel);
     refreshGateReadout();
 
-    // ---- corner level knobs (v0.17.3, Sam): small INPUT at the
-    // top-left corner, OUTPUT at the top-right, in the top bar so
-    // they show in every view. setupAmpKnob gives the cream/gold
-    // amp-knob style plus hover value, double-click reset and
-    // right-click MIDI Learn; the attachments bind the SAME
-    // parameters as the head knobs, so both controls stay in sync.
-    setupAmpKnob (cornerInputKnob,  TLMParams::input,  cornerInputAtt);
-    setupAmpKnob (cornerOutputKnob, TLMParams::output, cornerOutputAtt);
+    // ---- corner level knobs (v0.17.15, Sam, Neural-style): small
+    // INPUT at the top-left, OUTPUT at the top-right, in the top
+    // bar so they show in every view. These are the PLUGIN's own
+    // trims (plugin_input -24..+24 dB at the chain start,
+    // plugin_output -12..+12 dB at the very end), fully separate
+    // from the amp head's INPUT LVL / OUTPUT. Double-click resets
+    // to 0 dB (registerKnob uses the parameter default).
+    setupAmpKnob (cornerInputKnob,  TLMParams::pluginInput,  cornerInputAtt);
+    setupAmpKnob (cornerOutputKnob, TLMParams::pluginOutput, cornerOutputAtt);
     // v0.17.9 (Sam's reference): clean cream knobs + dB readout under each
     cornerInputKnob.getProperties().set ("knob", "clean");
     cornerOutputKnob.getProperties().set ("knob", "clean");
@@ -767,7 +768,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     calibButton.onClick = [this] { openCalibration(); };
     calibResetButton.onClick = [this]
     {
-        processor.setInputCalibDb (0.0f);
+        processor.setPluginInputDb (0.0f);   // v0.17.15: reset corner INPUT
         refreshCalibReadout();
     };
     addChildComponent (calibButton);
@@ -1369,7 +1370,7 @@ void TLMAmpAudioProcessorEditor::openCalibration()
     view = View::amp;
     applyView();
     calibActive = true;
-    calibWizard.setState (-60.0f, -60.0f, processor.getInputCalibDb(), 10, 0.0f);
+    calibWizard.setState (-60.0f, -60.0f, processor.getPluginInputDb(), 10, 0.0f);
     calibWizard.setVisible (true);
     calibWizard.toFront (false);
 }
@@ -1378,9 +1379,10 @@ void TLMAmpAudioProcessorEditor::closeCalibration (bool apply)
 {
     if (apply && calibPeakDb > -39.0f)   // no signal heard: keep old trim
     {
+        // calibPeakDb is post-corner-trim (v0.17.15): adjust from current
         const float trim = juce::jlimit (-24.0f, 24.0f,
-                                         processor.getInputCalibDb() + (-9.0f - calibPeakDb));
-        processor.setInputCalibDb (trim);
+                                         processor.getPluginInputDb() + (-9.0f - calibPeakDb));
+        processor.setPluginInputDb (trim);
     }
     calibActive = false;
     calibWizard.setVisible (false);
@@ -1391,7 +1393,7 @@ void TLMAmpAudioProcessorEditor::closeCalibration (bool apply)
 
 void TLMAmpAudioProcessorEditor::refreshCalibReadout()
 {
-    const float trim = processor.getInputCalibDb();
+    const float trim = processor.getPluginInputDb();
     calibTrimLabel.setText ("Trim  " + juce::String (trim >= 0.0f ? "+" : "")
                                 + juce::String (trim, 1) + " dB",
                             juce::dontSendNotification);
@@ -1527,11 +1529,12 @@ void TLMAmpAudioProcessorEditor::timerCallback()
     if (calibActive)
     {
         const float liveDb = juce::Decibels::gainToDecibels (processor.inLevel.load(), -60.0f);
+        // peak + live level are already post-corner-trim (v0.17.15)
         calibPeakDb = juce::jmax (calibPeakDb,
-                                  juce::jmax (liveDb, processor.getCalibPeakDb() + processor.getInputCalibDb()));
+                                  juce::jmax (liveDb, processor.getCalibPeakDb()));
         const float elapsed = (float) (juce::Time::currentTimeMillis() - calibStartMs) / 1000.0f;
         const float trim = juce::jlimit (-24.0f, 24.0f,
-                                         processor.getInputCalibDb() + (-9.0f - calibPeakDb));
+                                         processor.getPluginInputDb() + (-9.0f - calibPeakDb));
         calibWizard.setState (liveDb, calibPeakDb, trim,
                               juce::jmax (0, 10 - (int) elapsed),
                               juce::jlimit (0.0f, 1.0f, elapsed / 10.0f));
@@ -1561,13 +1564,12 @@ void TLMAmpAudioProcessorEditor::applyAmpHead (int voice)
     ampNameLabel.setText (juce::String (TLMParams::ampModelNames[voice]).toUpperCase(), juce::dontSendNotification);
 }
 
-// v0.17.9: corner INPUT/OUTPUT dB readouts. Mapping matches the
-// processor: knobToDb(v, 2.4) = (v - 5) * 2.4 dB, so knob 5 = 0.0 dB.
+// v0.17.15: corner INPUT/OUTPUT readouts show the trim dB directly
+// (the parameters ARE dB now; 0.0 dB = unity).
 void TLMAmpAudioProcessorEditor::refreshCornerReadouts()
 {
-    auto fmt = [] (double knob)
+    auto fmt = [] (double dbv)
     {
-        const double dbv = (knob - 5.0) * 2.4;
         return (dbv > 0.05 ? "+" : "") + juce::String (dbv, 1) + " dB";
     };
     cornerInputValue.setText (fmt (cornerInputKnob.getValue()), juce::dontSendNotification);

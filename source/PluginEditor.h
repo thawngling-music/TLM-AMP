@@ -737,11 +737,9 @@ private:
     juce::TextButton tunerButton { "TUNER" }, modeButton { "STEREO" };
     std::unique_ptr<ButtonAttachment> modeAtt;
 
-    // v0.17.3 (Sam): small INPUT / OUTPUT level knobs at the extreme
-    // top-left / top-right corners of the window, visible in every
-    // view. Duplicate controls bound to the SAME parameters as the
-    // amp head's INPUT LVL / OUTPUT knobs - no new parameters, no
-    // audio change; turning either knob moves both.
+    // v0.17.15 (Sam): corner INPUT / OUTPUT are the plugin's own
+    // trims (plugin_input / plugin_output dB), separate from the
+    // amp head's INPUT LVL / OUTPUT. Visible in every view.
     juce::Slider cornerInputKnob, cornerOutputKnob;
     std::unique_ptr<SliderAttachment> cornerInputAtt, cornerOutputAtt;
     juce::Label cornerInputLabel, cornerOutputLabel;

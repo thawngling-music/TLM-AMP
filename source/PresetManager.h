@@ -90,6 +90,15 @@ public:
         state.removeProperty ("inputCalibDb", nullptr);   // v0.17.5: input calibration belongs to the interface/guitar, not a preset
         state.removeProperty ("crimsonLegacy", nullptr);  // v0.17.5: Crimson voicing A/B is a session setting too
         state.removeProperty ("loudTrimDb", nullptr);     // v0.17.10: loudness trim is session-only, never baked into a preset
+        // v0.17.15: corner INPUT/OUTPUT trims belong to the setup,
+        // not the preset - remove their parameter nodes so a preset
+        // file never carries them (head input/output stay).
+        for (int i = state.getNumChildren(); --i >= 0;)
+        {
+            const auto id = state.getChild (i).getProperty ("id").toString();
+            if (id == TLMParams::pluginInput || id == TLMParams::pluginOutput)
+                state.removeChild (i, nullptr);
+        }
         for (auto* k : { "tunerLive", "tunerSpeaker", "tunerRef", "tunerShowHz" })
             state.removeProperty (k, nullptr);             // v0.17.9: tuner prefs are session settings
         // NOTE: "factoryNam" IS kept - a preset that uses the bundled
@@ -115,12 +124,20 @@ public:
         // preset's own OUTPUT trim is untouched; compensation is a
         // separate post-output trim on the processor.
         const bool keepLoudMatch = proc.isLoudMatchOn();
+        // v0.17.15: corner trims survive every preset switch
+        // (factory reset-to-defaults included) - capture + restore.
+        const float keepPluginIn  = proc.getPluginInputDb();
+        const float keepPluginOut = proc.getPluginOutputDb();
         proc.captureLoudnessReference();
 
         const bool ok = loadInternal (e);
 
         if (ok)
+        {
             setParam (TLMParams::loudMatch, keepLoudMatch ? 1.0f : 0.0f);
+            setParam (TLMParams::pluginInput, keepPluginIn);
+            setParam (TLMParams::pluginOutput, keepPluginOut);
+        }
 
         if (ok && lock)
         {
