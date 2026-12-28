@@ -182,7 +182,7 @@ TLMAmpAudioProcessorEditor::TLMAmpAudioProcessorEditor (TLMAmpAudioProcessor& p)
     gateOnAtt = std::make_unique<ButtonAttachment> (processor.apvts, TLMParams::gateOn, gateOnButton);
     gateValueLabel.setJustificationType (juce::Justification::centredLeft);
     gateValueLabel.setFont (TLMLookAndFeel::makeFont (12.0f, true));
-    gateValueLabel.setColour (juce::Label::textColourId, juce::Colour (0xfff5eeda));   // cream on the black bar
+    gateValueLabel.setColour (juce::Label::textColourId, juce::Colour (0xff3a3026));   // dark brown on the cream bar (v0.17.19)
     // v0.17.3 (Sam): plain text, NO black bar - the LookAndFeel gives
     // labels a near-black background by default, which rendered the
     // readout as a solid black rectangle with invisible text.

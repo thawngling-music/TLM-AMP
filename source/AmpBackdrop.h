@@ -1117,10 +1117,15 @@ private:
 
     void paintWindow (juce::Graphics& g)
     {
-        // v0.17.18 (Sam): flat stronger Malta Blue theme, one colour only.
-        // No watermark, no waveform, no frame decoration.
-        g.setColour (juce::Colour (0xff448ad2));   // RGB 68,138,210
+        // v0.17.19 (Sam): Cream Warm theme (preview C), replacing the
+        // flat Malta Blue. No watermark, no waveform, no frame.
+        g.setColour (juce::Colour (0xffeee6d6));   // RGB 238,230,214 cream
         g.fillRect (0.0f, 0.0f, (float) AmpLayout::W, (float) AmpLayout::H);
+        // top bar band, slightly deeper cream
+        g.setColour (juce::Colour (0xffe2d8c4));   // RGB 226,216,196
+        g.fillRect (0.0f, 0.0f, (float) AmpLayout::W, 68.0f);
+        g.setColour (juce::Colour (0xffa07832).withAlpha (0.55f));   // gold accent
+        g.fillRect (0.0f, 68.0f, (float) AmpLayout::W, 1.0f);
     }
 
     // v0.9: the gold script brand title, centred under the black top bar -
@@ -1216,7 +1221,7 @@ private:
         // faint separators between the row's control groups
         // (v0.17.3: moved with the re-spread top bar - preset group |
         // LOAD NAM group | LOAD IR group; no status text any more)
-        g.setColour (juce::Colours::white.withAlpha (0.45f));   // v0.17.16: firmer separator
+        g.setColour (juce::Colour (0xff3a3026).withAlpha (0.35f));   // v0.17.19: dark separator on cream bar
         g.fillRect (652, L.bar.getY() + 10, 1, 34);
         g.fillRect (806, L.bar.getY() + 10, 1, 34);
     }
@@ -1237,10 +1242,10 @@ private:
     void paintBottomShade (juce::Graphics& g)
     {
         const auto r = L.bottomBar.toFloat();
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff26262c), 0.0f, r.getY(),
-                                                 juce::Colour (0xff0c0c0f), 0.0f, r.getBottom(), false));
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe2d8c4), 0.0f, r.getY(),
+                                                 juce::Colour (0xffd8cbb2), 0.0f, r.getBottom(), false));
         g.fillRect (r);
-        g.setColour (juce::Colour (0xffd9bc7c).withAlpha (0.65f));
+        g.setColour (juce::Colour (0xffa07832).withAlpha (0.65f));
         g.fillRect (r.getX(), r.getY(), r.getWidth(), 1.0f);
 
         // v0.17.2 (Sam): no credit text in the bottom bar.
@@ -1313,7 +1318,7 @@ private:
         // v0.17.2: the EqDisplay component + band panel (editor children)
         // draw the analyser, curve, nodes and controls; the backdrop only
         // carries the title and the on lamp.
-        g.setColour (juce::Colour (0xffd9bc7c));
+        g.setColour (juce::Colour (0xff8a6420));
         g.setFont (F::makeScript (26.0f));
         g.drawText ("TLM", juce::Rectangle<int> (p.getX() + 24, p.getY() - 44, 110, 36), juce::Justification::centredLeft, false);
         g.setFont (F::makeFont (11.0f, true, 0.30f));
@@ -1395,7 +1400,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.17.18", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.19", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);

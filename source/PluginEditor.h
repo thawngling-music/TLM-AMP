@@ -126,9 +126,11 @@ public:
     void paint (juce::Graphics& g) override
     {
         auto b = getLocalBounds().toFloat().reduced (1.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.38f));
+        // v0.17.19: solid warm dark panel so cream text stays readable
+        // on the Cream Warm background (was translucent black on blue).
+        g.setColour (juce::Colour (0xff2e2620).withAlpha (0.94f));
         g.fillRoundedRectangle (b, 12.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.22f));
+        g.setColour (juce::Colour (0xffa07832).withAlpha (0.55f));
         g.drawRoundedRectangle (b, 12.0f, 1.0f);
         g.setColour (juce::Colour (0xffd9bc7c));
         g.setFont (TLMLookAndFeel::makeFont (13.0f, true, 0.14f));

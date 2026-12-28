@@ -372,7 +372,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         const float w = (float) getWidth(), h = (float) getHeight();
-        const auto cream = juce::Colour (0xfff2f2f2);
+        const auto cream = juce::Colour (0xff3a3026);   // v0.17.19: dark ink on cream bottom bar
         g.setColour (valid ? cream : cream.withAlpha (0.35f));
         g.setFont (TLMLookAndFeel::makeFont (h * 0.62f, true));
         g.drawText (valid ? TunerDisplay::noteName (note) : juce::String ("-"),
