@@ -1117,7 +1117,7 @@ private:
 
     void paintWindow (juce::Graphics& g)
     {
-        // v0.17.19 (Sam): Cream Warm theme (preview C), replacing the
+        // v0.17.20 (Sam): Cream Warm theme (preview C), replacing the
         // flat Malta Blue. No watermark, no waveform, no frame.
         g.setColour (juce::Colour (0xffeee6d6));   // RGB 238,230,214 cream
         g.fillRect (0.0f, 0.0f, (float) AmpLayout::W, (float) AmpLayout::H);
@@ -1221,7 +1221,7 @@ private:
         // faint separators between the row's control groups
         // (v0.17.3: moved with the re-spread top bar - preset group |
         // LOAD NAM group | LOAD IR group; no status text any more)
-        g.setColour (juce::Colour (0xff3a3026).withAlpha (0.35f));   // v0.17.19: dark separator on cream bar
+        g.setColour (juce::Colour (0xff3a3026).withAlpha (0.35f));   // v0.17.20: dark separator on cream bar
         g.fillRect (652, L.bar.getY() + 10, 1, 34);
         g.fillRect (806, L.bar.getY() + 10, 1, 34);
     }
@@ -1400,7 +1400,7 @@ private:
 
         g.setColour (cream.withAlpha (0.85f));
         g.setFont (F::makeFont (15.0f, true));
-        g.drawText ("TLM AMP  -  Version 0.17.19", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
+        g.drawText ("TLM AMP  -  Version 0.17.20", juce::Rectangle<int> (p.getX(), p.getY() + 92, p.getWidth(), 22), juce::Justification::centred, false);
 
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.fillRect (cx - 90, p.getY() + 138, 180, 1);
